@@ -15,7 +15,7 @@ import { PASSWORD_REQUIRED_CHARSETS } from 'src/core/security/password/password-
  */
 export function generateSecurePassword(length = 16): string {
     const specials = '!@#$%^&*()_+~`|}{[]:;?><,./-=',
-        requiredSets = [...Object.values(PASSWORD_REQUIRED_CHARSETS), specials],
+        requiredSets = [...Object.values(PASSWORD_REQUIRED_CHARSETS), specials] as const,
         allChars = requiredSets.join(''),
         chars = requiredSets.map((set) => set[randomInt(set.length)]!);
 

@@ -22,14 +22,16 @@ import { vi } from 'vitest';
 /**
  * Storage configuration required by integration tests.
  */
-type StorageTestConfig = Pick<
-    EnvironmentVariables,
-    | 'JWT_UPLOAD_SECRET'
-    | 'STORAGE_BUCKET'
-    | 'STORAGE_REGION'
-    | 'STORAGE_ENDPOINT'
-    | 'STORAGE_CONNECT_TIMEOUT'
-    | 'STORAGE_REQUEST_TIMEOUT'
+type StorageTestConfig = Readonly<
+    Pick<
+        EnvironmentVariables,
+        | 'JWT_UPLOAD_SECRET'
+        | 'STORAGE_BUCKET'
+        | 'STORAGE_REGION'
+        | 'STORAGE_ENDPOINT'
+        | 'STORAGE_CONNECT_TIMEOUT'
+        | 'STORAGE_REQUEST_TIMEOUT'
+    >
 >;
 
 /**

@@ -1,25 +1,26 @@
 /**
  * @file global-exception.filter.spec.ts
- * @description Unit tests for the global exception filter — status mapping, response normalization, and the logging decision.
+ * @description Verifies the exception filter's reply, reporting, and refusal audit decisions.
  */
 
-import type { ArgumentsHost } from '@nestjs/common';
-import { HttpException, HttpStatus } from '@nestjs/common';
+import { HttpException, HttpStatus, type ArgumentsHost } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
-import { Test, TestingModule } from '@nestjs/testing';
-import { PATH_HEALTH_STATUS } from 'src/core/config';
+import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
+import { GLOBAL_PREFIX, PATH_HEALTH_READY, PATH_HEALTH_STATUS, ROUTE_HEALTH, ROUTE_HEALTH_LIVE } from 'src/core/config';
 import { ErrorDefaultDto } from 'src/core/exception/dto/error-default.dto';
 import { GlobalExceptionFilter } from 'src/core/exception/filter/global-exception.filter';
-import { AuditAction, TOKEN_AUDIT_PORT } from 'src/core/observability/audit';
-import { TOKEN_ERROR_REPORTER_PORT } from 'src/core/observability/error-reporter';
-import { ACCESS_TOKEN_TYPE, type AccessTokenPayload, type AuthenticatedRequest } from 'src/core/security/auth';
+import * as audit from 'src/core/observability/audit';
+import type { IErrorReporterPort } from 'src/core/observability/error-reporter';
+import { ACCESS_TOKEN_TYPE, type AccessTokenPayload } from 'src/core/security/auth';
 import { defineAuditAction } from 'src/shared/domain/audit';
 import { PrincipalType } from 'src/shared/domain/principal';
 import {
     AccessDeniedException,
     DependencyUnavailableException,
     DependencyUnavailableMessage,
+    ExceptionKind,
     InvalidInputException,
+    RateLimitedException,
     ResourceConflictException,
     ResourceNotFoundException,
     ResourceNotFoundMessage,
@@ -27,371 +28,484 @@ import {
     SystemMessage,
     TerminalJobException,
     UnauthenticatedException,
-    type ExceptionContext,
 } from 'src/shared/exception';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('GlobalExceptionFilter', () => {
-    const mockReply = vi.fn(),
-        mockErrorReporterPort = {
-            report: vi.fn(),
-        },
-        mockAuditPort = {
-            record: vi.fn(),
-        };
-
-    const context: ExceptionContext = { class: 'SomeHandler', method: 'execute', reason: 'SESSION_REUSE' };
-
-    let filter: GlobalExceptionFilter;
+    /**
+     * HTTP adapter operations whose arguments form the filter's response contract.
+     */
+    type ReplyAdapter = Pick<HttpAdapterHost['httpAdapter'], 'reply' | 'setHeader'>;
 
     /**
-     * Builds the ArgumentsHost the filter reads, defaulting to an unauthenticated request on a
-     * non-health route so each test only states the part it actually cares about.
+     * Error-report attribution used for failures handled at this boundary.
+     */
+    const reportContext = { class: GlobalExceptionFilter.name, method: 'catch' } as const;
+
+    let /**
+         * Captures the HTTP status and body sent to the client.
+         */
+        reply: Mock<ReplyAdapter['reply']>,
+        /**
+         * Captures response headers set by the filter.
+         */
+        setHeader: Mock<ReplyAdapter['setHeader']>,
+        /**
+         * Captures failures sent to the error reporter.
+         */
+        report: Mock<IErrorReporterPort['report']>,
+        /**
+         * Captures refusal audit records written by the filter.
+         */
+        record: Mock<audit.IAuditPort['record']>,
+        /**
+         * HTTP response object supplied through the Nest arguments host.
+         */
+        response: object,
+        /**
+         * Filter instance created for each test.
+         */
+        filter: GlobalExceptionFilter;
+
+    /**
+     * Supplies the request and response the filter reads from Nest.
      *
-     * @param request.url Request URL used to identify exact health-probe paths.
-     * @returns HTTP execution host carrying the supplied request fields.
+     * @param request.url Request path including any query string.
+     * @param request.accessTokenPayload Verified principal when authentication has completed.
+     * @returns The HTTP arguments host for the request.
      */
-    function createHost(request: Partial<AuthenticatedRequest> & { readonly url?: string } = {}): ArgumentsHost {
-        const response = { sent: true };
-
-        return {
-            switchToHttp: () => ({
-                getResponse: () => response,
-                getRequest: () => ({ url: '/api/v1/user', ...request }),
-            }),
-        } as unknown as ArgumentsHost;
+    function createHost(
+        request: { readonly url?: string; readonly accessTokenPayload?: AccessTokenPayload } = { url: '/api/v1/users' },
+    ): ArgumentsHost {
+        return new ExecutionContextHost([request, response]);
     }
 
     /**
-     * Extracts the `ErrorDefaultDto` the filter replied with.
+     * Builds the expected adapter arguments for one standard error response.
+     *
+     * @param statusCode HTTP status on the wire and in the error body.
+     * @param statusText Status label exposed to clients.
+     * @param message Expected client-facing messages.
+     * @returns The response, error envelope, and HTTP status passed to the adapter.
      */
-    function repliedDto(): ErrorDefaultDto {
-        const [, body] = mockReply.mock.calls[0] as [unknown, { readonly error: ErrorDefaultDto }];
-
-        return body.error;
+    function buildExpectedReply(
+        statusCode: number,
+        statusText: string,
+        message: readonly string[],
+    ): readonly [object, { readonly error: ErrorDefaultDto }, number] {
+        return [
+            response,
+            {
+                error: new ErrorDefaultDto({
+                    statusCode,
+                    statusText,
+                    message,
+                }),
+            },
+            statusCode,
+        ];
     }
 
-    /**
-     * Extracts the raw status code the filter replied with.
-     */
-    function repliedStatus(): number {
-        const [, , statusCode] = mockReply.mock.calls[0] as [unknown, unknown, number];
+    beforeEach(() => {
+        const adapterHost = new HttpAdapterHost();
 
-        return statusCode;
-    }
+        reply = vi.fn<ReplyAdapter['reply']>();
+        setHeader = vi.fn<ReplyAdapter['setHeader']>();
+        report = vi.fn<IErrorReporterPort['report']>();
+        record = vi.fn<audit.IAuditPort['record']>().mockResolvedValue(undefined);
+        response = {};
 
-    beforeEach(async () => {
-        const module: TestingModule = await Test.createTestingModule({
-            providers: [
-                GlobalExceptionFilter,
-                {
-                    provide: HttpAdapterHost,
-                    useValue: { httpAdapter: { reply: mockReply } },
-                },
-                { provide: TOKEN_ERROR_REPORTER_PORT, useValue: mockErrorReporterPort },
-                { provide: TOKEN_AUDIT_PORT, useValue: mockAuditPort },
-            ],
-        }).compile();
-
-        filter = module.get(GlobalExceptionFilter);
+        adapterHost.httpAdapter = {
+            reply,
+            setHeader,
+        } satisfies ReplyAdapter as unknown as HttpAdapterHost['httpAdapter'];
+        filter = new GlobalExceptionFilter(adapterHost, { report }, { record });
     });
 
-    it('should be defined', () => {
-        expect(filter).toBeDefined();
-    });
+    describe('health endpoint failures', () => {
+        it.each([PATH_HEALTH_READY, `${PATH_HEALTH_READY}?check=1`])(
+            'sends a bodyless framework 503 for %s',
+            async (url) => {
+                await filter.catch(
+                    new HttpException('Redis is down.', HttpStatus.SERVICE_UNAVAILABLE),
+                    createHost({ url }),
+                );
 
-    describe('health-check passthrough', () => {
-        it('should reply with the indicator raw body unnormalized for a 503 on the health path', async () => {
-            const indicatorBody = { status: 'error', details: { redis: { status: 'down' } } },
-                exception = new HttpException(indicatorBody, HttpStatus.SERVICE_UNAVAILABLE);
-
-            await filter.catch(exception, createHost({ url: PATH_HEALTH_STATUS }));
-
-            expect(mockReply).toHaveBeenCalledWith(
-                expect.anything(),
-                { error: indicatorBody },
-                HttpStatus.SERVICE_UNAVAILABLE,
-            );
-            expect(mockErrorReporterPort.report).not.toHaveBeenCalled();
-            expect(mockAuditPort.record).not.toHaveBeenCalled();
-        });
-
-        it('should strip the query string before matching the health path', async () => {
-            const indicatorBody = { status: 'error' },
-                exception = new HttpException(indicatorBody, HttpStatus.SERVICE_UNAVAILABLE);
-
-            await filter.catch(exception, createHost({ url: `${PATH_HEALTH_STATUS}?verbose=true` }));
-
-            expect(mockReply).toHaveBeenCalledWith(
-                expect.anything(),
-                { error: indicatorBody },
-                HttpStatus.SERVICE_UNAVAILABLE,
-            );
-        });
-
-        it('should normalize a 503 raised outside the health path', async () => {
-            const exception = new HttpException({ status: 'error' }, HttpStatus.SERVICE_UNAVAILABLE);
-
-            await filter.catch(exception, createHost({ url: '/api/v1/user' }));
-
-            expect(repliedDto()).toBeInstanceOf(ErrorDefaultDto);
-            expect(repliedDto().message).toEqual([DependencyUnavailableMessage.DEFAULT]);
-        });
-
-        it('should normalize a non-503 response on the health path', async () => {
-            const exception = new HttpException('Nope', HttpStatus.BAD_REQUEST);
-
-            await filter.catch(exception, createHost({ url: PATH_HEALTH_STATUS }));
-
-            expect(repliedDto()).toBeInstanceOf(ErrorDefaultDto);
-            expect(repliedDto().statusCode).toBe(HttpStatus.BAD_REQUEST);
-        });
-
-        it('should normalize a non-HttpException even on the health path', async () => {
-            await filter.catch(new Error('boom'), createHost({ url: PATH_HEALTH_STATUS }));
-
-            expect(repliedDto().statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
-        });
-    });
-
-    describe('taxonomy kind to HTTP status mapping', () => {
-        it.each([
-            [ResourceNotFoundException, HttpStatus.NOT_FOUND, 'Not Found'],
-            [ResourceConflictException, HttpStatus.CONFLICT, 'Conflict'],
-            [UnauthenticatedException, HttpStatus.UNAUTHORIZED, 'Unauthorized'],
-            [AccessDeniedException, HttpStatus.FORBIDDEN, 'Forbidden'],
-            [InvalidInputException, HttpStatus.BAD_REQUEST, 'Bad Request'],
-            [DependencyUnavailableException, HttpStatus.SERVICE_UNAVAILABLE, 'Service Unavailable'],
-            [SystemException, HttpStatus.INTERNAL_SERVER_ERROR, 'Internal Server Error'],
-            [TerminalJobException, HttpStatus.INTERNAL_SERVER_ERROR, 'Internal Server Error'],
-        ])(
-            'should map %s to its HTTP status and derived status text',
-            async (ExceptionClass, statusCode, statusText) => {
-                await filter.catch(new ExceptionClass('Some failure.'), createHost());
-
-                expect(repliedDto()).toBeInstanceOf(ErrorDefaultDto);
-                expect(repliedDto().statusCode).toBe(statusCode);
-                expect(repliedDto().statusText).toBe(statusText);
-                expect(repliedStatus()).toBe(statusCode);
+                expect(reply).toHaveBeenCalledExactlyOnceWith(response, undefined, HttpStatus.SERVICE_UNAVAILABLE);
+                expect(record).not.toHaveBeenCalled();
+                expect(report).not.toHaveBeenCalled();
+                expect(setHeader).not.toHaveBeenCalled();
             },
         );
 
-        it("should carry the taxonomy exception's own message through to the client", async () => {
-            await filter.catch(new ResourceConflictException('Email already in use.'), createHost());
+        it.each([PATH_HEALTH_STATUS, `${PATH_HEALTH_STATUS}?check=1`])(
+            'preserves framework 503 diagnostics for %s',
+            async (url) => {
+                const indicators = { status: 'error', details: { redis: { status: 'down' } } } as const;
 
-            expect(repliedDto().message).toEqual(['Email already in use.']);
-        });
-    });
+                await filter.catch(new HttpException(indicators, HttpStatus.SERVICE_UNAVAILABLE), createHost({ url }));
 
-    describe('HttpException normalization', () => {
-        it('should replace a 5xx body with the generic system message so internals never leak', async () => {
-            const exception = new HttpException('Connection string is postgres://root:hunter2@db', 500);
+                expect(reply).toHaveBeenCalledExactlyOnceWith(
+                    response,
+                    { error: indicators },
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                );
+                expect(record).not.toHaveBeenCalled();
+                expect(report).not.toHaveBeenCalled();
+                expect(setHeader).not.toHaveBeenCalled();
+            },
+        );
 
-            await filter.catch(exception, createHost());
-
-            expect(repliedDto().message).toEqual([SystemMessage.DEFAULT]);
-        });
-
-        it('should replace a 404 body with the generic not-found message', async () => {
-            await filter.catch(new HttpException('No user with id 42', HttpStatus.NOT_FOUND), createHost());
-
-            expect(repliedDto().message).toEqual([ResourceNotFoundMessage.DEFAULT]);
-        });
-
-        it('should preserve the array of validation messages from a ValidationPipe response', async () => {
-            const messages = ['email must be an email', 'password is too weak'],
-                exception = new HttpException({ message: messages }, HttpStatus.BAD_REQUEST);
-
-            await filter.catch(exception, createHost());
-
-            expect(repliedDto().message).toEqual(messages);
-        });
-
-        it('should wrap a single string message from an object response into an array', async () => {
-            const exception = new HttpException({ message: 'Bad payload' }, HttpStatus.BAD_REQUEST);
-
-            await filter.catch(exception, createHost());
-
-            expect(repliedDto().message).toEqual(['Bad payload']);
-        });
-
-        it('should wrap a plain string response into an array', async () => {
-            await filter.catch(new HttpException('Bad payload', HttpStatus.BAD_REQUEST), createHost());
-
-            expect(repliedDto().message).toEqual(['Bad payload']);
-        });
-
-        it('should stringify non-string members of a message array', async () => {
-            const exception = new HttpException({ message: [1, null] }, HttpStatus.BAD_REQUEST);
-
-            await filter.catch(exception, createHost());
-
-            expect(repliedDto().message).toEqual(['1', 'null']);
-        });
-
-        it("should fall back to the exception's own message when the response object has no usable message", async () => {
-            const exception = new HttpException({ statusCode: 400 }, HttpStatus.BAD_REQUEST);
-
-            await filter.catch(exception, createHost());
-
-            expect(repliedDto().message).toEqual([expect.any(String)]);
-        });
-
-        it('should derive the status text from the exception name for a non-standard status code', async () => {
-            await filter.catch(new HttpException('Teapot', 599), createHost());
-
-            expect(repliedDto().statusText).toBe('Http Exception');
-        });
-    });
-
-    describe('unknown exceptions', () => {
         it.each([
-            ['a plain Error', new Error('boom')],
-            ['a string', 'boom'],
-            ['null', null],
-            ['undefined', undefined],
-            ['a plain object', { boom: true }],
-        ])('should normalize %s into a generic 500', async (_label, thrown) => {
-            await filter.catch(thrown, createHost());
+            { url: '/api/v1/users' },
+            { url: `/${GLOBAL_PREFIX}/${ROUTE_HEALTH}/${ROUTE_HEALTH_LIVE}` },
+            { url: `${PATH_HEALTH_STATUS}/history` },
+            { url: `${PATH_HEALTH_READY}-details` },
+            { url: `/api/v1/users?next=${PATH_HEALTH_STATUS}` },
+            {},
+        ])('masks a framework 503 outside the two exact paths (%j)', async (request) => {
+            await filter.catch(
+                new HttpException({ message: 'Redis is down.' }, HttpStatus.SERVICE_UNAVAILABLE),
+                createHost(request),
+            );
 
-            expect(repliedDto().statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
-            expect(repliedDto().message).toEqual([SystemMessage.DEFAULT]);
-            expect(repliedDto().statusText).toBe('Internal Server Error');
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(HttpStatus.SERVICE_UNAVAILABLE, 'Service Unavailable', [
+                    DependencyUnavailableMessage.DEFAULT,
+                ]),
+            ]);
+            expect(record).not.toHaveBeenCalled();
+            expect(report).not.toHaveBeenCalled();
+            expect(setHeader).not.toHaveBeenCalled();
+        });
+
+        it.each([PATH_HEALTH_READY, PATH_HEALTH_STATUS])('normalizes a framework 400 on %s', async (url) => {
+            await filter.catch(new HttpException('Invalid request.', HttpStatus.BAD_REQUEST), createHost({ url }));
+
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(HttpStatus.BAD_REQUEST, 'Bad Request', ['Invalid request.']),
+            ]);
+        });
+
+        it.each([PATH_HEALTH_READY, PATH_HEALTH_STATUS])('masks a taxonomy 503 on %s', async (url) => {
+            await filter.catch(new DependencyUnavailableException('Redis is down.'), createHost({ url }));
+
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(HttpStatus.SERVICE_UNAVAILABLE, 'Service Unavailable', [
+                    DependencyUnavailableMessage.DEFAULT,
+                ]),
+            ]);
+            expect(record).not.toHaveBeenCalled();
+            expect(report).not.toHaveBeenCalled();
         });
     });
 
-    describe('logging decision', () => {
-        describe('503 — silent', () => {
-            it('should neither log, audit, nor capture a dependency-unavailable rejection', async () => {
+    describe('taxonomy failures', () => {
+        it.each([
+            { Exception: InvalidInputException, statusCode: HttpStatus.BAD_REQUEST, statusText: 'Bad Request' },
+            { Exception: UnauthenticatedException, statusCode: HttpStatus.UNAUTHORIZED, statusText: 'Unauthorized' },
+            { Exception: ResourceConflictException, statusCode: HttpStatus.CONFLICT, statusText: 'Conflict' },
+            {
+                Exception: ResourceNotFoundException,
+                statusCode: HttpStatus.NOT_FOUND,
+                statusText: 'Not Found',
+                defaultMessage: ResourceNotFoundMessage.DEFAULT,
+            },
+            {
+                Exception: DependencyUnavailableException,
+                statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+                statusText: 'Service Unavailable',
+                defaultMessage: DependencyUnavailableMessage.DEFAULT,
+            },
+        ])(
+            'replies to $Exception.name without reporting or auditing it',
+            async ({ Exception, statusCode, statusText, defaultMessage }) => {
                 await filter.catch(
-                    new DependencyUnavailableException(DependencyUnavailableMessage.DEFAULT),
-                    createHost(),
-                );
-
-                expect(mockErrorReporterPort.report).not.toHaveBeenCalled();
-                expect(mockAuditPort.record).not.toHaveBeenCalled();
-            });
-
-            it('should stay silent even when the thrower attached context', async () => {
-                await filter.catch(
-                    new DependencyUnavailableException(DependencyUnavailableMessage.DEFAULT, { context }),
-                    createHost(),
-                );
-
-                expect(mockErrorReporterPort.report).not.toHaveBeenCalled();
-                expect(mockAuditPort.record).not.toHaveBeenCalled();
-            });
-        });
-
-        describe('5xx — error log and Sentry, checked before the audit branches', () => {
-            it('should log an error and capture an unknown exception', async () => {
-                const thrown = new Error('boom');
-
-                await filter.catch(thrown, createHost());
-
-                expect(mockErrorReporterPort.report).toHaveBeenCalledWith(thrown, {
-                    class: GlobalExceptionFilter.name,
-                    method: 'catch',
-                });
-                expect(mockAuditPort.record).not.toHaveBeenCalled();
-            });
-
-            it('should pass a non-Error throwable to the reporter unchanged', async () => {
-                await filter.catch('boom', createHost());
-
-                expect(mockErrorReporterPort.report).toHaveBeenCalledWith('boom', {
-                    class: GlobalExceptionFilter.name,
-                    method: 'catch',
-                });
-            });
-
-            it("should carry a taxonomy exception's context into the error log rather than degrading to an audit record", async () => {
-                const thrown = new SystemException('Mutation attempted on a soft-deleted account.', { context });
-
-                await filter.catch(thrown, createHost());
-
-                expect(mockErrorReporterPort.report).toHaveBeenCalledWith(thrown, {
-                    class: GlobalExceptionFilter.name,
-                    method: 'catch',
-                });
-                expect(mockAuditPort.record).not.toHaveBeenCalled();
-            });
-        });
-
-        describe('audit-recorded refusals — 403 only', () => {
-            it('does not treat audit metadata as proof that a record was written', async () => {
-                await filter.catch(
-                    new AccessDeniedException('Banned', {
-                        audit: { action: defineAuditAction('ADMIN_ACTIVATION_FAILED'), reason: 'ACCOUNT_BANNED' },
+                    new Exception('Request could not be completed.', {
+                        context: { class: 'ExampleHandler', method: 'execute' },
                     }),
                     createHost(),
                 );
-                expect(mockAuditPort.record).toHaveBeenCalledTimes(1);
-            });
 
-            it('should record an ACCESS_DENIED audit entry for a 403', async () => {
-                await filter.catch(new AccessDeniedException('Insufficient privileges.'), createHost());
+                expect(reply.mock.calls).toStrictEqual([
+                    buildExpectedReply(statusCode, statusText, [defaultMessage ?? 'Request could not be completed.']),
+                ]);
+                expect(record).not.toHaveBeenCalled();
+                expect(report).not.toHaveBeenCalled();
+                expect(setHeader).not.toHaveBeenCalled();
+            },
+        );
 
-                expect(mockAuditPort.record).toHaveBeenCalledWith({
-                    action: AuditAction.ACCESS_DENIED,
-                    reason: 'Insufficient privileges.',
+        it.each([{ Exception: SystemException }, { Exception: TerminalJobException }])(
+            'masks $Exception.name and reports the original exception',
+            async ({ Exception }) => {
+                const exception = new Exception('Internal job state is inconsistent.', {
+                    cause: new Error('Storage write failed.'),
+                    context: { class: 'ExampleHandler', method: 'execute' },
                 });
-                expect(mockErrorReporterPort.report).not.toHaveBeenCalled();
-            });
-
-            it('should not name the acting principal as the audit target', async () => {
-                const accessTokenPayload: AccessTokenPayload = {
-                    sid: 'session-1',
-                    exp: 2000000000,
-                    sub: 'user-1',
-                    principalType: PrincipalType.USER,
-                    permissions: [],
-                    sessionVersion: 1,
-                    type: ACCESS_TOKEN_TYPE,
-                };
-
-                await filter.catch(
-                    new AccessDeniedException('Insufficient privileges.'),
-                    createHost({ accessTokenPayload }),
-                );
-
-                expect(mockAuditPort.record).toHaveBeenCalledWith(expect.not.objectContaining({ targetId: 'user-1' }));
-            });
-
-            it('should join a multi-message body into a single reason string', async () => {
-                const exception = new HttpException(
-                    { message: ['first reason', 'second reason'] },
-                    HttpStatus.FORBIDDEN,
-                );
 
                 await filter.catch(exception, createHost());
 
-                expect(mockAuditPort.record).toHaveBeenCalledWith(
-                    expect.objectContaining({ reason: 'first reason, second reason' }),
-                );
+                expect(reply.mock.calls).toStrictEqual([
+                    buildExpectedReply(HttpStatus.INTERNAL_SERVER_ERROR, 'Internal Server Error', [
+                        SystemMessage.DEFAULT,
+                    ]),
+                ]);
+                expect(report).toHaveBeenCalledExactlyOnceWith(exception, reportContext);
+                expect(report.mock.calls[0]?.[0]).toBe(exception);
+                expect(record).not.toHaveBeenCalled();
+                expect(setHeader).not.toHaveBeenCalled();
+            },
+        );
+    });
+
+    describe('rate-limit replies', () => {
+        it.each([
+            {
+                label: 'a rate-limit exception',
+                createException: (delay: number) => new RateLimitedException(delay, 'Request budget exhausted.'),
+            },
+            {
+                label: 'a structurally equivalent refusal',
+                createException: (delay: number) => ({
+                    kind: ExceptionKind.RATE_LIMITED,
+                    message: 'Request budget exhausted.',
+                    retryAfterSeconds: delay,
+                }),
+            },
+        ])('sets Retry-After before replying to $label', async ({ createException }) => {
+            await filter.catch(createException(12), createHost());
+
+            expect(setHeader).toHaveBeenCalledExactlyOnceWith(response, 'Retry-After', '12');
+            expect(setHeader).toHaveBeenCalledBefore(reply);
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(HttpStatus.TOO_MANY_REQUESTS, 'Too Many Requests', ['Request budget exhausted.']),
+            ]);
+            expect(record).not.toHaveBeenCalled();
+            expect(report).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['missing', {}],
+            ['a string', { retryAfterSeconds: '12' }],
+            ['zero', { retryAfterSeconds: 0 }],
+            ['negative', { retryAfterSeconds: -1 }],
+            ['fractional', { retryAfterSeconds: 1.5 }],
+            ['infinite', { retryAfterSeconds: Infinity }],
+            ['outside the safe integer range', { retryAfterSeconds: Number.MAX_SAFE_INTEGER + 1 }],
+        ] as const)('omits Retry-After when the retry delay is %s', async (_, metadata) => {
+            await filter.catch(
+                { kind: ExceptionKind.RATE_LIMITED, message: 'Request budget exhausted.', ...metadata },
+                createHost(),
+            );
+
+            expect(setHeader).not.toHaveBeenCalled();
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(HttpStatus.TOO_MANY_REQUESTS, 'Too Many Requests', ['Request budget exhausted.']),
+            ]);
+        });
+
+        it('preserves a framework 429 without inventing a retry delay', async () => {
+            await filter.catch(new HttpException('Try again later.', HttpStatus.TOO_MANY_REQUESTS), createHost());
+
+            expect(setHeader).not.toHaveBeenCalled();
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(HttpStatus.TOO_MANY_REQUESTS, 'Too Many Requests', ['Try again later.']),
+            ]);
+            expect(record).not.toHaveBeenCalled();
+            expect(report).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('framework failure messages', () => {
+        it.each([
+            ['a bare string', 'Invalid payload.', ['Invalid payload.']],
+            ['an object with a single message', { message: 'Invalid payload.' }, ['Invalid payload.']],
+            [
+                'multiple messages',
+                { message: ['First problem.', 'Second problem.'] },
+                ['First problem.', 'Second problem.'],
+            ],
+            ['mixed message entries', { message: [1, null] }, ['1', 'null']],
+            ['an object without a message', { statusCode: HttpStatus.BAD_REQUEST }, ['Http Exception']],
+            ['an unsupported message type', { message: false }, ['Http Exception']],
+            ['a null response', null, ['Http Exception']],
+        ] as const)('normalizes %s to the standard 400 response', async (_, body, messages) => {
+            // Nest accepts null at runtime even though getResponse() declares only string and object.
+            await filter.catch(new HttpException(body as string | object, HttpStatus.BAD_REQUEST), createHost());
+
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(HttpStatus.BAD_REQUEST, 'Bad Request', messages),
+            ]);
+            expect(report).not.toHaveBeenCalled();
+            expect(record).not.toHaveBeenCalled();
+            expect(setHeader).not.toHaveBeenCalled();
+        });
+
+        it('masks the missing route in a framework 404', async () => {
+            await filter.catch(new HttpException('Cannot GET /api/v1/users', HttpStatus.NOT_FOUND), createHost());
+
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(HttpStatus.NOT_FOUND, 'Not Found', [ResourceNotFoundMessage.DEFAULT]),
+            ]);
+            expect(report).not.toHaveBeenCalled();
+            expect(record).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            [HttpStatus.INTERNAL_SERVER_ERROR, 'Internal Server Error'],
+            [HttpStatus.BAD_GATEWAY, 'Bad Gateway'],
+            [599, 'Http Exception'],
+        ])('masks framework status %i and reports the original exception', async (statusCode, statusText) => {
+            const exception = new HttpException('An upstream connection failed.', statusCode);
+
+            await filter.catch(exception, createHost());
+
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(statusCode, statusText, [SystemMessage.DEFAULT]),
+            ]);
+            expect(report).toHaveBeenCalledExactlyOnceWith(exception, reportContext);
+            expect(report.mock.calls[0]?.[0]).toBe(exception);
+            expect(record).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('unrecognized failures', () => {
+        it.each<readonly [string, () => unknown]>([
+            ['an ordinary error', () => new Error('Internal failure.')],
+            ['a string', () => 'Internal failure.'],
+            ['null', () => null],
+            ['undefined', () => undefined],
+            ['an object with an unknown kind', () => ({ kind: 'UNKNOWN', message: 'Internal failure.' })],
+            ['an object with an invalid taxonomy message', () => ({ kind: ExceptionKind.INVALID_INPUT, message: 42 })],
+            ['an HTTP-shaped object', () => ({ statusCode: HttpStatus.BAD_REQUEST, message: 'Internal failure.' })],
+        ])('masks and reports %s as an unexpected 500', async (_, createException) => {
+            const exception = createException();
+
+            await filter.catch(exception, createHost());
+
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(HttpStatus.INTERNAL_SERVER_ERROR, 'Internal Server Error', [SystemMessage.DEFAULT]),
+            ]);
+            expect(report).toHaveBeenCalledExactlyOnceWith(exception, reportContext);
+            expect(report.mock.calls[0]?.[0]).toBe(exception);
+            expect(record).not.toHaveBeenCalled();
+            expect(setHeader).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('403 refusal audit', () => {
+        it('waits for audit acceptance before replying and keeps business audit metadata private', async () => {
+            let acceptAudit!: () => void;
+            record.mockReturnValue(
+                new Promise<void>((resolve) => {
+                    acceptAudit = resolve;
+                }),
+            );
+
+            const pending = filter.catch(
+                new AccessDeniedException('Access is restricted.', {
+                    audit: { action: defineAuditAction('ADMIN_ACTIVATION_FAILED'), reason: 'ACCOUNT_BANNED' },
+                }),
+                createHost(),
+            );
+
+            try {
+                expect(record).toHaveBeenCalledExactlyOnceWith({
+                    action: audit.AuditAction.ACCESS_DENIED,
+                    reason: 'Access is restricted.',
+                });
+                expect(reply).not.toHaveBeenCalled();
+            } finally {
+                acceptAudit();
+                await pending;
+            }
+
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(HttpStatus.FORBIDDEN, 'Forbidden', ['Access is restricted.']),
+            ]);
+            expect(report).not.toHaveBeenCalled();
+        });
+
+        it('records one reason from all framework 403 messages without changing the client messages', async () => {
+            const messages = ['Permission required.', 'Account is restricted.'] as const;
+
+            await filter.catch(new HttpException({ message: messages }, HttpStatus.FORBIDDEN), createHost());
+
+            expect(record).toHaveBeenCalledExactlyOnceWith({
+                action: audit.AuditAction.ACCESS_DENIED,
+                reason: 'Permission required., Account is restricted.',
+            });
+            expect(reply.mock.calls).toStrictEqual([buildExpectedReply(HttpStatus.FORBIDDEN, 'Forbidden', messages)]);
+            expect(report).not.toHaveBeenCalled();
+        });
+
+        it('omits the verified principal from the refusal audit target', async () => {
+            await filter.catch(
+                new AccessDeniedException('Access is restricted.'),
+                createHost({
+                    url: '/api/v1/users',
+                    accessTokenPayload: {
+                        sid: 'session-1',
+                        exp: 2_000_000_000,
+                        sub: 'user-1',
+                        principalType: PrincipalType.USER,
+                        permissions: [],
+                        sessionVersion: 1,
+                        type: ACCESS_TOKEN_TYPE,
+                    },
+                }),
+            );
+
+            expect(record).toHaveBeenCalledExactlyOnceWith({
+                action: audit.AuditAction.ACCESS_DENIED,
+                reason: 'Access is restricted.',
             });
         });
 
-        describe('everything else below 500 — silent', () => {
-            it.each([
-                ['a 401 that carries context', new UnauthenticatedException('Session reuse detected.', { context })],
-                ['a routine 401 with no context', new UnauthenticatedException('Token expired.')],
-                ['a 400 that carries context', new InvalidInputException('Password is too weak.', { context })],
-                ['a 404 that carries context', new ResourceNotFoundException('Some failure.', { context })],
-                ['a 409 that carries context', new ResourceConflictException('Some failure.', { context })],
-                [
-                    'a 400 with neither context nor a security status',
-                    new InvalidInputException('Password is too weak.'),
-                ],
-                ['a 404', new ResourceNotFoundException('User not found.')],
-                ['a 409', new ResourceConflictException('Email already in use.')],
-                ['a non-taxonomy 4xx HttpException', new HttpException('Bad payload', HttpStatus.BAD_REQUEST)],
-            ])('should neither log, audit, nor capture %s', async (_label, thrown) => {
-                await filter.catch(thrown, createHost());
+        it('skips a duplicate record for a refusal already audited by its handler', async () => {
+            const exception = new AccessDeniedException('Access is restricted.');
+            vi.spyOn(audit, 'isExceptionAudited').mockImplementation((candidate) => candidate === exception);
 
-                expect(mockErrorReporterPort.report).not.toHaveBeenCalled();
-                expect(mockAuditPort.record).not.toHaveBeenCalled();
+            await filter.catch(exception, createHost());
+
+            expect(record).not.toHaveBeenCalled();
+            expect(report).not.toHaveBeenCalled();
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(HttpStatus.FORBIDDEN, 'Forbidden', ['Access is restricted.']),
+            ]);
+        });
+
+        it('reports an unexpected audit failure and still sends the original 403 response', async () => {
+            const exception = new Error('Audit insert failed.');
+            record.mockRejectedValueOnce(exception);
+
+            await filter.catch(new AccessDeniedException('Access is restricted.'), createHost());
+
+            expect(report).toHaveBeenCalledExactlyOnceWith(exception, reportContext);
+            expect(report.mock.calls[0]?.[0]).toBe(exception);
+            expect(record).toHaveBeenCalledExactlyOnceWith({
+                action: audit.AuditAction.ACCESS_DENIED,
+                reason: 'Access is restricted.',
             });
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(HttpStatus.FORBIDDEN, 'Forbidden', ['Access is restricted.']),
+            ]);
+        });
+
+        it('keeps an audit store outage silent and still sends the original 403 response', async () => {
+            record.mockRejectedValueOnce(new DependencyUnavailableException('Audit store is unreachable.'));
+
+            await filter.catch(new AccessDeniedException('Access is restricted.'), createHost());
+
+            expect(report).not.toHaveBeenCalled();
+            expect(record).toHaveBeenCalledExactlyOnceWith({
+                action: audit.AuditAction.ACCESS_DENIED,
+                reason: 'Access is restricted.',
+            });
+            expect(reply.mock.calls).toStrictEqual([
+                buildExpectedReply(HttpStatus.FORBIDDEN, 'Forbidden', ['Access is restricted.']),
+            ]);
         });
     });
 });

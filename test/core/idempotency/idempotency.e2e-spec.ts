@@ -68,7 +68,7 @@ describe('PostgreSQL request idempotency', () => {
      * @param key Logical operation identifier used only to observe test-owned effects
      * @returns Stable replay identity
      */
-    async function mutate(key: string): Promise<{ replayResultId: string }> {
+    async function mutate(key: string): Promise<{ readonly replayResultId: string }> {
         await database.execute(sql`INSERT INTO public.idempotency_probe (id) VALUES (${key})`);
         await jobs.enqueue([{ deliveryId: randomUUID(), aggregateId: key, queueName: QUEUE }]);
         await auditPort.record({ action: ACTION, targetId: key });
@@ -204,7 +204,7 @@ describe('PostgreSQL request idempotency', () => {
         expect(retained?.createdAt).toBeInstanceOf(Date);
         expect(JSON.stringify(retained)).not.toMatch(/password-secret|token-secret|private|payload/);
         const { schema, name } = getTableConfig(idempotency),
-            columns = await database.execute<{ column_name: string }>(
+            columns = await database.execute<{ readonly column_name: string }>(
                 sql`SELECT column_name FROM information_schema.columns WHERE table_schema = ${schema} AND table_name = ${name} ORDER BY column_name`,
             );
         expect(columns.rows.map((row) => row.column_name)).toStrictEqual([

@@ -421,7 +421,7 @@ describe('Transactional pg-boss consumer', () => {
             })
             .toBe('retry');
 
-        const rows = await database.execute<{ id: string }>(sql`
+        const rows = await database.execute<{ readonly id: string }>(sql`
             SELECT id FROM public.job_queue_transaction_probe WHERE id = ${deliveryId}
         `);
         const childJobs = await boss.findJobs<Job>(CHILD_QUEUE);
@@ -503,7 +503,7 @@ describe('Transactional pg-boss consumer', () => {
             })
             .toBe('completed');
 
-        const rows = await database.execute<{ id: string }>(sql`
+        const rows = await database.execute<{ readonly id: string }>(sql`
             SELECT id FROM public.job_queue_transaction_probe WHERE id = ${deliveryId}
         `);
         const childJobs = await boss.findJobs<Job>(CHILD_QUEUE);

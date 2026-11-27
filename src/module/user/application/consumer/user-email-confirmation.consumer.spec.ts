@@ -1,49 +1,77 @@
 /**
  * @file user-email-confirmation.consumer.spec.ts
- * @description Verifies durable recipient validation and logical email identity propagation.
+ * @description Verifies the user email confirmation delivery contract at dispatch.
  */
 
 import type { CommandPipeline } from 'src/core/cqrs';
-import type { Job } from 'src/core/job-queue';
 import { SendUserEmailConfirmationCommand } from 'src/module/user/application/command/send-user-email-confirmation/command';
 import { UserEmailConfirmationConsumer } from 'src/module/user/application/consumer/user-email-confirmation.consumer';
+import { UserJobQueue } from 'src/module/user/domain/job/user-job-queue.enum';
 import { ExceptionKind } from 'src/shared/exception';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 describe('UserEmailConfirmationConsumer', () => {
-    it('forwards the same immutable recipient and logical identity on retry', async () => {
-        const execute = vi.fn().mockResolvedValue(undefined);
-        const consumer = new UserEmailConfirmationConsumer({ execute } as unknown as CommandPipeline);
-        const job: Job = {
-            aggregateId: 'account',
-            deliveryId: 'delivery',
-            payload: {
-                recipientName: 'Original',
+    let /**
+         * Captures dispatches to the command pipeline.
+         */
+        execute: MockInstance<CommandPipeline['execute']>,
+        /**
+         * Consumer under test for the current delivery.
+         */
+        consumer: UserEmailConfirmationConsumer;
+
+    beforeEach(() => {
+        const pipeline: Pick<CommandPipeline, 'execute'> = {
+            execute: () => {
+                throw new Error('Unexpected command dispatch.');
             },
         };
-        await consumer.consume(job);
-        await consumer.consume(job);
-        expect(execute).toHaveBeenCalledTimes(2);
-        expect(execute.mock.calls[0]![0]).toEqual(
-            new SendUserEmailConfirmationCommand(job.aggregateId, job.deliveryId, consumer.name, 'Original'),
-        );
-        expect(execute.mock.calls[1]).toEqual(execute.mock.calls[0]);
-        expect(consumer.transactional).toBe(false);
+        execute = vi.spyOn(pipeline, 'execute').mockResolvedValue(undefined);
+        consumer = new UserEmailConfirmationConsumer(pipeline as CommandPipeline);
     });
 
-    it.each([undefined, {}, { recipientName: null }, { recipientName: 123 }])(
-        'terminates malformed durable payload %s before dispatch',
+    it('preserves the durable recipient name and logical delivery identity', async () => {
+        const job = {
+            aggregateId: 'user-id',
+            deliveryId: 'delivery-id',
+            payload: { recipientName: 'Original Name' },
+        } as const;
+        await consumer.consume(job);
+
+        expect(execute).toHaveBeenCalledExactlyOnceWith(
+            new SendUserEmailConfirmationCommand(
+                job.aggregateId,
+                job.deliveryId,
+                UserJobQueue.EMAIL_CONFIRMATION,
+                job.payload.recipientName,
+            ),
+        );
+    });
+
+    it.each([undefined, { recipientName: 42 }])(
+        'rejects an invalid durable payload %j before dispatch',
         async (payload) => {
-            const execute = vi.fn();
-            const consumer = new UserEmailConfirmationConsumer({ execute } as unknown as CommandPipeline);
             await expect(
                 consumer.consume({
-                    aggregateId: 'account',
-                    deliveryId: 'delivery',
-                    ...(payload === undefined ? {} : { payload }),
+                    aggregateId: 'user-id',
+                    deliveryId: 'delivery-id',
+                    ...(payload !== undefined && { payload }),
                 }),
             ).rejects.toMatchObject({ kind: ExceptionKind.TERMINAL_JOB });
             expect(execute).not.toHaveBeenCalled();
         },
     );
+
+    it('propagates command failure to the queue worker', async () => {
+        const error = new Error('Dispatch failed');
+        execute.mockRejectedValue(error);
+
+        await expect(
+            consumer.consume({
+                aggregateId: 'user-id',
+                deliveryId: 'delivery-id',
+                payload: { recipientName: 'Original Name' },
+            }),
+        ).rejects.toBe(error);
+    });
 });

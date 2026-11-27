@@ -42,7 +42,7 @@ export class AuthPolicyValidator implements OnApplicationBootstrap {
                 continue;
             }
 
-            const prototype = controller.prototype as Record<string, (...args: never[]) => unknown>;
+            const prototype = controller.prototype as Readonly<Record<string, (...args: never[]) => unknown>>;
             for (const method of this.scanner.getAllMethodNames(prototype)) {
                 const handler = prototype[method];
                 if (handler && this.reflector.get<number | undefined>(METHOD_METADATA, handler) !== undefined) {
@@ -60,7 +60,7 @@ export class AuthPolicyValidator implements OnApplicationBootstrap {
      * @throws {SystemException} If the policy is absent, contradictory, or invalid.
      */
     private validateAuthPolicy(controller: Parameters<Reflector['get']>[1], handler: Parameters<Reflector['get']>[1]) {
-        const targets = [controller, handler],
+        const targets = [controller, handler] as const,
             publicFlags = targets.map((target) =>
                 this.reflector.get<boolean | undefined>(KEY_DECORATOR_PUBLIC, target),
             ),
@@ -71,7 +71,9 @@ export class AuthPolicyValidator implements OnApplicationBootstrap {
                 .map((target) => this.reflector.get<PrincipalType | undefined>(KEY_DECORATOR_PRINCIPAL_ONLY, target))
                 .filter((value) => value !== undefined),
             permissionLists = targets
-                .map((target) => this.reflector.get<Permission[] | undefined>(KEY_DECORATOR_PERMISSIONS, target))
+                .map((target) =>
+                    this.reflector.get<readonly Permission[] | undefined>(KEY_DECORATOR_PERMISSIONS, target),
+                )
                 .filter((value) => value !== undefined),
             policy = resolveAuthPolicy(this.reflector, controller, handler),
             permissions = policy.permissions,

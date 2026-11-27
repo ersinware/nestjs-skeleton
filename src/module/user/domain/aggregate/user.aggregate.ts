@@ -89,7 +89,7 @@ type UserProps = {
     /**
      * Time the account was created.
      */
-    createdAt: Date;
+    readonly createdAt: Date;
 
     /**
      * Time of the latest account state change.
@@ -190,7 +190,7 @@ export class User extends PrincipalAggregateRoot {
     /**
      * User-specific state owned by this aggregate.
      */
-    private props: UserProps;
+    private readonly props: UserProps;
 
     /**
      * Splits the snapshot along the ownership boundary: id, version, deletedAt, permissions and the

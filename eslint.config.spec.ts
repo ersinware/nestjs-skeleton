@@ -1,254 +1,350 @@
 /**
  * @file eslint.config.spec.ts
- * @description Verifies filesystem alignment and module shared import boundaries against the real ESLint configuration.
+ * @description Verifies project-specific lint behavior and the alignment of boundary elements with their barrels.
  */
 
 import { ESLint, type Linter } from 'eslint';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import tseslint from 'typescript-eslint';
+import { beforeEach, describe, expect, it } from 'vitest';
 
-/**
- * The two pillars whose folders are declared one by one. `module/` is excluded on purpose:
- * its elements are declared with wildcard patterns that already cover any new bounded
- * context, so nothing there can fall out of sync.
- */
-const DECLARED_PILLARS = ['src/core', 'src/shared'] as const;
-
-/**
- * Shape of one entry in the `boundaries/elements` setting. Declared locally rather than
- * imported because the config is a `.mjs` file outside `tsconfig.json`, so it arrives untyped.
- */
-type ElementDescriptor = {
-    readonly type: string;
-    readonly pattern: string;
-};
-
-/**
- * Loads `boundaries/elements` out of the real ESLint config.
- *
- * The config is imported through a computed file URL rather than a static path: it lives outside
- * `tsconfig.json`, so a normal import would not type-check, and the project bans relative imports.
- * Reading the actual config — instead of restating its contents here — is the whole point; a test
- * asserting against its own copy of the list would pass forever while the config rotted.
- *
- * @returns Every element descriptor declared in the config.
- */
-async function loadElementDescriptors(): Promise<readonly ElementDescriptor[]> {
-    const configUrl = pathToFileURL(join(process.cwd(), 'eslint.config.mjs')).href,
-        configModule: unknown = await import(/* @vite-ignore */ configUrl);
-
-    if (typeof configModule !== 'object' || configModule === null || !('default' in configModule)) {
-        throw new Error('eslint.config.mjs did not export a default config.');
-    }
-
-    const blocks = configModule.default;
-
-    if (!Array.isArray(blocks)) {
-        throw new Error('The ESLint config default export is not an array of config blocks.');
-    }
-
-    for (const block of blocks) {
-        const elements = (block as { readonly settings?: Readonly<Record<string, unknown>> } | null)?.settings?.[
-            'boundaries/elements'
-        ];
-
-        if (Array.isArray(elements)) {
-            return elements as ElementDescriptor[];
-        }
-    }
-
-    throw new Error('No config block declares the "boundaries/elements" setting.');
-}
-
-/**
- * Lists the immediate subdirectories of a pillar, which are the folders that must each be declared.
- *
- * @param pillar Pillar path relative to the repository root.
- * @returns The subdirectory names.
- */
-function listChildFolders(pillar: string): readonly string[] {
-    return readdirSync(join(process.cwd(), pillar), { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name);
-}
-
-describe('boundaries/elements', () => {
-    /**
-     * A concern is consumed as one thing and therefore owns a barrel; a shelf merely holds
-     * concerns and must never have one. That single on-disk fact decides which pattern form
-     * the folder needs, so the expected config is derived from the filesystem rather than
-     * duplicated from it.
-     */
-    function expectedPatternFor(pillar: string, folder: string): string {
-        const isConcern = existsSync(join(process.cwd(), pillar, folder, 'index.ts'));
-
-        return isConcern ? `${pillar}/${folder}` : `${pillar}/${folder}/*`;
-    }
-
-    it('declares every core/ and shared/ folder, in the form its barrel implies', async () => {
-        const declaredPatterns = new Set((await loadElementDescriptors()).map((element) => element.pattern)),
-            missing: string[] = [];
-
-        for (const pillar of DECLARED_PILLARS) {
-            for (const folder of listChildFolders(pillar)) {
-                const expected = expectedPatternFor(pillar, folder);
-
-                if (!declaredPatterns.has(expected)) {
-                    missing.push(expected);
-                }
-            }
+describe('eslint.config.mjs', () => {
+    describe('core and shared concerns', () => {
+        /**
+         * Discovers folders whose barrels and boundary declarations must stay aligned.
+         *
+         * @param directory Directory to inspect relative to the repository root.
+         * @returns The names of the immediate subdirectories.
+         */
+        function listFolders(directory: string): readonly string[] {
+            return readdirSync(directory, { withFileTypes: true })
+                .filter((entry) => entry.isDirectory())
+                .map((entry) => entry.name);
         }
 
-        // Asserted as a list so a failure names every missing pattern at once, and names the exact
-        // string to paste into the config rather than only reporting that something is wrong.
-        expect(missing).toEqual([]);
-    });
+        it('keeps core and shared boundary patterns aligned with the on-disk concerns and shelves', async () => {
+            const config = (await new ESLint().calculateConfigForFile('src/core/http/index.ts')) as Linter.Config,
+                elements: unknown = config.settings?.['boundaries/elements'],
+                pillars = ['src/core', 'src/shared'] as const;
 
-    it('declares no core/ or shared/ pattern whose folder no longer exists', async () => {
-        const stale = (await loadElementDescriptors())
-            .map((element) => element.pattern)
-            .filter((pattern) => DECLARED_PILLARS.some((pillar) => pattern.startsWith(`${pillar}/`)))
-            .filter((pattern) => !existsSync(join(process.cwd(), pattern.replace(/\/\*$/, ''))));
+            expect(Array.isArray(elements)).toBe(true);
 
-        expect(stale).toEqual([]);
-    });
+            const expected = pillars.flatMap((pillar) =>
+                    listFolders(pillar).map((folder) => {
+                        const path = join(pillar, folder);
 
-    it('gives every capability inside a shelf its own barrel', () => {
-        const barrelless: string[] = [];
+                        return existsSync(join(path, 'index.ts')) ? path : `${path}/*`;
+                    }),
+                ),
+                declared = Array.isArray(elements)
+                    ? elements.flatMap((element: unknown) => {
+                          if (typeof element !== 'object' || element === null || !('pattern' in element)) {
+                              return [];
+                          }
 
-        for (const pillar of DECLARED_PILLARS) {
-            for (const folder of listChildFolders(pillar)) {
-                const isShelf = !existsSync(join(process.cwd(), pillar, folder, 'index.ts'));
+                          const { pattern } = element;
 
-                if (!isShelf) {
-                    continue;
-                }
+                          return typeof pattern === 'string' &&
+                              pillars.some((pillar) => pattern.startsWith(`${pillar}/`))
+                              ? [pattern]
+                              : [];
+                      })
+                    : [];
 
-                for (const capability of listChildFolders(`${pillar}/${folder}`)) {
-                    if (!existsSync(join(process.cwd(), pillar, folder, capability, 'index.ts'))) {
-                        barrelless.push(`${pillar}/${folder}/${capability}`);
-                    }
-                }
-            }
-        }
+            expect(declared.sort()).toEqual(expected.sort());
+        });
 
-        // A folder inside a shelf that has no index.ts is neither a concern nor a shelf: the
-        // `<shelf>/*` pattern makes it an element, so it is reachable at any depth with no barrel
-        // to cross. It has to become one or the other.
-        expect(barrelless).toEqual([]);
-    });
-});
+        it('gives each wildcard-matched capability its own barrel', () => {
+            const missing = ['src/core', 'src/shared']
+                .flatMap((pillar) => listFolders(pillar).map((folder) => join(pillar, folder)))
+                .filter((path) => !existsSync(join(path, 'index.ts')))
+                .flatMap((shelf) => listFolders(shelf).map((capability) => join(shelf, capability, 'index.ts')))
+                .filter((barrel) => !existsSync(barrel));
 
-describe('module shared boundaries', () => {
-    let eslint: ESLint;
-    const sharedDirectory = 'src/module/admin/shared';
-    const sharedDirectoryExisted = existsSync(sharedDirectory);
-    // Real files let the resolver verify boundaries independently of production vocabulary.
-    mkdirSync(sharedDirectory, { recursive: true });
-    const fixtureDirectory = mkdtempSync(`${sharedDirectory}/boundary-fixture-`);
-    const sharedContract = `${fixtureDirectory}/contract`;
-    writeFileSync(`${sharedContract}.ts`, 'export type Contract = string;\n');
-
-    afterAll(() => {
-        rmSync(fixtureDirectory, { recursive: true });
-        if (!sharedDirectoryExisted) {
-            rmdirSync(sharedDirectory);
-        }
-    });
-
-    beforeAll(async () => {
-        const config = (await new ESLint().calculateConfigForFile('src/module/admin/shared/probe.ts')) as Linter.Config;
-
-        // Keep the production parser, resolution and boundary settings. Synthetic source paths
-        // need no TypeScript program; unrelated style rules would obscure permission failures.
-        eslint = new ESLint({
-            overrideConfigFile: true,
-            overrideConfig: [
-                {
-                    plugins: config.plugins ?? {},
-                    settings: config.settings ?? {},
-                    files: ['src/**/*.ts'],
-                    languageOptions: {
-                        ...config.languageOptions,
-                        parserOptions: { project: false, projectService: false },
-                    },
-                    rules: Object.fromEntries(
-                        Object.entries(config.rules ?? {}).filter(
-                            ([name]) => name.startsWith('boundaries/') || name === 'import-x/no-unresolved',
-                        ),
-                    ),
-                },
-            ],
+            expect(missing).toEqual([]);
         });
     });
 
-    const moduleFiles = [
-        'domain/aggregate/probe.ts',
-        'application/query/probe.ts',
-        'infrastructure/adapter/probe.ts',
-        'presentation/dto/probe.ts',
-        'shared/probe.ts',
-        'shared/vocabulary/nested/probe.ts',
-        'MODULE.facade.ts',
-        'MODULE.module.ts',
-    ];
-    const cases = [
-        ...moduleFiles.flatMap((file) =>
-            ['admin', 'user'].map((module) => ({
-                from: `src/module/${module}/${file.replace('MODULE', module)}`,
-                to: sharedContract,
-                allowed: module === 'admin',
-            })),
-        ),
-        ...[
-            'src/module/admin/index.ts',
-            'src/module/user/index.ts',
-            'src/core/http/probe.ts',
-            'src/core/cqrs/probe.ts',
-            'src/shared/domain/principal/probe.ts',
-            'src/instrument.ts',
-            'src/tracing.ts',
-        ].map((from) => ({ from, to: sharedContract, allowed: false })),
-        ...['src/shared/domain/principal', 'src/shared/exception', 'node:crypto'].map((to) => ({
-            from: 'src/module/admin/shared/probe.ts',
-            to,
-            allowed: true,
-        })),
-        ...[
-            'src/module/admin/domain/aggregate/admin.aggregate',
-            'src/module/admin/application/query/list-admins/query',
-            'src/module/admin/infrastructure/admin.schema',
-            'src/module/admin/presentation/dto/response-admin.dto',
-            'src/module/admin/admin.facade',
-            'src/module/admin/admin.module',
-            'src/module/admin',
-            'src/module/user',
-            'src/core/http',
-            'src/core/cqrs',
-            'src/shared/domain/principal/permission.enum',
-            '@nestjs/common',
-        ].map((to) => ({ from: 'src/module/admin/shared/probe.ts', to, allowed: false })),
-    ];
+    describe('lint scope', () => {
+        it.each([
+            'dist/probe.js',
+            '.act-artifacts/probe.js',
+            '.vitest-cache/probe.js',
+            '.vitest-cache-e2e/probe.js',
+            'node_modules/probe.js',
+            'coverage/probe.js',
+        ])('ignores generated or dependency output at %s', async (filePath) => {
+            await expect(new ESLint().isPathIgnored(filePath)).resolves.toBe(true);
+        });
 
-    // Type imports and re-exports must not create an alternative route around isolation.
-    describe.each(['value import', 'type import', 're-export'])('%s', (syntax) => {
-        it.each(cases)('$from → $to (allowed: $allowed)', async ({ from, to, allowed }) => {
-            const source =
-                syntax === 'value import'
-                    ? `import '${to}';`
-                    : syntax === 'type import'
-                      ? `import type { Contract } from '${to}';`
-                      : `export { Contract } from '${to}';`;
-            const results = await eslint.lintText(source, { filePath: from });
+        it.each(['eslint.config.mjs', '.lintstagedrc.js', 'script/spectral-unicode.mjs'])(
+            'runs syntax-based rules without a TypeScript program for %s',
+            async (filePath) => {
+                const [result] = await new ESLint().lintText('debugger;\nPromise.resolve();\n', { filePath });
+
+                expect(result?.messages.map(({ ruleId }) => ruleId)).toEqual(['no-debugger']);
+            },
+        );
+
+        // Loading the full TypeScript project can take longer while the other test files run.
+        it('keeps type-aware rules enabled for project TypeScript', { timeout: 60_000 }, async () => {
+            const [result] = await new ESLint().lintText('Promise.resolve();\n', {
+                filePath: 'eslint.config.spec.ts',
+            });
+
+            expect(result?.messages.map(({ ruleId }) => ruleId)).toEqual(['@typescript-eslint/no-floating-promises']);
+        });
+    });
+
+    describe('architectural rules', () => {
+        /**
+         * Loads the production rules for each synthetic filename without requiring a TypeScript program.
+         */
+        let eslint: ESLint;
+
+        /**
+         * Lints one fixture and returns the error rules that actually rejected it.
+         *
+         * @param filePath Source path that determines the effective ESLint configuration.
+         * @param source Fixture code to lint.
+         * @returns Rule IDs emitted for the fixture.
+         */
+        async function lintSource(filePath: string, source: string): Promise<readonly (string | null)[]> {
+            const results = await eslint.lintText(source, { filePath });
 
             expect(results).toHaveLength(1);
-            // A denied case must fail for the architectural rule itself, never an unresolved
-            // dependency, unclassified path or parser error that accidentally looks like a denial.
-            expect(results[0]?.messages.map(({ ruleId }) => ruleId)).toEqual(
-                allowed ? [] : ['boundaries/dependencies'],
-            );
+            expect(results[0]?.warningCount).toBe(0);
+
+            return results[0]?.messages.map(({ ruleId }) => ruleId).sort() ?? [];
+        }
+
+        beforeEach(() => {
+            // Synthetic files have no TypeScript program and their formatting is irrelevant to import policy.
+            eslint = new ESLint({
+                overrideConfig: [tseslint.configs.disableTypeChecked, { rules: { 'prettier/prettier': 'off' } }],
+            });
+        });
+
+        describe('module-owned vocabulary', () => {
+            /**
+             * Existing module vocabulary gives the resolver a real nested target.
+             */
+            const vocabulary = 'src/module/admin/shared/admin-audit';
+
+            it.each([
+                'domain/aggregate/probe.ts',
+                'application/query/probe.ts',
+                'infrastructure/adapter/probe.ts',
+                'presentation/dto/probe.ts',
+                'shared/nested/probe.ts',
+                'admin.facade.ts',
+                'admin.module.ts',
+            ])('allows an owning module file to import its vocabulary from %s', async (path) => {
+                expect(await lintSource(`src/module/admin/${path}`, `import '${vocabulary}';`)).toEqual([]);
+            });
+
+            it.each([
+                'src/module/user/domain/probe.ts',
+                'src/module/user/application/probe.ts',
+                'src/module/user/infrastructure/probe.ts',
+                'src/module/user/presentation/probe.ts',
+                'src/module/user/shared/probe.ts',
+                'src/module/user/user.facade.ts',
+                'src/module/user/user.module.ts',
+                'src/module/admin/index.ts',
+                'src/core/cqrs/probe.ts',
+                'src/core/http/probe.ts',
+                'src/shared/domain/principal/probe.ts',
+                'src/tracing.ts',
+            ])('rejects imports of private module vocabulary from %s', async (filePath) => {
+                expect(await lintSource(filePath, `import '${vocabulary}';`)).toEqual(['boundaries/dependencies']);
+            });
+
+            it.each([
+                [
+                    'type import',
+                    `import type { AdminAuditAction } from '${vocabulary}'; export type Audit = typeof AdminAuditAction;`,
+                ],
+                ['re-export', `export { AdminAuditAction } from '${vocabulary}';`],
+            ])('applies the same ownership rule to a %s', async (_, source) => {
+                expect(await lintSource('src/module/admin/application/probe.ts', source)).toEqual([]);
+                expect(await lintSource('src/module/user/application/probe.ts', source)).toEqual([
+                    'boundaries/dependencies',
+                ]);
+            });
+        });
+
+        describe('layer dependencies and public entry points', () => {
+            it.each([
+                ['src/shared/domain/principal/probe.ts', 'src/shared/exception'],
+                ['src/module/admin/shared/probe.ts', 'src/shared/domain/principal'],
+                ['src/module/admin/domain/probe.ts', 'src/module/admin/domain/aggregate/admin.aggregate'],
+                ['src/core/http/probe.ts', 'src/core/config'],
+                ['src/core/cqrs/probe.ts', 'src/core/cache'],
+                ['src/module/admin/application/probe.ts', 'src/core/cqrs'],
+                ['src/module/admin/presentation/probe.ts', 'src/module/admin/application/query/list-admins/query'],
+                ['src/module/admin/infrastructure/probe.ts', 'src/module/user'],
+                ['src/module/admin/admin.facade.ts', 'src/core/cqrs'],
+                ['src/module/admin/admin.facade.ts', 'src/module/admin/application/query/list-admins/query'],
+                ['src/module/admin/index.ts', 'src/module/admin/admin.facade'],
+                ['src/module/admin/index.ts', 'src/module/admin/admin.module'],
+                ['src/module/admin/admin.module.ts', 'src/module/admin/infrastructure/admin.schema'],
+                ['src/module/admin/admin.module.ts', 'src/core/http'],
+                ['src/core/http/probe.ts', 'src/core/http/validation/pipe/not-empty-body.pipe'],
+                ['src/tracing.ts', 'src/core/config'],
+            ])('allows %s to import %s', async (filePath, target) => {
+                expect(await lintSource(filePath, `import '${target}';`)).toEqual([]);
+            });
+
+            it.each([
+                ['src/shared/domain/principal/probe.ts', 'src/core/config'],
+                ['src/core/http/probe.ts', 'src/module/admin'],
+                ['src/module/admin/shared/probe.ts', 'src/module/admin'],
+                ['src/module/admin/shared/probe.ts', 'src/module/admin/domain/aggregate/admin.aggregate'],
+                ['src/module/admin/shared/probe.ts', 'src/core/cqrs'],
+                ['src/module/admin/domain/probe.ts', 'src/core/config'],
+                ['src/module/user/domain/probe.ts', 'src/module/admin/domain/aggregate/admin.aggregate'],
+                ['src/module/admin/application/probe.ts', 'src/module/admin/infrastructure/admin.schema'],
+                ['src/module/admin/presentation/probe.ts', 'src/module/admin/domain/aggregate/admin.aggregate'],
+                ['src/module/user/presentation/probe.ts', 'src/module/admin/application/query/list-admins/query'],
+                ['src/module/admin/infrastructure/probe.ts', 'src/module/user/infrastructure/user.schema'],
+                ['src/module/admin/infrastructure/probe.ts', 'src/module/user/user.facade'],
+                ['src/module/admin/admin.facade.ts', 'src/core/http'],
+                ['src/module/admin/index.ts', 'src/module/admin/application/query/list-admins/query'],
+                ['src/module/admin/index.ts', 'src/module/user/user.facade'],
+                ['src/module/admin/admin.module.ts', 'src/module/user/infrastructure/user.schema'],
+                ['src/module/admin/application/probe.ts', 'src/core/cqrs/query.pipeline'],
+                ['src/module/admin/presentation/probe.ts', 'src/core/http/validation/pipe/not-empty-body.pipe'],
+                ['src/module/admin/domain/probe.ts', 'src/shared/domain/principal/permission.enum'],
+            ])('denies %s access to %s', async (filePath, target) => {
+                expect(await lintSource(filePath, `import '${target}';`)).toEqual(['boundaries/dependencies']);
+            });
+        });
+
+        describe('test-only imports', () => {
+            it.each([
+                'src/shared/domain/principal/probe',
+                'src/module/admin/domain/aggregate/probe',
+                'src/module/admin/shared/nested/probe',
+            ])('allows Vitest only in the co-located spec at %s', async (path) => {
+                expect(await lintSource(`${path}.spec.ts`, "import 'vitest';")).toEqual([]);
+                expect(await lintSource(`${path}.ts`, "import 'vitest';")).toEqual([
+                    'boundaries/dependencies',
+                    'import-x/no-extraneous-dependencies',
+                ]);
+            });
+
+            it.each([
+                'src/shared/domain/principal/probe.spec.ts',
+                'src/module/admin/domain/aggregate/probe.spec.ts',
+                'src/module/admin/shared/nested/probe.spec.ts',
+            ])('still excludes other npm packages from %s', async (filePath) => {
+                expect(await lintSource(filePath, "import '@nestjs/common';")).toEqual(['boundaries/dependencies']);
+            });
+
+            it.each([
+                'src/shared/domain/principal/probe.ts',
+                'src/module/admin/domain/aggregate/probe.ts',
+                'src/module/admin/shared/probe.ts',
+            ])('allows Node built-ins from %s', async (filePath) => {
+                expect(await lintSource(filePath, "import 'node:crypto';")).toEqual([]);
+            });
+
+            it('rejects a dev dependency in a production file even when its layer permits npm imports', async () => {
+                expect(await lintSource('src/core/http/probe.ts', "import 'vitest';")).toEqual([
+                    'import-x/no-extraneous-dependencies',
+                ]);
+                expect(await lintSource('src/core/http/probe.spec.ts', "import 'vitest';")).toEqual([]);
+            });
+
+            it.each([
+                ['instrument', 'tracing'],
+                ['tracing', 'instrument'],
+            ])('allows the %s spec to import its own bootstrap file only', async (name, other) => {
+                expect(await lintSource(`src/${name}.spec.ts`, `import 'src/${name}';`)).toEqual([]);
+                expect(await lintSource(`src/${name}.spec.ts`, `import 'src/${other}';`)).toEqual([
+                    'boundaries/dependencies',
+                ]);
+                expect(await lintSource(`src/${other}.ts`, `import 'src/${name}';`)).toEqual([
+                    'boundaries/dependencies',
+                ]);
+            });
+        });
+
+        describe('import graph integrity', () => {
+            it.each(['src/main', 'src/app.module'])('exempts %s as a source but forbids importing it', async (root) => {
+                expect(await lintSource(`${root}.ts`, "import 'src/module/admin';")).toEqual([]);
+                expect(await lintSource('src/core/http/probe.ts', `import '${root}';`)).toEqual([
+                    'boundaries/no-ignored',
+                ]);
+            });
+
+            it('rejects unresolved import targets', async () => {
+                expect(
+                    await lintSource('src/core/http/probe.ts', "import 'src/core/http/unresolvable-probe';"),
+                ).toEqual(['import-x/no-unresolved']);
+            });
+
+            it('rejects both unclassified source files and resolved unclassified import targets', async () => {
+                const directory = mkdtempSync('src/eslint-config-fixture-'),
+                    target = join(directory, 'probe.ts');
+
+                try {
+                    writeFileSync(target, 'export {};\n');
+
+                    expect(await lintSource(target, 'export {};')).toEqual(['boundaries/no-unknown-files']);
+                    expect(await lintSource('src/core/http/probe.ts', `import '${target}';`)).toEqual([
+                        'boundaries/no-unknown',
+                    ]);
+                } finally {
+                    rmSync(directory, { recursive: true });
+                }
+            });
+
+            it('rejects a cycle inside one concern while accepting an acyclic import', async () => {
+                const directory = mkdtempSync('src/core/http/eslint-config-fixture-'),
+                    first = join(directory, 'first.ts'),
+                    second = join(directory, 'second.ts'),
+                    leaf = join(directory, 'leaf.ts'),
+                    source = `import { second } from '${second}';\nexport const first = (): number => second();\n`;
+
+                try {
+                    writeFileSync(first, source);
+                    writeFileSync(
+                        second,
+                        `import { first } from '${first}';\nexport const second = (): number => first();\n`,
+                    );
+                    writeFileSync(leaf, 'export const value = 1;\n');
+
+                    expect(await lintSource(first, source)).toEqual(['import-x/no-cycle']);
+                    expect(
+                        await lintSource(first, `import { value } from '${leaf}'; export const first = value;`),
+                    ).toEqual([]);
+                } finally {
+                    rmSync(directory, { recursive: true });
+                }
+            });
+
+            it('rejects imports of the source file itself', async () => {
+                expect(await lintSource('src/core/http/index.ts', "import 'src/core/http';")).toEqual([
+                    'import-x/no-self-import',
+                ]);
+            });
+
+            it.each([
+                ['src/core/http/probe.ts', '.'],
+                ['src/core/http/interceptor/probe.ts', '..'],
+                ['src/core/http/interceptor/probe.ts', './response.interceptor'],
+                ['src/core/http/interceptor/probe.ts', '../validation/pipe/not-empty-body.pipe'],
+                ['test/core/validation/probe.ts', './uuid-validation.e2e-spec'],
+            ])('rejects relative import %s → %s', async (filePath, target) => {
+                expect(await lintSource(filePath, `import '${target}';`)).toEqual(['no-restricted-imports']);
+            });
+
+            it('leaves source boundary rules out of the test directory', async () => {
+                expect(await lintSource('test/core/validation/probe.ts', "import 'src/app.module';")).toEqual([]);
+            });
         });
     });
 });

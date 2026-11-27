@@ -93,14 +93,14 @@ export class JobQueueDeadLetterReaderAdapter implements IJobQueueDeadLetterReade
         try {
             const [data, count] = await Promise.all([
                 this.database.execute<{
-                    id: string;
-                    created_on: string;
-                    source_name: string | null;
-                    source_id: string | null;
-                    source_created_on: string | null;
-                    source_retry_count: number | null;
-                    delivery_id: unknown;
-                    aggregate_id: unknown;
+                    readonly id: string;
+                    readonly created_on: string;
+                    readonly source_name: string | null;
+                    readonly source_id: string | null;
+                    readonly source_created_on: string | null;
+                    readonly source_retry_count: number | null;
+                    readonly delivery_id: unknown;
+                    readonly aggregate_id: unknown;
                 }>(sql`
                     SELECT id, created_on, source_name, source_id, source_created_on, source_retry_count,
                            data ->> 'deliveryId' AS delivery_id, data ->> 'aggregateId' AS aggregate_id
@@ -109,7 +109,7 @@ export class JobQueueDeadLetterReaderAdapter implements IJobQueueDeadLetterReade
                     ORDER BY created_on DESC, id DESC
                     LIMIT ${params.limit} OFFSET ${(params.page - 1) * params.limit}
                 `),
-                this.database.execute<{ total: string }>(sql`
+                this.database.execute<{ readonly total: string }>(sql`
                     SELECT count(*)::text AS total FROM pgboss.job WHERE name = ${JOB_QUEUE_DEAD_LETTER}
                 `),
             ]);
@@ -143,10 +143,10 @@ export class JobQueueDeadLetterReaderAdapter implements IJobQueueDeadLetterReade
         try {
             const [data, count] = await Promise.all([
                 this.database.execute<{
-                    id: string;
-                    state: DeadLetterRedrive['state'];
-                    created_on: Date | string;
-                    completed_on: Date | string | null;
+                    readonly id: string;
+                    readonly state: DeadLetterRedrive['state'];
+                    readonly created_on: Date | string;
+                    readonly completed_on: Date | string | null;
                 }>(sql`
                     SELECT id, state, created_on, completed_on
                     FROM pgboss.job
@@ -154,7 +154,7 @@ export class JobQueueDeadLetterReaderAdapter implements IJobQueueDeadLetterReade
                     ORDER BY created_on DESC, id DESC
                     LIMIT ${params.limit} OFFSET ${(params.page - 1) * params.limit}
                 `),
-                this.database.execute<{ total: string }>(sql`
+                this.database.execute<{ readonly total: string }>(sql`
                     SELECT count(*)::text AS total FROM pgboss.job WHERE name = ${JOB_QUEUE_DEAD_LETTER_REDRIVE}
                 `),
             ]);
@@ -177,7 +177,9 @@ export class JobQueueDeadLetterReaderAdapter implements IJobQueueDeadLetterReade
      * @throws {SystemException} When persisted provenance or payload identifiers are invalid
      */
     private toDeadLetterJob(
-        job: Pick<JobWithMetadata<unknown>, 'id' | 'sourceName' | 'sourceId' | 'sourceRetryCount' | 'data'> & {
+        job: Readonly<
+            Pick<JobWithMetadata<unknown>, 'id' | 'sourceName' | 'sourceId' | 'sourceRetryCount' | 'data'>
+        > & {
             readonly createdOn: Date | string;
             readonly sourceCreatedOn: Date | string | null;
         },

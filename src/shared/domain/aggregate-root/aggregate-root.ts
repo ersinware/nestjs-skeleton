@@ -50,7 +50,7 @@ export abstract class AggregateRoot {
      * @returns The jobs accumulated since the last pull
      */
     pullJobs(): readonly JobDefinition[] {
-        const jobs = [...this.jobs];
+        const jobs = [...this.jobs] as const;
         this.jobs.length = 0;
 
         return jobs;

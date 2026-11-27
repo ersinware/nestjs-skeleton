@@ -1,97 +1,151 @@
 /**
  * @file handler.spec.ts
- * @description Verifies stable logical delivery, terminal payload conflicts, and recoverable email failures.
+ * @description Verifies stable confirmation claims, captured recipient names, and email delivery outcomes.
  */
 
 import { ConfigService } from '@nestjs/config';
+import { ENV } from 'src/core/config';
 import type { IEmailerPort } from 'src/core/email';
 import { EMAIL_CONFIRMATION_TOKEN_TYPE } from 'src/core/security/email-change';
 import type { ITokenPort } from 'src/core/security/token';
 import { SendAdminEmailConfirmationCommand } from 'src/module/admin/application/command/send-admin-email-confirmation/command';
 import { SendAdminEmailConfirmationCommandHandler } from 'src/module/admin/application/command/send-admin-email-confirmation/handler';
+import type { IGetAdminEmailConfirmationRecipientPort } from 'src/module/admin/application/query/get-admin-email-confirmation-recipient/port';
+import { PrincipalType } from 'src/shared/domain/principal';
 import {
     DependencyUnavailableException,
     ExceptionKind,
     ResourceConflictException,
     SystemException,
 } from 'src/shared/exception';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('SendAdminEmailConfirmationCommandHandler', () => {
-    /**
-     * Supplies delivery ports without replacing application behavior.
-     *
-     * @returns Handler, logical delivery, and observable outbound ports
-     */
-    function fixture() {
-        const sendEmail = vi.fn<IEmailerPort['sendEmail']>().mockResolvedValue(undefined);
-        const read = vi.fn().mockResolvedValue({
+    const /**
+         * One logical delivery reused for both original attempts and retries.
+         */
+        command = new SendAdminEmailConfirmationCommand(
+            'admin-1',
+            'request-1',
+            'admin-email-confirmation',
+            'Captured <Name>',
+        ),
+        /**
+         * Claims and destination stored for the pending request.
+         */
+        recipient = {
             name: 'Current name',
-            pendingEmail: 'target@example.test',
-            pendingEmailRequestId: 'delivery',
-            pendingEmailExpiresAt: new Date('2027-01-01'),
+            pendingEmail: 'new@example.test',
+            pendingEmailRequestId: 'request-1',
+            pendingEmailExpiresAt: new Date('2027-01-01T00:00:00.500Z'),
             pendingEmailRevocationVersion: 3,
-        });
-        const sign = vi.fn().mockResolvedValue('fixed-token');
-        const token = { sign } as unknown as ITokenPort<typeof EMAIL_CONFIRMATION_TOKEN_TYPE>;
-        const handler = new SendAdminEmailConfirmationCommandHandler(
-            { getEmailConfirmationRecipient: read },
-            token,
+        } as const;
+
+    let /**
+         * Reads authoritative delivery data for this job.
+         */
+        getEmailConfirmationRecipient: Mock<IGetAdminEmailConfirmationRecipientPort['getEmailConfirmationRecipient']>,
+        /**
+         * Captures persisted claims used to reproduce the signed proof.
+         */
+        sign: Mock<ITokenPort<typeof EMAIL_CONFIRMATION_TOKEN_TYPE>['sign']>,
+        /**
+         * Captures the payload and delivery identity sent to the provider.
+         */
+        sendEmail: Mock<IEmailerPort['sendEmail']>,
+        /**
+         * Handler with fresh outbound ports for each scenario.
+         */
+        handler: SendAdminEmailConfirmationCommandHandler;
+
+    beforeEach(() => {
+        getEmailConfirmationRecipient = vi
+            .fn<IGetAdminEmailConfirmationRecipientPort['getEmailConfirmationRecipient']>()
+            .mockResolvedValue(recipient);
+        sign = vi.fn<ITokenPort<typeof EMAIL_CONFIRMATION_TOKEN_TYPE>['sign']>().mockResolvedValue('fixed+/=&token');
+        sendEmail = vi.fn<IEmailerPort['sendEmail']>().mockResolvedValue(undefined);
+        handler = new SendAdminEmailConfirmationCommandHandler(
+            { getEmailConfirmationRecipient },
+            { sign, verify: () => Promise.reject(new Error('Delivery signs tokens only.')) },
             { sendEmail },
-            new ConfigService({ ADMIN_EMAIL_CONFIRM_URL: 'https://frontend.example.test/confirm' }),
+            new ConfigService({ [ENV.ADMIN_EMAIL_CONFIRM_URL]: 'https://frontend.example.test/confirm?source=email' }),
         );
-        return {
-            handler,
-            sendEmail,
-            read,
-            sign,
-            command: new SendAdminEmailConfirmationCommand('account', 'delivery', 'queue', 'Original <Name>'),
-        };
-    }
-
-    it('retains payload and delivery identity across repeated attempts', async () => {
-        const f = fixture();
-        await f.handler.execute(f.command);
-        f.read.mockResolvedValue({
-            name: 'Changed after enqueue',
-            pendingEmail: 'target@example.test',
-            pendingEmailRequestId: 'delivery',
-            pendingEmailExpiresAt: new Date('2027-01-01'),
-            pendingEmailRevocationVersion: 3,
-        });
-        await f.handler.execute(f.command);
-        expect(f.sendEmail).toHaveBeenCalledTimes(2);
-        expect(f.sendEmail.mock.calls[0]).toEqual(f.sendEmail.mock.calls[1]);
-        expect(f.sendEmail.mock.calls[0]![1]).toEqual({ queueName: 'queue', deliveryId: 'delivery' });
-        expect(f.sendEmail.mock.calls[0]![0].body).toContain('Original &lt;Name&gt;');
-        expect(f.sendEmail.mock.calls[0]![0].body).not.toContain('Changed after enqueue');
     });
 
-    it('makes provider payload conflict terminal and preserves its cause', async () => {
-        const f = fixture();
-        const conflict = new ResourceConflictException('Provider payload conflict');
-        f.sendEmail.mockRejectedValueOnce(conflict);
-        await expect(f.handler.execute(f.command)).rejects.toMatchObject({
+    it('sends a stable message for the same logical delivery on retry', async () => {
+        await handler.execute(command);
+
+        getEmailConfirmationRecipient.mockResolvedValue({ ...recipient, name: 'Current changed name' });
+
+        await handler.execute(command);
+
+        expect(getEmailConfirmationRecipient).toHaveBeenNthCalledWith(1, 'admin-1', 'request-1');
+        expect(getEmailConfirmationRecipient).toHaveBeenNthCalledWith(2, 'admin-1', 'request-1');
+        expect(sign).toHaveBeenNthCalledWith(1, EMAIL_CONFIRMATION_TOKEN_TYPE, {
+            sub: 'admin-1',
+            principalType: PrincipalType.ADMIN,
+            jti: 'request-1',
+            exp: 1798761600,
+            emailRevocationVersion: 3,
+        });
+        expect(sign.mock.calls).toHaveLength(2);
+        expect(sign.mock.calls[1]).toEqual(sign.mock.calls[0]);
+        expect(sendEmail.mock.lastCall?.[0].body).toContain(
+            'https://frontend.example.test/confirm?source=email&amp;token=fixed%2B%2F%3D%26token',
+        );
+        expect(sendEmail.mock.calls[0]?.[0]).toMatchObject({
+            to: 'new@example.test',
+            subject: 'Confirm your new email address',
+        });
+        expect(sendEmail.mock.calls[0]?.[0].body).toContain('Captured &lt;Name&gt;');
+        expect(sendEmail.mock.calls[0]?.[1]).toEqual({
+            queueName: 'admin-email-confirmation',
+            deliveryId: 'request-1',
+        });
+        expect(sendEmail).toHaveBeenCalledTimes(2);
+        expect(sendEmail.mock.calls[1]).toEqual(sendEmail.mock.calls[0]);
+    });
+
+    it('skips missing delivery state without sending or signing', async () => {
+        getEmailConfirmationRecipient.mockResolvedValue(null);
+
+        await handler.execute(command);
+
+        expect(sendEmail).not.toHaveBeenCalled();
+        expect(sign).not.toHaveBeenCalled();
+    });
+
+    it('propagates a delivery lookup failure before any signing or sending', async () => {
+        const error = new DependencyUnavailableException();
+        getEmailConfirmationRecipient.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(command)).rejects.toBe(error);
+        expect(sendEmail).not.toHaveBeenCalled();
+        expect(sign).not.toHaveBeenCalled();
+    });
+
+    it('propagates signing failures without attempting to send the message', async () => {
+        const error = new SystemException('Unable to sign the delivery proof.');
+        sign.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(command)).rejects.toBe(error);
+        expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('makes a provider payload conflict terminal and retains its cause', async () => {
+        const error = new ResourceConflictException('Provider payload conflict');
+        sendEmail.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(command)).rejects.toMatchObject({
             kind: ExceptionKind.TERMINAL_JOB,
-            cause: conflict,
+            cause: error,
         });
-        expect(f.sendEmail).toHaveBeenCalledTimes(1);
     });
 
-    it.each([new DependencyUnavailableException(), new SystemException('Unknown provider fault')])(
-        'preserves retryable provider failures unchanged: %s',
-        async (error) => {
-            const f = fixture();
-            f.sendEmail.mockRejectedValueOnce(error);
-            await expect(f.handler.execute(f.command)).rejects.toBe(error);
-        },
-    );
+    it('propagates a provider outage unchanged for retry', async () => {
+        const error = new DependencyUnavailableException();
+        sendEmail.mockRejectedValueOnce(error);
 
-    it('skips ineligible or missing authoritative delivery state without provider effects', async () => {
-        const f = fixture();
-        f.read.mockResolvedValue(null);
-        await f.handler.execute(f.command);
-        expect(f.sendEmail).not.toHaveBeenCalled();
-        expect(f.sign).not.toHaveBeenCalled();
+        await expect(handler.execute(command)).rejects.toBe(error);
     });
 });

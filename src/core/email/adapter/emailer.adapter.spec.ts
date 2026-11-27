@@ -1,35 +1,51 @@
 /**
  * @file emailer.adapter.spec.ts
- * @description Verifies Resend delivery requests, retry keys, and provider failures without network access.
+ * @description Verifies the requests and failure translations of the Resend email adapter.
  */
 
 import { ConfigService } from '@nestjs/config';
+import { ENV } from 'src/core/config';
 import { EmailerAdapter } from 'src/core/email/adapter/emailer.adapter';
 import type { EmailDeliveryIdentity, EmailPayload } from 'src/core/email/port/emailer.port';
-import { ExceptionKind, SystemException } from 'src/shared/exception';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ExceptionKind } from 'src/shared/exception';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('EmailerAdapter', () => {
-    const data: EmailPayload = {
-        to: 'recipient@example.com',
-        subject: 'Account notification',
-        body: '<p>Hello</p>',
-    };
-    const delivery: EmailDeliveryIdentity = {
-        queueName: 'user-activation',
-        deliveryId: '01960000-0000-7000-8000-000000000011',
-    };
-    const fetchMock = vi.fn<typeof fetch>();
-    let adapter: EmailerAdapter;
+    const /**
+         * A valid email that can be retried under the same delivery identity.
+         */
+        payload: EmailPayload = {
+            to: 'recipient@example.com',
+            subject: 'Account notification',
+            body: '<p>Hello</p>',
+        },
+        /**
+         * Logical delivery identity retained across attempts.
+         */
+        delivery: EmailDeliveryIdentity = {
+            queueName: 'user-activation',
+            deliveryId: '01960000-0000-7000-8000-000000000011',
+        },
+        /**
+         * Provider key already associated with this logical delivery.
+         */
+        expectedKey = 'user-activation/01960000-0000-7000-8000-000000000011';
+
+    let /**
+         * Intercepts requests at the SDK's HTTP boundary.
+         */
+        fetchMock: Mock<typeof fetch>,
+        /**
+         * Adapter created for each test with a configured sender and credential.
+         */
+        adapter: EmailerAdapter;
 
     beforeEach(() => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
-        fetchMock.mockImplementation(() =>
-            Promise.resolve(new Response(JSON.stringify({ id: 'email-id' }), { status: 200 })),
-        );
+        fetchMock = vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(Response.json({ id: 'email-id' })));
         vi.stubGlobal('fetch', fetchMock);
         adapter = new EmailerAdapter(
-            new ConfigService({ EMAIL_API_KEY: 're_test_key', EMAIL_FROM_ADDRESS: 'sender@example.com' }),
+            new ConfigService({ [ENV.EMAIL_API_KEY]: 're_test_key', [ENV.EMAIL_FROM_ADDRESS]: 'sender@example.com' }),
         );
     });
 
@@ -37,97 +53,111 @@ describe('EmailerAdapter', () => {
         vi.unstubAllGlobals();
     });
 
-    it('sends the requested email with the configured sender and a stable retry key', async () => {
-        await adapter.sendEmail(data, delivery);
-        await adapter.sendEmail(data, delivery);
+    describe('delivery requests', () => {
+        it('sends the configured request with the same payload and provider key on retry', async () => {
+            await expect(adapter.sendEmail(payload, delivery)).resolves.toBeUndefined();
+            await expect(adapter.sendEmail(payload, delivery)).resolves.toBeUndefined();
 
-        expect(fetchMock).toHaveBeenCalledTimes(2);
-        const [url, options] = fetchMock.mock.calls[0]!;
-        expect(url).toBe('https://api.resend.com/emails');
-        expect(options?.method).toBe('POST');
-        expect(JSON.parse(options?.body as string)).toEqual({
-            from: 'sender@example.com',
-            to: data.to,
-            subject: data.subject,
-            html: data.body,
+            const requests = await Promise.all(
+                    fetchMock.mock.calls.map(async ([input, options]) => {
+                        const request = new Request(input, options),
+                            body: unknown = await request.json();
+
+                        return {
+                            url: request.url,
+                            method: request.method,
+                            authorization: request.headers.get('Authorization'),
+                            key: request.headers.get('Idempotency-Key'),
+                            body,
+                        };
+                    }),
+                ),
+                expectedRequest = {
+                    url: 'https://api.resend.com/emails',
+                    method: 'POST',
+                    authorization: 'Bearer re_test_key',
+                    key: expectedKey,
+                    body: { from: 'sender@example.com', to: payload.to, subject: payload.subject, html: payload.body },
+                } as const;
+
+            expect(requests).toStrictEqual([expectedRequest, expectedRequest]);
         });
-        const firstKey = new Headers(options?.headers).get('Idempotency-Key');
-        const secondKey = new Headers(fetchMock.mock.calls[1]![1]?.headers).get('Idempotency-Key');
-        expect(firstKey).toBe(`${delivery.queueName}/${delivery.deliveryId}`);
-        expect(secondKey).toBe(firstKey);
+
+        it.each([
+            [{ queueName: 'admin-invite' }, 'admin-invite/01960000-0000-7000-8000-000000000011'],
+            [
+                { deliveryId: '01960000-0000-7000-8000-000000000012' },
+                'user-activation/01960000-0000-7000-8000-000000000012',
+            ],
+        ] as const)('scopes the provider key to the logical delivery when overriding %j', async (override, key) => {
+            await adapter.sendEmail(payload, { ...delivery, ...override });
+
+            expect(
+                fetchMock.mock.calls.map(([, options]) => new Headers(options?.headers).get('Idempotency-Key')),
+            ).toEqual([key]);
+        });
     });
 
-    it.each([
-        [data, { ...delivery, queueName: 'admin-invite' }],
-        [data, { ...delivery, deliveryId: 'another-delivery' }],
-    ] as const)('uses a new key only for a different logical delivery', async (changedData, changedDelivery) => {
-        await adapter.sendEmail(data, delivery);
-        await adapter.sendEmail(changedData, changedDelivery);
+    describe('provider failures', () => {
+        it('keeps the delivery key on payload drift and exposes the provider conflict', async () => {
+            const error = { name: 'invalid_idempotent_request', message: 'Payload changed', statusCode: 409 } as const;
 
-        const firstKey = new Headers(fetchMock.mock.calls[0]![1]?.headers).get('Idempotency-Key');
-        const secondKey = new Headers(fetchMock.mock.calls[1]![1]?.headers).get('Idempotency-Key');
-        expect(secondKey).not.toBe(firstKey);
-    });
+            await adapter.sendEmail(payload, delivery);
+            fetchMock.mockResolvedValueOnce(Response.json(error, { status: 409 }));
 
-    it.each([
-        { ...data, to: 'other@example.com' },
-        { ...data, subject: 'Changed subject' },
-        { ...data, body: '<p>Changed</p>' },
-    ])('keeps the identity on payload drift and exposes the provider conflict', async (changedData) => {
-        await adapter.sendEmail(data, delivery);
-        fetchMock.mockResolvedValueOnce(
-            new Response(
-                JSON.stringify({ name: 'invalid_idempotent_request', message: 'Payload changed', statusCode: 409 }),
+            await expect(adapter.sendEmail({ ...payload, subject: 'Changed subject' }, delivery)).rejects.toMatchObject(
                 {
-                    status: 409,
+                    kind: ExceptionKind.RESOURCE_CONFLICT,
+                    cause: error,
                 },
-            ),
-        );
-
-        await expect(adapter.sendEmail(changedData, delivery)).rejects.toMatchObject({
-            kind: ExceptionKind.RESOURCE_CONFLICT,
-            cause: { name: 'invalid_idempotent_request', statusCode: 409 },
-        });
-        for (const [, options] of fetchMock.mock.calls) {
-            expect(new Headers(options?.headers).get('Idempotency-Key')).toBe(
-                `${delivery.queueName}/${delivery.deliveryId}`,
             );
-        }
-    });
-
-    it('preserves concurrent idempotent requests as retryable transient failures', async () => {
-        fetchMock.mockResolvedValueOnce(
-            new Response(
-                JSON.stringify({ name: 'concurrent_idempotent_requests', message: 'In progress', statusCode: 409 }),
-                {
-                    status: 409,
-                },
-            ),
-        );
-        await expect(adapter.sendEmail(data, delivery)).rejects.toMatchObject({
-            kind: ExceptionKind.DEPENDENCY_UNAVAILABLE,
+            expect(
+                fetchMock.mock.calls.map(([, options]) => new Headers(options?.headers).get('Idempotency-Key')),
+            ).toEqual([expectedKey, expectedKey]);
         });
-        await expect(adapter.sendEmail(data, delivery)).resolves.toBeUndefined();
-        expect(new Headers(fetchMock.mock.calls[1]![1]?.headers).get('Idempotency-Key')).toBe(
-            `${delivery.queueName}/${delivery.deliveryId}`,
-        );
-    });
 
-    it('propagates provider rejection as a system failure for job retry', async () => {
-        vi.spyOn(console, 'error').mockImplementation(() => {});
-        fetchMock.mockResolvedValueOnce(
-            new Response(JSON.stringify({ name: 'validation_error', message: 'Invalid recipient', statusCode: 422 }), {
-                status: 422,
-            }),
-        );
+        it.each([
+            ['concurrent_idempotent_requests', 409],
+            ['resource_locked', 423],
+            ['rate_limit_exceeded', 429],
+            ['application_error', 500],
+            ['service_unavailable', 503],
+            ['internal_server_error', 502],
+        ])('classifies %s (%i) as dependency unavailable', async (name, statusCode) => {
+            const error = { name, message: 'Temporary delivery failure', statusCode } as const;
+            fetchMock.mockResolvedValueOnce(Response.json(error, { status: statusCode }));
 
-        await expect(adapter.sendEmail(data, delivery)).rejects.toThrow(SystemException);
-    });
+            await expect(adapter.sendEmail(payload, delivery)).rejects.toMatchObject({
+                kind: ExceptionKind.DEPENDENCY_UNAVAILABLE,
+                cause: error,
+            });
+        });
 
-    it('propagates network failure as a system failure for job retry', async () => {
-        vi.spyOn(console, 'error').mockImplementation(() => {});
-        fetchMock.mockRejectedValueOnce(new TypeError('Network unavailable'));
+        it.each([
+            ['validation_error', 422],
+            ['monthly_quota_exceeded', 429],
+            ['invalid_idempotent_request', 422],
+            ['concurrent_idempotent_requests', 422],
+            ['rate_limit_exceeded', 422],
+            ['application_error', 400],
+            ['unknown_provider_error', 503],
+        ])('preserves %s (%i) as a system failure', async (name, statusCode) => {
+            const error = { name, message: 'Delivery failed', statusCode } as const;
+            fetchMock.mockResolvedValueOnce(Response.json(error, { status: statusCode }));
 
-        await expect(adapter.sendEmail(data, delivery)).rejects.toThrow(SystemException);
+            await expect(adapter.sendEmail(payload, delivery)).rejects.toMatchObject({
+                kind: ExceptionKind.SYSTEM,
+                cause: error,
+            });
+        });
+
+        it('preserves a network failure with no provider status as a system failure', async () => {
+            fetchMock.mockRejectedValueOnce(new TypeError('Network unavailable'));
+
+            await expect(adapter.sendEmail(payload, delivery)).rejects.toMatchObject({
+                kind: ExceptionKind.SYSTEM,
+                cause: { name: 'application_error', statusCode: null },
+            });
+        });
     });
 });

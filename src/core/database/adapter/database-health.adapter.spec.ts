@@ -1,83 +1,113 @@
 /**
  * @file database-health.adapter.spec.ts
- * @description Unit tests for the PostgreSQL database health adapter.
+ * @description Verifies health probe outcomes and outage log transitions.
  */
 
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { DatabaseHealthAdapter } from 'src/core/database/adapter/database-health.adapter';
 import { DatabaseRole } from 'src/core/database/database-role.enum';
 import { ConnectionLogMessage, type ILoggerPort } from 'src/core/observability/logger';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('DatabaseHealthAdapter', () => {
-    const mockDb = {
-        execute: vi.fn(),
-    };
-
-    const mockLoggerPort = {
-        info: vi.fn(),
-        warn: vi.fn(),
-        error: vi.fn(),
-    } satisfies ILoggerPort;
-
-    let adapter: DatabaseHealthAdapter;
+    let /**
+         * Supplies successful and failed probe queries.
+         */
+        execute: Mock<NodePgDatabase['execute']>,
+        /**
+         * Captures the first failure of each outage.
+         */
+        warn: Mock<ILoggerPort['warn']>,
+        /**
+         * Captures the first successful probe after an outage.
+         */
+        info: Mock<ILoggerPort['info']>,
+        /**
+         * Tracks health transitions for the probed connection.
+         */
+        adapter: DatabaseHealthAdapter;
 
     beforeEach(() => {
-        adapter = new DatabaseHealthAdapter(mockDb as unknown as NodePgDatabase, mockLoggerPort, DatabaseRole.PRIMARY);
+        execute = vi.fn<NodePgDatabase['execute']>().mockResolvedValue({
+            command: 'SELECT',
+            rowCount: 1,
+            oid: 0,
+            fields: [],
+            rows: [{ '?column?': 1 }],
+        });
+        warn = vi.fn<ILoggerPort['warn']>();
+        info = vi.fn<ILoggerPort['info']>();
+        adapter = new DatabaseHealthAdapter(
+            { execute } as unknown as NodePgDatabase,
+            { warn, info, error: vi.fn<ILoggerPort['error']>() },
+            DatabaseRole.PRIMARY,
+        );
     });
 
-    it('should be defined', () => {
-        expect(adapter).toBeDefined();
+    it('resolves a healthy probe without logging a transition', async () => {
+        await expect(adapter.ping()).resolves.toBeUndefined();
+
+        expect(warn).not.toHaveBeenCalled();
+        expect(info).not.toHaveBeenCalled();
     });
 
-    describe('ping', () => {
-        it('should execute SELECT 1 query successfully', async () => {
-            mockDb.execute.mockResolvedValueOnce({});
+    it('logs the first failure once and propagates each original probe error', async () => {
+        const failure = new Error('Connection lost'),
+            repeatedFailure = new Error('Connection still unavailable');
 
-            await expect(adapter.ping()).resolves.toBeUndefined();
-            expect(mockDb.execute).toHaveBeenCalledTimes(1);
+        execute.mockRejectedValueOnce(failure).mockRejectedValueOnce(repeatedFailure);
+
+        await expect(adapter.ping()).rejects.toBe(failure);
+        await expect(adapter.ping()).rejects.toBe(repeatedFailure);
+
+        expect(warn).toHaveBeenCalledExactlyOnceWith({
+            class: DatabaseHealthAdapter.name,
+            method: 'ping',
+            message: ConnectionLogMessage.LOST,
+            error: failure,
+            data: { role: DatabaseRole.PRIMARY },
         });
+        expect(info).not.toHaveBeenCalled();
+    });
 
-        it('should throw an error if database query fails', async () => {
-            mockDb.execute.mockRejectedValueOnce(new Error());
+    it('logs recovery once and reports a later outage as a new episode', async () => {
+        const error = new Error('Connection lost');
+        execute.mockRejectedValueOnce(error);
+        await expect(adapter.ping()).rejects.toBe(error);
+        await expect(adapter.ping()).resolves.toBeUndefined();
+        await expect(adapter.ping()).resolves.toBeUndefined();
 
-            await expect(adapter.ping()).rejects.toThrow(Error);
-            expect(mockDb.execute).toHaveBeenCalledTimes(1);
+        const secondError = new Error('Connection lost again');
+        execute.mockRejectedValueOnce(secondError);
+        await expect(adapter.ping()).rejects.toBe(secondError);
+
+        expect(info).toHaveBeenCalledExactlyOnceWith({
+            class: DatabaseHealthAdapter.name,
+            method: 'ping',
+            message: ConnectionLogMessage.RESTORED,
+            data: { role: DatabaseRole.PRIMARY },
         });
+        expect(warn).toHaveBeenCalledTimes(2);
+        expect(warn).toHaveBeenLastCalledWith(
+            expect.objectContaining({ message: ConnectionLogMessage.LOST, error: secondError }),
+        );
+    });
 
-        it('should warn once on the transition down and stay silent while the outage persists', async () => {
-            mockDb.execute.mockRejectedValue(new Error());
+    it('tracks primary and replica outages independently', async () => {
+        const replica = new DatabaseHealthAdapter(
+            {
+                execute: vi.fn<NodePgDatabase['execute']>().mockRejectedValue(new Error('Replica unavailable')),
+            } as unknown as NodePgDatabase,
+            { warn, info, error: vi.fn<ILoggerPort['error']>() },
+            DatabaseRole.REPLICA,
+        );
 
-            await expect(adapter.ping()).rejects.toThrow(Error);
+        await expect(replica.ping()).rejects.toThrow();
+        await expect(adapter.ping()).resolves.toBeUndefined();
 
-            expect(mockLoggerPort.warn).toHaveBeenCalledTimes(1);
-            expect(mockLoggerPort.warn).toHaveBeenCalledWith(
-                expect.objectContaining({ message: ConnectionLogMessage.LOST, data: { role: DatabaseRole.PRIMARY } }),
-            );
-
-            await expect(adapter.ping()).rejects.toThrow(Error);
-
-            expect(mockLoggerPort.warn).toHaveBeenCalledTimes(1);
-        });
-
-        it('should log once on the transition back up and stay silent while healthy', async () => {
-            mockDb.execute.mockRejectedValueOnce(new Error());
-            await expect(adapter.ping()).rejects.toThrow(Error);
-
-            mockDb.execute.mockResolvedValue({});
-            await expect(adapter.ping()).resolves.toBeUndefined();
-
-            expect(mockLoggerPort.info).toHaveBeenCalledTimes(1);
-            expect(mockLoggerPort.info).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    message: ConnectionLogMessage.RESTORED,
-                    data: { role: DatabaseRole.PRIMARY },
-                }),
-            );
-
-            await expect(adapter.ping()).resolves.toBeUndefined();
-
-            expect(mockLoggerPort.info).toHaveBeenCalledTimes(1);
-        });
+        expect(warn).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ message: ConnectionLogMessage.LOST, data: { role: DatabaseRole.REPLICA } }),
+        );
+        expect(info).not.toHaveBeenCalled();
     });
 });

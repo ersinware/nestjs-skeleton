@@ -408,7 +408,7 @@ describe('Auth session-revocation jobs', () => {
             email: `${aggregateId}@example.test`,
             name: 'Auth queue integration test',
             password: 'not-used-by-this-test',
-        };
+        } as const;
 
         if (principalType === PrincipalType.ADMIN) {
             await database.insert(admin).values(values);
@@ -429,7 +429,7 @@ describe('Auth session-revocation jobs', () => {
             version: user.version,
             sessionVersion: user.sessionVersion,
             revocationVersion: user.revocationVersion,
-        };
+        } as const;
 
         if (principalType === PrincipalType.ADMIN) {
             return (

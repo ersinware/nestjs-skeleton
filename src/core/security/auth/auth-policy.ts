@@ -55,12 +55,12 @@ export function resolveAuthPolicy(
     controller: AuthPolicyTarget,
     handler: AuthPolicyTarget,
 ): AuthPolicy {
-    const targets = [controller, handler],
+    const targets = [controller, handler] as const,
         principalTypes = targets
             .map((target) => reflector.get<PrincipalType | undefined>(KEY_DECORATOR_PRINCIPAL_ONLY, target))
             .filter((value) => value !== undefined),
         permissionLists = targets
-            .map((target) => reflector.get<Permission[] | undefined>(KEY_DECORATOR_PERMISSIONS, target))
+            .map((target) => reflector.get<readonly Permission[] | undefined>(KEY_DECORATOR_PERMISSIONS, target))
             .filter((value) => value !== undefined);
 
     return {

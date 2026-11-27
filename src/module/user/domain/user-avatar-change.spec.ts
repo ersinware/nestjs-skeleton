@@ -3,35 +3,40 @@
  * @description Verifies canonical profile forms retain every upload-authorized field.
  */
 
-/// <reference types="vitest/globals" />
-
 import { canonicalizeUserAvatarChangeForm } from 'src/module/user/domain/user-avatar-change';
+import { describe, expect, it } from 'vitest';
 
-describe('User avatar form binding', () => {
-    const form = { id: 'owner', avatarId: 'avatar', avatar: { sizeBytes: 4, contentType: 'image/png' } } as const;
+describe('canonicalizeUserAvatarChangeForm', () => {
+    /**
+     * Avatar-only form used as the baseline for changes to the upload proof.
+     */
+    const form = {
+        id: 'user-1',
+        avatarId: 'avatar-1',
+        avatar: { sizeBytes: 1024, contentType: 'image/png' },
+    } as const;
 
-    it('preserves avatar-only and combined profile forms independently of property insertion order', () => {
-        expect(canonicalizeUserAvatarChangeForm(form)).toBe('["owner","avatar",null,4,"image/png"]');
-        expect(canonicalizeUserAvatarChangeForm({ ...form, name: 'User Name' })).toBe(
+    it('retains the empty name slot for an avatar-only upload', () => {
+        expect(canonicalizeUserAvatarChangeForm(form)).toBe('["user-1","avatar-1",null,1024,"image/png"]');
+    });
+
+    it('puts the supplied name in the fixed slot regardless of input property order', () => {
+        expect(
             canonicalizeUserAvatarChangeForm({
-                name: 'User Name',
+                name: 'Ada Öztürk',
                 avatar: form.avatar,
                 avatarId: form.avatarId,
                 id: form.id,
             }),
-        );
-        expect(canonicalizeUserAvatarChangeForm(form)).not.toBe(
-            canonicalizeUserAvatarChangeForm({ ...form, name: 'User Name' }),
-        );
+        ).toBe('["user-1","avatar-1","Ada Öztürk",1024,"image/png"]');
     });
 
     it.each([
-        { ...form, id: 'other' },
-        { ...form, avatarId: 'other' },
-        { ...form, name: 'User Name' },
-        { ...form, avatar: { ...form.avatar, sizeBytes: 5 } },
-        { ...form, avatar: { ...form.avatar, contentType: 'image/jpeg' as const } },
-    ])('distinguishes changes to authorized fields: %j', (changed) => {
+        ['the account', { ...form, id: 'user-2' }],
+        ['the avatar version', { ...form, avatarId: 'avatar-2' }],
+        ['the file size', { ...form, avatar: { ...form.avatar, sizeBytes: 2048 } }],
+        ['the media type', { ...form, avatar: { ...form.avatar, contentType: 'image/jpeg' } }],
+    ] as const)('changes the proof input when %s changes', (_, changed) => {
         expect(canonicalizeUserAvatarChangeForm(changed)).not.toBe(canonicalizeUserAvatarChangeForm(form));
     });
 });

@@ -6,9 +6,13 @@
 import { ConfigService } from '@nestjs/config';
 import { metrics } from '@opentelemetry/api';
 import { MeterProvider, MetricReader } from '@opentelemetry/sdk-metrics';
+import { ENV } from 'src/core/config';
 import { DeadLetterMonitor } from 'src/core/job-queue/dead-letter-monitor';
+import type { IJobQueueDeadLetterMetricsPort } from 'src/core/job-queue/port/job-queue-dead-letter-metrics.port';
+import type { IErrorReporterPort } from 'src/core/observability/error-reporter';
+import type { ILoggerPort } from 'src/core/observability/logger';
 import { DependencyUnavailableException } from 'src/shared/exception';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 /**
  * Collects actual SDK observations without a periodic exporter or network access.
@@ -26,15 +30,39 @@ class SnapshotReader extends MetricReader {
 }
 
 describe('DeadLetterMonitor', () => {
-    let monitor: DeadLetterMonitor;
-    let reader: SnapshotReader;
-    let provider: MeterProvider;
-    const port = {
-        getDeadLetterReadyCount: vi.fn<() => Promise<number>>(),
-        getDeadLetterRedriveFailedCount: vi.fn<() => Promise<number>>(),
-    };
-    const reporter = { report: vi.fn() };
-    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    let /**
+         * Reader that collects the current observable gauges.
+         */
+        reader: SnapshotReader,
+        /**
+         * Provider owning the in-memory reader.
+         */
+        provider: MeterProvider,
+        /**
+         * Captures whether the monitor asks for a telemetry meter.
+         */
+        getMeter: Mock<typeof metrics.getMeter>,
+        /**
+         * Queue counters returned by the metrics adapter.
+         */
+        port: Readonly<
+            Record<
+                keyof IJobQueueDeadLetterMetricsPort,
+                Mock<IJobQueueDeadLetterMetricsPort['getDeadLetterReadyCount']>
+            >
+        >,
+        /**
+         * Reporter for unexpected sampling failures.
+         */
+        report: Mock<IErrorReporterPort['report']>,
+        /**
+         * Logger for outage and recovery transitions.
+         */
+        logger: Readonly<Record<keyof ILoggerPort, Mock<ILoggerPort['warn']>>>,
+        /**
+         * Monitor to stop after each scenario.
+         */
+        monitor: DeadLetterMonitor | undefined;
 
     /**
      * Creates a monitor with explicitly assigned instance responsibility.
@@ -44,9 +72,12 @@ describe('DeadLetterMonitor', () => {
      */
     function createMonitor(enabled: boolean): DeadLetterMonitor {
         return new DeadLetterMonitor(
-            new ConfigService({ JOB_QUEUE_DLQ_MONITOR_ENABLED: enabled, JOB_QUEUE_DLQ_SAMPLE_INTERVAL: 60 }),
+            new ConfigService({
+                [ENV.JOB_QUEUE_DLQ_MONITOR_ENABLED]: enabled,
+                [ENV.JOB_QUEUE_DLQ_SAMPLE_INTERVAL]: 60,
+            }),
             port,
-            reporter,
+            { report },
             logger,
         );
     }
@@ -56,9 +87,11 @@ describe('DeadLetterMonitor', () => {
      *
      * @returns Gauge names and their recorded values
      */
-    async function observe(): Promise<Record<string, unknown>> {
+    async function observe(): Promise<Readonly<Record<string, unknown>>> {
         const { resourceMetrics, errors } = await reader.collect();
+
         expect(errors).toEqual([]);
+
         return Object.fromEntries(
             resourceMetrics.scopeMetrics.flatMap((scope) =>
                 scope.metrics.flatMap((metric) =>
@@ -73,15 +106,31 @@ describe('DeadLetterMonitor', () => {
         vi.setSystemTime(new Date('2026-09-21T00:00:00Z'));
         reader = new SnapshotReader();
         provider = new MeterProvider({ readers: [reader] });
-        vi.spyOn(metrics, 'getMeter').mockReturnValue(provider.getMeter('monitor-test'));
-        port.getDeadLetterReadyCount.mockResolvedValue(2);
-        port.getDeadLetterRedriveFailedCount.mockResolvedValue(1);
+        getMeter = vi.spyOn(metrics, 'getMeter').mockReturnValue(provider.getMeter('monitor-test'));
+        port = {
+            getDeadLetterReadyCount: vi
+                .fn<IJobQueueDeadLetterMetricsPort['getDeadLetterReadyCount']>()
+                .mockResolvedValue(2),
+            getDeadLetterRedriveFailedCount: vi
+                .fn<IJobQueueDeadLetterMetricsPort['getDeadLetterRedriveFailedCount']>()
+                .mockResolvedValue(1),
+        };
+        report = vi.fn<IErrorReporterPort['report']>();
+        logger = {
+            info: vi.fn<ILoggerPort['info']>(),
+            warn: vi.fn<ILoggerPort['warn']>(),
+            error: vi.fn<ILoggerPort['error']>(),
+        };
+        monitor = undefined;
     });
 
     afterEach(async () => {
-        await monitor.onModuleDestroy();
-        await provider.shutdown();
-        vi.useRealTimers();
+        try {
+            await monitor?.onModuleDestroy();
+            await provider.shutdown();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('allocates no telemetry resources and performs no reads on a disabled instance', async () => {
@@ -89,7 +138,7 @@ describe('DeadLetterMonitor', () => {
         await monitor.onApplicationBootstrap();
         await vi.advanceTimersByTimeAsync(180_000);
 
-        expect(vi.spyOn(metrics, 'getMeter')).not.toHaveBeenCalled();
+        expect(getMeter).not.toHaveBeenCalled();
         expect(await observe()).toEqual({});
         expect(port.getDeadLetterReadyCount).not.toHaveBeenCalled();
         expect(port.getDeadLetterRedriveFailedCount).not.toHaveBeenCalled();
@@ -99,19 +148,24 @@ describe('DeadLetterMonitor', () => {
     it('samples immediately and serves cached gauges without reading during collection', async () => {
         monitor = createMonitor(true);
         await monitor.onApplicationBootstrap();
+
         const snapshot = {
             job_queue_dlq_monitor_up: 1,
             job_queue_dlq_ready_count: 2,
             job_queue_redrive_failed_count: 1,
-        };
+        } as const;
+
         expect(await observe()).toEqual(snapshot);
+
         await vi.advanceTimersByTimeAsync(59_999);
+
         expect(await observe()).toEqual(snapshot);
         expect(port.getDeadLetterReadyCount).toHaveBeenCalledTimes(1);
         expect(port.getDeadLetterRedriveFailedCount).toHaveBeenCalledTimes(1);
 
         port.getDeadLetterReadyCount.mockResolvedValueOnce(5);
         await vi.advanceTimersByTimeAsync(1);
+
         expect(await observe()).toEqual({
             job_queue_dlq_monitor_up: 1,
             job_queue_dlq_ready_count: 5,
@@ -120,7 +174,42 @@ describe('DeadLetterMonitor', () => {
         expect(port.getDeadLetterReadyCount).toHaveBeenCalledTimes(2);
 
         await monitor.onModuleDestroy();
+        monitor = undefined;
         await vi.advanceTimersByTimeAsync(120_000);
+
+        expect(port.getDeadLetterReadyCount).toHaveBeenCalledTimes(2);
+    });
+
+    it('unregisters its gauges and waits for an active sample without scheduling another', async () => {
+        let finishRead!: (count: number) => void;
+
+        monitor = createMonitor(true);
+        await monitor.onApplicationBootstrap();
+        port.getDeadLetterReadyCount.mockReturnValueOnce(
+            new Promise<number>((resolve) => {
+                finishRead = resolve;
+            }),
+        );
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        const onShutdown = vi.fn<() => void>(),
+            shutdown = monitor.onModuleDestroy().then(onShutdown);
+
+        try {
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(port.getDeadLetterReadyCount).toHaveBeenCalledTimes(2);
+            expect(onShutdown).not.toHaveBeenCalled();
+            expect(await observe()).toStrictEqual({});
+        } finally {
+            finishRead(5);
+            await shutdown;
+            monitor = undefined;
+        }
+
+        expect(vi.getTimerCount()).toBe(0);
+
+        await vi.advanceTimersByTimeAsync(60_000);
         expect(port.getDeadLetterReadyCount).toHaveBeenCalledTimes(2);
     });
 
@@ -137,10 +226,11 @@ describe('DeadLetterMonitor', () => {
             job_queue_redrive_failed_count: 1,
         });
         expect(logger.warn).toHaveBeenCalledTimes(1);
-        expect(reporter.report).not.toHaveBeenCalled();
+        expect(report).not.toHaveBeenCalled();
 
         port.getDeadLetterReadyCount.mockResolvedValue(0);
         await vi.advanceTimersByTimeAsync(60_000);
+
         expect(await observe()).toEqual({
             job_queue_dlq_monitor_up: 1,
             job_queue_dlq_ready_count: 0,
@@ -150,26 +240,50 @@ describe('DeadLetterMonitor', () => {
     });
 
     it('publishes only monitor health before the first successful sample and reports an unexpected outage once', async () => {
-        const failure = new Error('Intentional sample failure.');
-        port.getDeadLetterReadyCount.mockRejectedValue(failure);
+        const error = new Error('Intentional sample failure.');
+        port.getDeadLetterReadyCount.mockRejectedValue(error);
         monitor = createMonitor(true);
         await monitor.onApplicationBootstrap();
 
         expect(await observe()).toEqual({ job_queue_dlq_monitor_up: 0 });
-        expect(reporter.report).toHaveBeenCalledWith(failure, {
-            class: 'DeadLetterMonitor',
+        expect(report).toHaveBeenCalledWith(error, {
+            class: DeadLetterMonitor.name,
             method: 'refresh',
         });
+
         await vi.advanceTimersByTimeAsync(60_000);
-        expect(reporter.report).toHaveBeenCalledTimes(1);
+
+        expect(report).toHaveBeenCalledTimes(1);
 
         port.getDeadLetterReadyCount.mockResolvedValue(2);
         await vi.advanceTimersByTimeAsync(60_000);
+
         expect(await observe()).toEqual({
             job_queue_dlq_monitor_up: 1,
             job_queue_dlq_ready_count: 2,
             job_queue_redrive_failed_count: 1,
         });
         expect(logger.info).toHaveBeenCalledTimes(1);
+    });
+
+    it('continues sampling when the outage reporter throws', async () => {
+        const error = new Error('Sample failed.');
+        port.getDeadLetterReadyCount.mockRejectedValueOnce(error);
+        report.mockImplementationOnce(() => {
+            throw new Error('Reporter failed.');
+        });
+        monitor = createMonitor(true);
+
+        await monitor.onApplicationBootstrap();
+
+        expect(await observe()).toEqual({ job_queue_dlq_monitor_up: 0 });
+
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect(await observe()).toEqual({
+            job_queue_dlq_monitor_up: 1,
+            job_queue_dlq_ready_count: 2,
+            job_queue_redrive_failed_count: 1,
+        });
     });
 });

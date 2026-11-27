@@ -1,72 +1,99 @@
 /**
  * @file handler.spec.ts
- * @description Verifies stable logical delivery, terminal payload conflicts, and recoverable email failures.
+ * @description Verifies repeat-safe delivery to the address stored before an email change.
  */
 
 import type { IEmailerPort } from 'src/core/email';
 import { SendUserEmailChangeNotificationCommand } from 'src/module/user/application/command/send-user-email-change-notification/command';
 import { SendUserEmailChangeNotificationCommandHandler } from 'src/module/user/application/command/send-user-email-change-notification/handler';
-import {
-    DependencyUnavailableException,
-    ExceptionKind,
-    ResourceConflictException,
-    SystemException,
-} from 'src/shared/exception';
-import { describe, expect, it, vi } from 'vitest';
+import type { IGetUserEmailChangeNotificationRecipientPort } from 'src/module/user/application/query/get-user-email-change-notification-recipient/port';
+import { DependencyUnavailableException, ExceptionKind, ResourceConflictException } from 'src/shared/exception';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('SendUserEmailChangeNotificationCommandHandler', () => {
     /**
-     * Supplies delivery ports without replacing application behavior.
-     *
-     * @returns Handler, logical delivery, and observable outbound ports
+     * One logical delivery reused for both original attempts and retries.
      */
-    function fixture() {
-        const sendEmail = vi.fn<IEmailerPort['sendEmail']>().mockResolvedValue(undefined);
-        const read = vi
-            .fn()
-            .mockResolvedValue({ previousEmail: 'old@example.test', createdAt: new Date('2026-01-01') });
+    const command = new SendUserEmailChangeNotificationCommand('notice-1', 'user-email-change-notice');
 
-        const handler = new SendUserEmailChangeNotificationCommandHandler(
-            { getEmailChangeNotificationRecipient: read },
+    let /**
+         * Reads authoritative delivery data for this job.
+         */
+        getEmailChangeNotificationRecipient: Mock<
+            IGetUserEmailChangeNotificationRecipientPort['getEmailChangeNotificationRecipient']
+        >,
+        /**
+         * Captures the payload and delivery identity sent to the provider.
+         */
+        sendEmail: Mock<IEmailerPort['sendEmail']>,
+        /**
+         * Handler with fresh outbound ports for each scenario.
+         */
+        handler: SendUserEmailChangeNotificationCommandHandler;
+
+    beforeEach(() => {
+        getEmailChangeNotificationRecipient = vi
+            .fn<IGetUserEmailChangeNotificationRecipientPort['getEmailChangeNotificationRecipient']>()
+            .mockResolvedValue({
+                previousEmail: 'old@example.test',
+                createdAt: new Date('2026-01-02T00:30:00.000+02:00'),
+            });
+        sendEmail = vi.fn<IEmailerPort['sendEmail']>().mockResolvedValue(undefined);
+        handler = new SendUserEmailChangeNotificationCommandHandler(
+            { getEmailChangeNotificationRecipient },
             { sendEmail },
         );
-        return { handler, sendEmail, read, command: new SendUserEmailChangeNotificationCommand('delivery', 'queue') };
-    }
-
-    it('retains payload and delivery identity across repeated attempts', async () => {
-        const f = fixture();
-        await f.handler.execute(f.command);
-
-        await f.handler.execute(f.command);
-        expect(f.sendEmail).toHaveBeenCalledTimes(2);
-        expect(f.sendEmail.mock.calls[0]).toEqual(f.sendEmail.mock.calls[1]);
-        expect(f.sendEmail.mock.calls[0]![1]).toEqual({ queueName: 'queue', deliveryId: 'delivery' });
     });
 
-    it('makes provider payload conflict terminal and preserves its cause', async () => {
-        const f = fixture();
-        const conflict = new ResourceConflictException('Provider payload conflict');
-        f.sendEmail.mockRejectedValueOnce(conflict);
-        await expect(f.handler.execute(f.command)).rejects.toMatchObject({
-            kind: ExceptionKind.TERMINAL_JOB,
-            cause: conflict,
+    it('sends a stable message for the same logical delivery on retry', async () => {
+        await handler.execute(command);
+        await handler.execute(command);
+
+        expect(getEmailChangeNotificationRecipient).toHaveBeenNthCalledWith(1, 'notice-1');
+        expect(getEmailChangeNotificationRecipient).toHaveBeenNthCalledWith(2, 'notice-1');
+        expect(sendEmail.mock.calls[0]?.[0]).toMatchObject({
+            to: 'old@example.test',
+            subject: 'Your account email address was changed',
         });
-        expect(f.sendEmail).toHaveBeenCalledTimes(1);
+        expect(sendEmail.mock.calls[0]?.[0].body).toContain('January 1, 2026 at 10:30 PM UTC');
+        expect(sendEmail.mock.calls[0]?.[1]).toEqual({
+            queueName: 'user-email-change-notice',
+            deliveryId: 'notice-1',
+        });
+        expect(sendEmail).toHaveBeenCalledTimes(2);
+        expect(sendEmail.mock.calls[1]).toEqual(sendEmail.mock.calls[0]);
     });
 
-    it.each([new DependencyUnavailableException(), new SystemException('Unknown provider fault')])(
-        'preserves retryable provider failures unchanged: %s',
-        async (error) => {
-            const f = fixture();
-            f.sendEmail.mockRejectedValueOnce(error);
-            await expect(f.handler.execute(f.command)).rejects.toBe(error);
-        },
-    );
+    it('skips missing delivery state without sending', async () => {
+        getEmailChangeNotificationRecipient.mockResolvedValue(null);
 
-    it('skips ineligible or missing authoritative delivery state without provider effects', async () => {
-        const f = fixture();
-        f.read.mockResolvedValue(null);
-        await f.handler.execute(f.command);
-        expect(f.sendEmail).not.toHaveBeenCalled();
+        await handler.execute(command);
+
+        expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('propagates a delivery lookup failure before any send attempt', async () => {
+        const error = new DependencyUnavailableException();
+        getEmailChangeNotificationRecipient.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(command)).rejects.toBe(error);
+        expect(sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('makes a provider payload conflict terminal and retains its cause', async () => {
+        const error = new ResourceConflictException('Provider payload conflict');
+        sendEmail.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(command)).rejects.toMatchObject({
+            kind: ExceptionKind.TERMINAL_JOB,
+            cause: error,
+        });
+    });
+
+    it('propagates a provider outage unchanged for retry', async () => {
+        const error = new DependencyUnavailableException();
+        sendEmail.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(command)).rejects.toBe(error);
     });
 });

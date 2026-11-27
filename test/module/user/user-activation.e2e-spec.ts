@@ -156,17 +156,22 @@ describe('User registration and activation', () => {
         await storageFixture.close();
     }, 30_000);
 
-    function data(response: LightMyRequestResponse): Record<string, unknown> {
-        return (JSON.parse(response.body) as { data: Record<string, unknown> }).data;
+    function data(response: LightMyRequestResponse): Readonly<Record<string, unknown>> {
+        return (JSON.parse(response.body) as { readonly data: Readonly<Record<string, unknown>> }).data;
     }
 
     async function prepareRegistration(email = `${uuidv7()}@example.test`, upload = true, body = 'test') {
-        const form = { email, name: 'Activation Test', password, avatar: { sizeBytes: 4, contentType: 'image/png' } };
+        const form = {
+            email,
+            name: 'Activation Test',
+            password,
+            avatar: { sizeBytes: 4, contentType: 'image/png' },
+        } as const;
         const response = await app.inject({ method: 'POST', url: '/api/v1/user/registration/initiate', payload: form });
         expect(response.statusCode).toBe(200);
         const plan = data(response) as {
-            uploadToken: string;
-            request: { url: string; headers: Record<string, string> };
+            readonly uploadToken: string;
+            readonly request: { readonly url: string; readonly headers: Readonly<Record<string, string>> };
         };
         const claims = await uploadTokenPort.verify<UploadTokenPayload<UserUploadTokenType.REGISTRATION>>(
             plan.uploadToken,
@@ -182,7 +187,7 @@ describe('User registration and activation', () => {
             });
             expect(put.ok).toBe(true);
         }
-        return { ...form, uploadToken: plan.uploadToken };
+        return { ...form, uploadToken: plan.uploadToken } as const;
     }
 
     async function register() {
@@ -236,7 +241,7 @@ describe('User registration and activation', () => {
             })),
             { url: '/api/v1/user/activation/resend', payload: { email: 'invalid' } },
             { url: '/api/v1/user/activation/complete', payload: { token: 'not-a-jwt', password } },
-        ];
+        ] as const;
         for (const request of invalid) {
             const response = await app.inject({ method: 'POST', ...request });
             expect(response.statusCode).toBe(400);
@@ -601,12 +606,12 @@ describe('User registration and activation', () => {
             jti: row.activationId!,
             exp: Math.floor(row.activationExpiresAt!.getTime() / 1000),
             activationRevocationVersion: row.activationRevocationVersion!,
-        };
+        } as const;
         const invalid = [
             { ...valid, jti: uuidv7() },
             { ...valid, exp: valid.exp - 1 },
             { ...valid, activationRevocationVersion: valid.activationRevocationVersion + 1 },
-        ];
+        ] as const;
         for (const claims of invalid) {
             const token = await activationTokenPort.sign<ActivationTokenPayload>(USER_ACTIVATION_TOKEN_TYPE, claims);
             const response = await app.inject({
@@ -896,12 +901,14 @@ describe('User registration and activation', () => {
         async (scenario) => {
             const row = await register();
             const delivery = (await jobs(row.id))[0]!;
-            const changes = {
-                banned: { isBanned: true },
-                deleted: { deletedAt: new Date() },
-                expired: { activationExpiresAt: new Date(Date.now() - 1_000) },
-                revoked: { revocationVersion: row.revocationVersion + 1 },
-            }[scenario];
+            const changes = (
+                {
+                    banned: { isBanned: true },
+                    deleted: { deletedAt: new Date() },
+                    expired: { activationExpiresAt: new Date(Date.now() - 1_000) },
+                    revoked: { revocationVersion: row.revocationVersion + 1 },
+                } as const
+            )[scenario];
             await database.update(user).set(changes).where(eq(user.id, row.id));
             sendEmail.mockClear();
             await app.get(UserActivationConsumer).consume(delivery.data);
@@ -1060,7 +1067,7 @@ describe('User registration and activation', () => {
      * @param action Expected audit action
      * @returns Matching durable audit records
      */
-    async function evidence(id: string, action: string): Promise<(typeof audit.$inferSelect)[]> {
+    async function evidence(id: string, action: string): Promise<readonly (typeof audit.$inferSelect)[]> {
         return (
             await database
                 .select()
@@ -1137,7 +1144,7 @@ describe('User registration and activation', () => {
             return {
                 id: initial.id,
                 headers: {
-                    authorization: `Bearer ${signedIn.json<{ data: { accessToken: string } }>().data.accessToken}`,
+                    authorization: `Bearer ${signedIn.json<{ readonly data: { readonly accessToken: string } }>().data.accessToken}`,
                 },
             };
         }
@@ -1160,7 +1167,10 @@ describe('User registration and activation', () => {
             });
             expect(response.statusCode).toBe(200);
             const plan = response.json<{
-                data: { uploadToken: string; request: { url: string; headers: Record<string, string> } };
+                readonly data: {
+                    readonly uploadToken: string;
+                    readonly request: { readonly url: string; readonly headers: Readonly<Record<string, string>> };
+                };
             }>().data;
             const claims = await uploadTokenPort.verify<UploadTokenPayload<UserUploadTokenType.PROFILE_AVATAR>>(
                 plan.uploadToken,

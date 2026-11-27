@@ -306,7 +306,7 @@ describe.each(CASES)('$route email change', (context) => {
     async function http(
         method: 'POST' | 'PATCH' | 'GET',
         path: string,
-        payload?: Record<string, unknown>,
+        payload?: Readonly<Record<string, unknown>>,
         bearer: string | null = account.accessToken,
         key: string = randomUUID(),
     ): Promise<LightMyRequestResponse> {
@@ -366,7 +366,7 @@ describe.each(CASES)('$route email change', (context) => {
      * @param queueName Owning queue
      * @returns Committed jobs for the account
      */
-    async function jobs(queueName: string): Promise<JobWithMetadata<Job>[]> {
+    async function jobs(queueName: string): Promise<readonly JobWithMetadata<Job>[]> {
         return boss.findJobs<Job>(queueName, { data: { aggregateId: account.id } });
     }
 
@@ -375,7 +375,7 @@ describe.each(CASES)('$route email change', (context) => {
      *
      * @returns Immutable notification rows
      */
-    async function notices(): Promise<(typeof context.notification.$inferSelect)[]> {
+    async function notices(): Promise<readonly (typeof context.notification.$inferSelect)[]> {
         return database.select().from(context.notification).where(eq(context.notification.aggregateId, account.id));
     }
 
@@ -385,7 +385,7 @@ describe.each(CASES)('$route email change', (context) => {
      * @param action Expected event category
      * @returns Matching audit rows
      */
-    async function evidence(action: string): Promise<(typeof audit.$inferSelect)[]> {
+    async function evidence(action: string): Promise<readonly (typeof audit.$inferSelect)[]> {
         return database
             .select()
             .from(audit)
@@ -394,8 +394,9 @@ describe.each(CASES)('$route email change', (context) => {
 
     it('replays email initiation 204 without replacing proof, repeating password verification, audit, or delivery', async () => {
         const key = randomUUID();
-        const payload = { newEmail: `${uuidv7()}@example.test`, currentPassword: password };
-        const call = (body = payload) => http('POST', '/email/initiate', body, account.accessToken, key);
+        const payload = { newEmail: `${uuidv7()}@example.test`, currentPassword: password } as const;
+        const call = (body: Readonly<Record<string, unknown>> = payload) =>
+            http('POST', '/email/initiate', body, account.accessToken, key);
         expect((await call()).statusCode).toBe(204);
         const before = await state();
         const deliveries = await jobs(context.queues.EMAIL_CONFIRMATION);
@@ -717,8 +718,8 @@ describe.each(CASES)('$route email change', (context) => {
             const proof = operationName === 'email' ? await pending() : null,
                 key = randomUUID(),
                 payload = proof
-                    ? { token: proof.token }
-                    : { currentPassword: password, newPassword: 'Changed-password!123' },
+                    ? ({ token: proof.token } as const)
+                    : ({ currentPassword: password, newPassword: 'Changed-password!123' } as const),
                 path = proof ? '/email/confirm' : '/password',
                 method = proof ? 'POST' : 'PATCH',
                 open = vi.spyOn(sessionPort, 'openSession'),
@@ -898,7 +899,7 @@ describe.each(CASES)('$route email change', (context) => {
             await resume.promise;
             return aggregate;
         });
-        const replacement = { newEmail: 'replacement@example.test', currentPassword: password };
+        const replacement = { newEmail: 'replacement@example.test', currentPassword: password } as const;
         const losingRequest =
             loser === 'request'
                 ? http('POST', '/email/initiate', replacement)
@@ -983,7 +984,10 @@ describe.each(CASES)('$route email change', (context) => {
             payload: { email: first.email, password },
         });
         expect(signedIn.statusCode).toBe(200);
-        account = { ...account, ...signedIn.json<{ data: { accessToken: string; refreshToken: string } }>().data };
+        account = {
+            ...account,
+            ...signedIn.json<{ readonly data: { readonly accessToken: string; readonly refreshToken: string } }>().data,
+        };
         const second = await pending();
         expect((await http('POST', '/email/confirm', { token: second.token })).statusCode).toBe(204);
         const records = await notices();
@@ -1194,7 +1198,7 @@ describe.each(CASES)('$route email change', (context) => {
 
     it('logs real requests without their bodies, query tokens or authorization headers', async () => {
         const root = PinoLogger.root;
-        const destination = (root as unknown as Record<symbol, DestinationStream>)[symbols.streamSym]!;
+        const destination = (root as unknown as Readonly<Record<symbol, DestinationStream>>)[symbols.streamSym]!;
         const lines: string[] = [];
         const write = vi.spyOn(destination, 'write').mockImplementation((line) => {
             lines.push(line);

@@ -94,13 +94,13 @@ type SwaggerPropertyMetadata = {
  * @param target The DTO constructor to build the example from.
  * @returns The example object, or null when no property yields a value.
  */
-function getModelExample(target: Type<unknown>): Record<string, unknown> | null {
+function getModelExample(target: Type<unknown>): Readonly<Record<string, unknown>> | null {
     if (!target || !target.prototype) {
         return null;
     }
 
     const properties = (Reflect.getMetadata('swagger/apiModelPropertiesArray', target.prototype as object) ||
-            []) as string[],
+            []) as readonly string[],
         example: Record<string, unknown> = {};
 
     properties.forEach((propKeyCol: string) => {

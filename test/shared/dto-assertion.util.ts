@@ -82,7 +82,7 @@ export function validateDataArrayDto<T>(
         throw new Error('Raw data is not an array');
     }
 
-    const dtos: T[] = plainToInstance(cls, raw as unknown[]),
+    const dtos: readonly T[] = plainToInstance(cls, raw as unknown[]),
         errors: ValidationError[] = [];
 
     dtos.forEach((dto) => {

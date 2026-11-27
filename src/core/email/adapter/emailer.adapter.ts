@@ -7,7 +7,6 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Resend } from 'resend';
 import { ENV } from 'src/core/config';
-import { buildEmailIdempotencyKey } from 'src/core/email/email-idempotency-key.util';
 import {
     EMAIL_DELIVERY_PAYLOAD_CONFLICT_MESSAGE,
     type EmailDeliveryIdentity,
@@ -60,7 +59,7 @@ export class EmailerAdapter implements IEmailerPort {
                 subject: data.subject,
                 html: data.body,
             },
-            { idempotencyKey: buildEmailIdempotencyKey(delivery) },
+            { idempotencyKey: `${delivery.queueName}/${delivery.deliveryId}` },
         );
 
         if (error) {

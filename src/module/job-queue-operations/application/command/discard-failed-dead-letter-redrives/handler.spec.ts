@@ -9,74 +9,108 @@ import type { IAuditPort } from 'src/core/observability/audit';
 import { DiscardFailedDeadLetterRedrivesCommand } from 'src/module/job-queue-operations/application/command/discard-failed-dead-letter-redrives/command';
 import { DiscardFailedDeadLetterRedrivesCommandHandler } from 'src/module/job-queue-operations/application/command/discard-failed-dead-letter-redrives/handler';
 import { JobQueueOperationsAuditAction } from 'src/module/job-queue-operations/shared/job-queue-operations-audit';
-import { ResourceConflictException, ResourceNotFoundException, SystemException } from 'src/shared/exception';
-import { describe, expect, it, vi } from 'vitest';
+import { DependencyUnavailableException, ExceptionKind } from 'src/shared/exception';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('DiscardFailedDeadLetterRedrivesCommandHandler', () => {
-    const idempotencyRequest = {
-        key: '00000000-0000-4000-8000-000000000001',
-        canonicalValue: '["POST","/api/v1/job-operation/dead-letter/redrive/discard"]',
-    };
+    const /**
+         * Validated identity of the discard request supplied to the idempotency boundary.
+         */
+        idempotencyRequest = {
+            key: '00000000-0000-4000-8000-000000000001',
+            canonicalValue: '["POST","/api/v1/job-operation/dead-letter/redrive/discard"]',
+        } as const,
+        /**
+         * Exact retained operations requested by the operator.
+         */
+        ids = ['00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000011'] as const;
 
-    function createHandler(outcome: RedriveDiscardOutcome) {
-        const execute = vi.fn<IIdempotencyPort['execute']>().mockImplementation((_request, work) => work());
-        const discardFailedDeadLetterRedrives = vi
-            .fn<IJobQueueDeadLetterOperatorPort['discardFailedDeadLetterRedrives']>()
-            .mockResolvedValue(outcome);
-        const record = vi.fn<IAuditPort['record']>().mockResolvedValue(undefined);
+    let /**
+         * Runs the discard work or returns a retained result.
+         */
+        execute: Mock<IIdempotencyPort['execute']>,
+        /**
+         * Supplies the result of discarding the requested failed redrives.
+         */
+        discardFailedDeadLetterRedrives: Mock<IJobQueueDeadLetterOperatorPort['discardFailedDeadLetterRedrives']>,
+        /**
+         * Captures audit evidence for successful discard.
+         */
+        record: Mock<IAuditPort['record']>,
+        /**
+         * Handler under test with fresh dependencies.
+         */
+        handler: DiscardFailedDeadLetterRedrivesCommandHandler;
 
-        const handler = new DiscardFailedDeadLetterRedrivesCommandHandler(
-            { execute, executePrepared: vi.fn() } satisfies IIdempotencyPort,
-            { discardFailedDeadLetterRedrives } as unknown as IJobQueueDeadLetterOperatorPort,
-            { record } satisfies IAuditPort,
+    beforeEach(() => {
+        execute = vi.fn<IIdempotencyPort['execute']>().mockImplementation((_, work) => work());
+        discardFailedDeadLetterRedrives = vi.fn<IJobQueueDeadLetterOperatorPort['discardFailedDeadLetterRedrives']>();
+        record = vi.fn<IAuditPort['record']>().mockResolvedValue(undefined);
+        handler = new DiscardFailedDeadLetterRedrivesCommandHandler(
+            { execute, executePrepared: vi.fn() },
+            {
+                discardFailedDeadLetterRedrives,
+            } satisfies Pick<
+                IJobQueueDeadLetterOperatorPort,
+                'discardFailedDeadLetterRedrives'
+            > as unknown as IJobQueueDeadLetterOperatorPort,
+            { record },
         );
-
-        return { handler, execute, discardFailedDeadLetterRedrives, record };
-    }
+    });
 
     it('records an audit entry when every requested failed redrive is discarded', async () => {
-        const ids = ['00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000011'];
-        const { handler, execute, discardFailedDeadLetterRedrives, record } = createHandler(
-            RedriveDiscardOutcome.DISCARDED,
-        );
+        discardFailedDeadLetterRedrives.mockResolvedValue(RedriveDiscardOutcome.DISCARDED);
 
         await handler.execute(new DiscardFailedDeadLetterRedrivesCommand(idempotencyRequest, ids));
 
-        expect(execute).toHaveBeenCalledTimes(1);
-        expect(discardFailedDeadLetterRedrives).toHaveBeenCalledWith(ids);
-        expect(record).toHaveBeenCalledWith({
+        expect(execute).toHaveBeenCalledExactlyOnceWith(idempotencyRequest, expect.any(Function));
+        expect(discardFailedDeadLetterRedrives).toHaveBeenCalledExactlyOnceWith(ids);
+        expect(record).toHaveBeenCalledExactlyOnceWith({
             action: JobQueueOperationsAuditAction.JOB_DEAD_LETTER_REDRIVE_DISCARDED,
             detail: { ids },
         });
     });
 
-    it('throws ResourceNotFoundException without auditing when any redrive is missing', async () => {
-        const ids = ['00000000-0000-4000-8000-000000000010'];
-        const { handler, record } = createHandler(RedriveDiscardOutcome.NOT_FOUND);
+    it.each([
+        { outcome: RedriveDiscardOutcome.NOT_FOUND, kind: ExceptionKind.RESOURCE_NOT_FOUND },
+        { outcome: RedriveDiscardOutcome.NOT_FAILED, kind: ExceptionKind.RESOURCE_CONFLICT },
+        { outcome: 'UNEXPECTED' as RedriveDiscardOutcome, kind: ExceptionKind.SYSTEM },
+    ])('rejects $outcome with $kind without recording success', async ({ outcome, kind }) => {
+        discardFailedDeadLetterRedrives.mockResolvedValue(outcome);
 
         await expect(
             handler.execute(new DiscardFailedDeadLetterRedrivesCommand(idempotencyRequest, ids)),
-        ).rejects.toBeInstanceOf(ResourceNotFoundException);
+        ).rejects.toMatchObject({ kind });
         expect(record).not.toHaveBeenCalled();
     });
 
-    it('throws ResourceConflictException without auditing when any redrive is not failed', async () => {
-        const ids = ['00000000-0000-4000-8000-000000000010'];
-        const { handler, record } = createHandler(RedriveDiscardOutcome.NOT_FAILED);
+    it('skips the discard and audit when a committed result is replayed', async () => {
+        execute.mockResolvedValue({ replayResultId: null });
 
-        await expect(
-            handler.execute(new DiscardFailedDeadLetterRedrivesCommand(idempotencyRequest, ids)),
-        ).rejects.toBeInstanceOf(ResourceConflictException);
+        await handler.execute(new DiscardFailedDeadLetterRedrivesCommand(idempotencyRequest, ids));
+
+        expect(discardFailedDeadLetterRedrives).not.toHaveBeenCalled();
         expect(record).not.toHaveBeenCalled();
     });
 
-    it('throws SystemException without auditing when the port returns an unknown outcome', async () => {
-        const ids = ['00000000-0000-4000-8000-000000000010'];
-        const { handler, record } = createHandler('UNEXPECTED' as RedriveDiscardOutcome);
+    it('propagates a discard failure without recording success', async () => {
+        const error = new DependencyUnavailableException();
+        discardFailedDeadLetterRedrives.mockRejectedValue(error);
 
-        await expect(
-            handler.execute(new DiscardFailedDeadLetterRedrivesCommand(idempotencyRequest, ids)),
-        ).rejects.toBeInstanceOf(SystemException);
+        await expect(handler.execute(new DiscardFailedDeadLetterRedrivesCommand(idempotencyRequest, ids))).rejects.toBe(
+            error,
+        );
         expect(record).not.toHaveBeenCalled();
+    });
+
+    it('propagates an audit failure after a complete discard', async () => {
+        discardFailedDeadLetterRedrives.mockResolvedValue(RedriveDiscardOutcome.DISCARDED);
+
+        const error = new DependencyUnavailableException();
+        record.mockRejectedValue(error);
+
+        await expect(handler.execute(new DiscardFailedDeadLetterRedrivesCommand(idempotencyRequest, ids))).rejects.toBe(
+            error,
+        );
     });
 });

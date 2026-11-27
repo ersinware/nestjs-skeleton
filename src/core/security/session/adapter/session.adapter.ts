@@ -76,7 +76,7 @@ const SessionKeys = {
      */
     tombstone: (id: string, type: PrincipalType, sid: string, jti: string): string =>
         `${PrincipalKeyPrefix[type]}:${id}:r:${sid}:${jti}`,
-};
+} as const;
 
 /**
  * Bounded request retry retention, independent of credential lifetimes.
@@ -308,7 +308,7 @@ export class SessionAdapter implements ISessionPort {
         this.sessionTtlByPrincipalType = {
             [PrincipalType.ADMIN]: parseTtlToSeconds(configService.getOrThrow<string>(ENV.SESSION_ABSOLUTE_TTL_ADMIN)),
             [PrincipalType.USER]: parseTtlToSeconds(configService.getOrThrow<string>(ENV.SESSION_ABSOLUTE_TTL_USER)),
-        } satisfies Record<PrincipalType, number>;
+        };
         this.sessionRefreshTtlSeconds = parseTtlToSeconds(configService.getOrThrow<string>(ENV.SESSION_REFRESH_TTL));
         this.rotationGraceTtlSeconds = parseTtlToSeconds(
             configService.getOrThrow<string>(ENV.SESSION_ROTATION_GRACE_TTL),

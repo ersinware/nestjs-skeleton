@@ -85,7 +85,7 @@ export class S3StorageAdapter implements IStoragePort {
                 'content-type': request.contentType,
                 'if-none-match': '*',
                 'cache-control': cacheControl,
-            };
+            } as const;
 
             try {
                 return {

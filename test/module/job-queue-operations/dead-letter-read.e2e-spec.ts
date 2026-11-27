@@ -84,7 +84,7 @@ describe('Dead-letter reads and metrics', () => {
         }
 
         await boss.fail(SOURCE_QUEUE, sourceId, { secret: 'failure-must-not-appear' });
-        const result = await database.execute<{ id: string }>(sql`
+        const result = await database.execute<{ readonly id: string }>(sql`
             SELECT id FROM pgboss.job
             WHERE name = ${JOB_QUEUE_DEAD_LETTER} AND source_name = ${SOURCE_QUEUE} AND source_id = ${sourceId}
         `);
@@ -156,7 +156,7 @@ describe('Dead-letter reads and metrics', () => {
     });
 
     it('returns bounded newest-first pages and sanitized detail without raw payload or output', async () => {
-        const count = await database.execute<{ total: string }>(sql`
+        const count = await database.execute<{ readonly total: string }>(sql`
             SELECT count(*)::text AS total FROM pgboss.job WHERE name = ${JOB_QUEUE_DEAD_LETTER}
         `);
         const baseline = Number(count.rows[0]?.total);
@@ -177,10 +177,20 @@ describe('Dead-letter reads and metrics', () => {
             .auth('read', { type: 'bearer' })
             .expect(200);
         const firstPage = first.body as {
-            data: { items: { id: string }[]; total: number; page: number; limit: number };
+            readonly data: {
+                readonly items: readonly { readonly id: string }[];
+                readonly total: number;
+                readonly page: number;
+                readonly limit: number;
+            };
         };
         const secondPage = second.body as {
-            data: { items: { id: string }[]; total: number; page: number; limit: number };
+            readonly data: {
+                readonly items: readonly { readonly id: string }[];
+                readonly total: number;
+                readonly page: number;
+                readonly limit: number;
+            };
         };
         expect(firstPage.data.items.map(({ id }) => id)).toStrictEqual(ids.slice(0, 2));
         expect(secondPage.data.items[0]?.id).toBe(ids[2]);
@@ -223,7 +233,7 @@ describe('Dead-letter reads and metrics', () => {
     });
 
     it('returns bounded newest-first pages of retained redrives with mapped statuses', async () => {
-        const count = await database.execute<{ total: string }>(sql`
+        const count = await database.execute<{ readonly total: string }>(sql`
             SELECT count(*)::text AS total FROM pgboss.job WHERE name = ${JOB_QUEUE_DEAD_LETTER_REDRIVE}
         `);
         const baseline = Number(count.rows[0]?.total);
@@ -285,19 +295,29 @@ describe('Dead-letter reads and metrics', () => {
             .expect(200);
 
         const firstPage = first.body as {
-            data: {
-                items: { id: string; status: string; createdOn: string; completedOn: string | null }[];
-                total: number;
-                page: number;
-                limit: number;
+            readonly data: {
+                readonly items: readonly {
+                    readonly id: string;
+                    readonly status: string;
+                    readonly createdOn: string;
+                    readonly completedOn: string | null;
+                }[];
+                readonly total: number;
+                readonly page: number;
+                readonly limit: number;
             };
         };
         const secondPage = second.body as {
-            data: {
-                items: { id: string; status: string; createdOn: string; completedOn: string | null }[];
-                total: number;
-                page: number;
-                limit: number;
+            readonly data: {
+                readonly items: readonly {
+                    readonly id: string;
+                    readonly status: string;
+                    readonly createdOn: string;
+                    readonly completedOn: string | null;
+                }[];
+                readonly total: number;
+                readonly page: number;
+                readonly limit: number;
             };
         };
 
@@ -384,7 +404,7 @@ describe('Dead-letter reads and metrics', () => {
 
         expect((await boss.findJobs(JOB_QUEUE_DEAD_LETTER_REDRIVE, { id: redriveId }))[0]?.state).toBe('failed');
         expect(await metricsPort.getDeadLetterRedriveFailedCount()).toBe(failedBefore + 1);
-        const copies = await database.execute<{ total: string }>(sql`
+        const copies = await database.execute<{ readonly total: string }>(sql`
             SELECT count(*)::text AS total FROM pgboss.job
             WHERE name = ${JOB_QUEUE_DEAD_LETTER} AND source_id = ${redriveId}
         `);

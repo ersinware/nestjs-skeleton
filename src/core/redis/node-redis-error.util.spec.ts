@@ -8,6 +8,7 @@ import {
     ClientClosedError,
     ClientOfflineError,
     ConnectionTimeoutError,
+    DisconnectsClientError,
     ErrorReply,
     SocketClosedUnexpectedlyError,
     SocketTimeoutError,
@@ -21,11 +22,11 @@ describe('isNodeRedisUnavailable', () => {
         new ClientClosedError(),
         new ClientOfflineError(),
         new ConnectionTimeoutError(),
+        new DisconnectsClientError(),
         new SocketClosedUnexpectedlyError(),
         new SocketTimeoutError(100),
         new TimeoutError(),
         new AbortError(),
-        Object.assign(new Error('reset'), { code: 'ECONNRESET' }),
         new ErrorReply('OOM command not allowed'),
         new ErrorReply('LOADING Redis is loading'),
         new ErrorReply('BUSY Redis is busy'),
@@ -38,15 +39,42 @@ describe('isNodeRedisUnavailable', () => {
     });
 
     it.each([
+        'ECONNREFUSED',
+        'ECONNRESET',
+        'ENOTFOUND',
+        'EHOSTUNREACH',
+        'ENETUNREACH',
+        'ETIMEDOUT',
+        'EAI_AGAIN',
+        'EPIPE',
+    ])('recognizes transport code %s through multiple causes', (code) => {
+        expect(
+            isNodeRedisUnavailable(
+                new Error('Write failed.', {
+                    cause: new Error('Redis command failed.', {
+                        cause: Object.assign(new Error('Connection failed.'), { code }),
+                    }),
+                }),
+            ),
+        ).toBe(true);
+    });
+
+    it.each([
         undefined,
         null,
         'ECONNRESET',
+        { code: 'ECONNRESET' },
         new Error('unknown'),
+        Object.assign(new Error('Permission denied.'), { code: 'EACCES' }),
+        new Error('LOADING Redis is loading'),
+        new Error('Redis command failed.', { cause: { code: 'ECONNRESET' } }),
         new ErrorReply('WRONGPASS bad password'),
         new ErrorReply('NOPERM forbidden'),
         new ErrorReply('ERR Error running script'),
         new ErrorReply('NOSCRIPT No matching script'),
         new ErrorReply('WRONGTYPE invalid value'),
+        new ErrorReply('BUSYKEY Target key name already exists'),
+        new ErrorReply('ERR max number of clients reached with an unexpected suffix'),
     ])('does not mask %s as an outage', (error) => {
         expect(isNodeRedisUnavailable(error)).toBe(false);
     });

@@ -65,7 +65,7 @@ export class JobQueueFeatureModule implements OnApplicationBootstrap {
         @Inject(TOKEN_JOB_QUEUE_CLIENT) private readonly boss: PgBoss,
         private readonly jobQueueDatabaseAdapter: JobQueueDatabaseAdapter,
         @Inject(TOKEN_ERROR_REPORTER_PORT) private readonly errorReporterPort: IErrorReporterPort,
-        @Inject(TOKEN_FEATURE_CONSUMERS) private readonly consumers: IJobConsumer[],
+        @Inject(TOKEN_FEATURE_CONSUMERS) private readonly consumers: readonly IJobConsumer[],
     ) {}
 
     /**
@@ -143,7 +143,10 @@ export class JobQueueFeatureModule implements OnApplicationBootstrap {
      * @param jobs Claimed pg-boss jobs
      * @returns Completion, retry, or terminal failure dispositions for pg-boss to persist
      */
-    private async consumeWithResults(consumer: IJobConsumer, jobs: PgBossJob<Job>[]): Promise<JobResult<Error>[]> {
+    private async consumeWithResults(
+        consumer: IJobConsumer,
+        jobs: readonly PgBossJob<Job>[],
+    ): Promise<JobResult<Error>[]> {
         const results: JobResult<Error>[] = [];
 
         for (const job of jobs) {
@@ -168,7 +171,7 @@ export class JobQueueFeatureModule implements OnApplicationBootstrap {
      * @param consumer Registered job consumer
      * @param jobs Claimed pg-boss jobs
      */
-    private async consume(consumer: IJobConsumer, jobs: PgBossJob<Job>[]) {
+    private async consume(consumer: IJobConsumer, jobs: readonly PgBossJob<Job>[]) {
         for (const job of jobs) {
             const { id, data } = job;
 

@@ -14,6 +14,7 @@ export const RUNTIME_FLAG = {
      * Set by Vitest for every process it spawns.
      */
     VITEST: 'VITEST',
+
     /**
      * Set to `'true'` by CI providers.
      */

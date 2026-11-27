@@ -29,7 +29,7 @@ import { ErrorReporterModule } from 'src/core/observability/error-reporter';
         // Tracing first on both: the span must enclose the cache lookup and the eviction.
         {
             provide: TOKEN_QUERY_BEHAVIORS,
-            useFactory: (tracing: TracingBehavior, caching: QueryCachingBehavior): IQueryBehavior[] => [
+            useFactory: (tracing: TracingBehavior, caching: QueryCachingBehavior): readonly IQueryBehavior[] => [
                 tracing,
                 caching,
             ],
@@ -37,10 +37,10 @@ import { ErrorReporterModule } from 'src/core/observability/error-reporter';
         },
         {
             provide: TOKEN_COMMAND_BEHAVIORS,
-            useFactory: (tracing: TracingBehavior, invalidation: CacheInvalidationBehavior): ICommandBehavior[] => [
-                tracing,
-                invalidation,
-            ],
+            useFactory: (
+                tracing: TracingBehavior,
+                invalidation: CacheInvalidationBehavior,
+            ): readonly ICommandBehavior[] => [tracing, invalidation],
             inject: [TracingBehavior, CacheInvalidationBehavior],
         },
     ],

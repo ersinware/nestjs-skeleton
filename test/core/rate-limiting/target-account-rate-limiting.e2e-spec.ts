@@ -94,7 +94,7 @@ describe('Target-account policies with production HTTP and Redis', () => {
             const attempt = {
                 ...limiter,
                 key: `${limiter.budget}:${tracker}`,
-            };
+            } as const;
             for (let i = 0; i < limiter.limit; i++) {
                 expect((await counter.consume(attempt)).allowed).toBe(true);
             }
@@ -197,7 +197,9 @@ describe('Target-account policies with production HTTP and Redis', () => {
                 const response = await app.inject({ method: 'POST', url, payload });
                 expect(response.statusCode).toBe(400);
                 expect(response.json()).toMatchObject({ error: { statusCode: 400 } });
-                expect(Array.isArray(response.json<{ error: { message: unknown } }>().error.message)).toBe(true);
+                expect(
+                    Array.isArray(response.json<{ readonly error: { readonly message: unknown } }>().error.message),
+                ).toBe(true);
                 expect(response.headers['retry-after']).toBeUndefined();
                 expect(consume.mock.calls.map(([input]) => input.key.split(':')[0])).toEqual(
                     RATE_LIMIT_POLICIES[policy].slice(0, 2).map((limiter) => limiter.budget),
@@ -228,7 +230,7 @@ describe('Target-account policies with production HTTP and Redis', () => {
     it('keeps login kinds and resend independent for the same email and IP', async () => {
         const email = `${randomUUID()}@example.test`;
         const url = endpoints[2].url;
-        const headers = { 'idempotency-key': randomUUID() };
+        const headers = { 'idempotency-key': randomUUID() } as const;
         expect((await app.inject({ method: 'POST', url, headers, payload: { email } })).statusCode).toBe(204);
         expect((await app.inject({ method: 'POST', url, headers, payload: { email } })).statusCode).toBe(429);
         for (const login of endpoints.slice(0, 2)) {

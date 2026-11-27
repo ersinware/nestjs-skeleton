@@ -22,7 +22,7 @@ export const KEY_DECORATOR_PERMISSIONS = 'KEY_DECORATOR_PERMISSIONS';
  * @returns A decorator storing the required permission set on the controller or method
  * @throws {Error} When invoked without any permissions
  */
-export function Permissions(...permissions: [Permission, ...Permission[]]): MethodDecorator & ClassDecorator {
+export function Permissions(...permissions: readonly [Permission, ...Permission[]]): MethodDecorator & ClassDecorator {
     if (permissions.length === 0) {
         throw new Error(
             '@Permissions() requires at least one permission. Use @PrincipalOnly() to restrict a route by principal type.',

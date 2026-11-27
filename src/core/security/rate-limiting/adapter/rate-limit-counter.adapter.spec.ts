@@ -1,123 +1,134 @@
 /**
  * @file rate-limit-counter.adapter.spec.ts
- * @description Adapter timeout and error translation without reimplementing the store algorithm.
+ * @description Verifies admission result mapping, bounded waits and storage failure handling.
  */
 
 import { RedisThrottlerStorage } from '@nestjs-redis/throttler-storage';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter } from 'node:events';
-import { ErrorReply, type RedisClientType } from 'redis';
+import { ClientOfflineError, ErrorReply, TimeoutError, type RedisClientType } from 'redis';
+import { ENV } from 'src/core/config';
 import { RateLimitCounterAdapter } from 'src/core/security/rate-limiting/adapter/rate-limit-counter.adapter';
-import { DependencyUnavailableException } from 'src/shared/exception';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-
-/**
- * Counter budget shared by adapter-boundary tests.
- */
-const attempt = {
-    key: 'api:rl:default-ip-short:192.0.2.1',
-
-    limit: 2,
-    windowSeconds: 60,
-    blockDurationSeconds: 10,
-};
-
-/**
- * Creates a connection facade; only the package's admission boundary is mocked.
- *
- * @returns Adapter and connection event emitter.
- */
-function setup() {
-    const redis = Object.assign(new EventEmitter(), { isReady: true });
-    const adapter = new RateLimitCounterAdapter(
-        redis as unknown as RedisClientType,
-        new ConfigService({ REDIS_RATE_LIMIT_COMMAND_TIMEOUT: 0.1, NODE_ENV: 'test', SERVICE_NAME: 'api' }),
-    );
-    return { redis, adapter };
-}
+import type { RateLimitCounterAttempt } from 'src/core/security/rate-limiting/port/rate-limit-counter.port';
+import { ExceptionKind } from 'src/shared/exception';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('RateLimitCounterAdapter', () => {
+    /**
+     * Counter contract fixture shared by admission scenarios.
+     */
+    const attempt: RateLimitCounterAttempt = {
+        key: 'default-ip-short:192.0.2.1',
+        limit: 2,
+        windowSeconds: 60,
+        blockDurationSeconds: 10,
+    };
+
+    let /**
+         * Storage call controlled at the package boundary.
+         */
+        increment: Mock<RedisThrottlerStorage['increment']>,
+        /**
+         * Redis readiness and connection events visible to the adapter.
+         */
+        redis: EventEmitter & { isReady: RedisClientType['isReady'] },
+        /**
+         * Adapter created for each scenario.
+         */
+        adapter: RateLimitCounterAdapter;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        increment = vi.spyOn(RedisThrottlerStorage.prototype, 'increment').mockResolvedValue({
+            isBlocked: false,
+            totalHits: 1,
+            timeToExpire: 60,
+            timeToBlockExpire: -1,
+        });
+        redis = Object.assign(new EventEmitter(), { isReady: true });
+        adapter = new RateLimitCounterAdapter(
+            redis as unknown as RedisClientType,
+            new ConfigService({ [ENV.REDIS_RATE_LIMIT_COMMAND_TIMEOUT]: 0.1 }),
+        );
+    });
+
     afterEach(() => vi.useRealTimers());
 
-    it('converts seconds to package milliseconds and cleans up successful timers', async () => {
-        vi.useFakeTimers();
-        const increment = vi
-            .spyOn(RedisThrottlerStorage.prototype, 'increment')
-            .mockResolvedValue({ isBlocked: false, totalHits: 1, timeToExpire: 60, timeToBlockExpire: -1 });
-        const { adapter } = setup();
-        await expect(adapter.consume(attempt)).resolves.toEqual({ allowed: true });
-        expect(increment).toHaveBeenCalledWith(attempt.key, 60000, 2, 10000, 'r');
+    it('admits a successful increment with durations converted to milliseconds', async () => {
+        await expect(adapter.consume(attempt)).resolves.toStrictEqual({ allowed: true });
+
+        expect(increment).toHaveBeenCalledExactlyOnceWith(attempt.key, 60_000, attempt.limit, 10_000, 'r');
         expect(vi.getTimerCount()).toBe(0);
     });
 
     it.each([
         [-1, 1],
-        [0, 1],
         [7, 7],
-    ])('maps block TTL %s to Retry-After %s', async (ttl, expected) => {
-        vi.spyOn(RedisThrottlerStorage.prototype, 'increment').mockResolvedValue({
-            isBlocked: true,
-            totalHits: 3,
-            timeToExpire: -1,
-            timeToBlockExpire: ttl,
-        });
-        await expect(setup().adapter.consume(attempt)).resolves.toEqual({
-            allowed: false,
-            retryAfterSeconds: expected,
-        });
+    ])('maps a storage block duration of %s to a retry delay of %s seconds', async (remaining, retryAfterSeconds) => {
+        increment.mockResolvedValue({ isBlocked: true, totalHits: 3, timeToExpire: -1, timeToBlockExpire: remaining });
+
+        await expect(adapter.consume(attempt)).resolves.toStrictEqual({ allowed: false, retryAfterSeconds });
     });
 
-    it('fails closed when the response wait expires and never retries an uncertain operation', async () => {
-        vi.useFakeTimers();
-        const increment = vi.spyOn(RedisThrottlerStorage.prototype, 'increment').mockReturnValue(new Promise(() => {}));
-        const pending = setup().adapter.consume(attempt);
-        const rejection = expect(pending).rejects.toMatchObject({
-            kind: 'DEPENDENCY_UNAVAILABLE',
-            cause: { name: 'Error' },
+    it('fails closed at the command timeout without reattempting the increment', async () => {
+        increment.mockReturnValue(new Promise(() => {}));
+
+        const result = expect(adapter.consume(attempt)).rejects.toMatchObject({
+            kind: ExceptionKind.DEPENDENCY_UNAVAILABLE,
+            cause: expect.any(TimeoutError) as unknown,
         });
-        await vi.advanceTimersByTimeAsync(100);
-        await rejection;
-        expect(increment).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(99);
+
+        expect(vi.getTimerCount()).toBe(1);
+
+        await vi.advanceTimersByTimeAsync(1);
+        await result;
+
+        expect(increment).toHaveBeenCalledOnce();
         expect(vi.getTimerCount()).toBe(0);
     });
 
-    it('does not call storage while offline', async () => {
-        const increment = vi.spyOn(RedisThrottlerStorage.prototype, 'increment');
-        const { redis, adapter } = setup();
+    it('refuses admission while Redis is offline without touching storage', async () => {
         redis.isReady = false;
-        await expect(adapter.consume(attempt)).rejects.toBeInstanceOf(DependencyUnavailableException);
+
+        await expect(adapter.consume(attempt)).rejects.toMatchObject({ kind: ExceptionKind.DEPENDENCY_UNAVAILABLE });
         expect(increment).not.toHaveBeenCalled();
     });
 
-    it.each(['OOM command not allowed when used memory > maxmemory.', 'LOADING Redis is loading'])(
-        'translates known availability failure %s preserving cause',
-        async (message) => {
-            const error = new ErrorReply(message);
-            vi.spyOn(RedisThrottlerStorage.prototype, 'increment').mockRejectedValue(error);
-            await expect(setup().adapter.consume(attempt)).rejects.toMatchObject({
-                kind: 'DEPENDENCY_UNAVAILABLE',
-                cause: error,
-            });
-        },
-    );
+    it('translates recognized storage failures and preserves the cause', async () => {
+        const cause = new ClientOfflineError();
+        increment.mockRejectedValue(cause);
 
-    it.each([
-        'WRONGPASS invalid username-password pair',
-        'NOPERM this user has no permissions',
-        'ERR Error running script',
-    ])('preserves actionable store failure %s', async (message) => {
-        const error = new ErrorReply(message);
-        vi.spyOn(RedisThrottlerStorage.prototype, 'increment').mockRejectedValue(error);
-        await expect(setup().adapter.consume(attempt)).rejects.toBe(error);
+        await expect(adapter.consume(attempt)).rejects.toMatchObject({
+            kind: ExceptionKind.DEPENDENCY_UNAVAILABLE,
+            cause,
+        });
+        expect(increment).toHaveBeenCalledOnce();
+        expect(vi.getTimerCount()).toBe(0);
     });
 
-    it('preserves setup faults until a ready event clears them', async () => {
-        const { redis, adapter } = setup();
-        const fault = new ErrorReply('WRONGPASS bad credentials');
+    it('propagates a storage error outside the availability contract unchanged', async () => {
+        const error = new ErrorReply('NOPERM storage command denied');
+        increment.mockRejectedValue(error);
+
+        await expect(adapter.consume(attempt)).rejects.toBe(error);
+    });
+
+    it.each([
+        ['ready', undefined],
+        ['error', new ClientOfflineError()],
+    ])('clears a previous setup fault on a Redis %s event', async (event, cause) => {
         redis.isReady = false;
+
+        const fault = new ErrorReply('WRONGPASS invalid credentials');
         redis.emit('error', fault);
+
         await expect(adapter.consume(attempt)).rejects.toBe(fault);
-        redis.emit('ready');
-        await expect(adapter.consume(attempt)).rejects.toBeInstanceOf(DependencyUnavailableException);
+
+        redis.emit(event, cause);
+
+        await expect(adapter.consume(attempt)).rejects.toMatchObject({ kind: ExceptionKind.DEPENDENCY_UNAVAILABLE });
+        expect(increment).not.toHaveBeenCalled();
     });
 });

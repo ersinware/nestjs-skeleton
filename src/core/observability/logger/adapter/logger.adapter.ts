@@ -48,7 +48,7 @@ export class LoggerAdapter implements ILoggerPort {
      * @param payload The envelope to flatten.
      * @returns The object pino merges into the log record.
      */
-    private toMergingObject(payload: LogPayload): Record<string, unknown> {
+    private toMergingObject(payload: LogPayload): Readonly<Record<string, unknown>> {
         return {
             ...payload.data,
             class: payload.class,

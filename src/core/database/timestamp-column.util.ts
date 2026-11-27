@@ -24,7 +24,7 @@ export const defaultTimestamps = {
         .notNull()
         .defaultNow()
         .$onUpdate(() => new Date()),
-};
+} as const;
 
 /**
  * Timestamp columns for aggregate root tables, where the domain owns `updatedAt`: the aggregate
@@ -41,4 +41,4 @@ export const aggregateTimestamps = {
      * When the record was last updated. Stamped by the aggregate, persisted verbatim by the writer.
      */
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
-};
+} as const;

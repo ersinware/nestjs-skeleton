@@ -74,7 +74,7 @@ describe('Refresh eligibility reads', () => {
                     deletedAt,
                     sessionVersion: 3,
                     revocationVersion: 1,
-                },
+                } as const,
                 reader = kind === 'admin' ? new AdminReaderAdapter(database) : new UserReaderAdapter(database);
 
             if (kind === 'admin') {

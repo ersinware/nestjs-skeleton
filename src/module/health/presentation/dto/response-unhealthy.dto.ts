@@ -68,7 +68,7 @@ export class ResponseUnhealthyDto {
  * @param description The block's description
  * @returns The block schema
  */
-function createUnhealthyInfoSchema(description: string): Record<string, unknown> {
+function createUnhealthyInfoSchema(description: string): Readonly<Record<string, unknown>> {
     return {
         type: 'object',
         properties: createHealthyIndicatorProperties(),
@@ -96,7 +96,7 @@ function createUnhealthyInfoSchema(description: string): Record<string, unknown>
  * @param description The block's description
  * @returns The block schema
  */
-function createUnhealthyErrorSchema(description: string): Record<string, unknown> {
+function createUnhealthyErrorSchema(description: string): Readonly<Record<string, unknown>> {
     return {
         type: 'object',
         properties: Object.fromEntries(HEALTH_INDICATOR_KEYS.map((key) => [key, createUnhealthyIndicator(key)])),
@@ -129,7 +129,7 @@ function createUnhealthyErrorSchema(description: string): Record<string, unknown
  * @param key The indicator being documented
  * @returns The down-indicator schema
  */
-function createUnhealthyIndicator(key: HealthIndicatorKey): Record<string, unknown> {
+function createUnhealthyIndicator(key: HealthIndicatorKey): Readonly<Record<string, unknown>> {
     const exampleMessage = UnhealthyIndicatorMessage[key];
 
     return {
@@ -163,7 +163,7 @@ function createUnhealthyIndicator(key: HealthIndicatorKey): Record<string, unkno
  * @param description The block's description
  * @returns The block schema
  */
-function createUnhealthyDetailsSchema(description: string): Record<string, unknown> {
+function createUnhealthyDetailsSchema(description: string): Readonly<Record<string, unknown>> {
     return {
         type: 'object',
         required: [...HEALTH_INDICATOR_KEYS],
@@ -214,7 +214,7 @@ function createUnhealthyDetailsSchema(description: string): Record<string, unkno
 function createHealthyOrUnhealthyIndicator(
     key: HealthIndicatorKey,
     exampleStatus: 'up' | 'down',
-): Record<string, unknown> {
+): Readonly<Record<string, unknown>> {
     const exampleMessage = UnhealthyIndicatorMessage[key];
 
     return {

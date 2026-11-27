@@ -1,177 +1,115 @@
 /**
  * @file api-default-ok-response-paginated.decorator.spec.ts
- * @description Unit tests for the custom paginated swagger response decorator.
+ * @description Verifies the model references and examples documented for paginated responses.
  */
 
-import { Controller, Get, Type } from '@nestjs/common';
-import { ApiProperty } from '@nestjs/swagger';
-import 'reflect-metadata';
+import { HttpStatus, type Type } from '@nestjs/common';
+import { ApiProperty, ApiSchema, DECORATORS } from '@nestjs/swagger';
 import { ApiDefaultOkResponsePaginated } from 'src/core/doc/decorator/api-default-ok-response-paginated.decorator';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Dummy flat DTO used to test Swagger pagination decorator resolution.
+ * Item model whose published Swagger name differs from its constructor name.
  */
-class FlatTestDto {
+@ApiSchema({ name: 'ProfileSummary', description: 'A profile summary.' })
+class ProfileDto {
     /**
-     * The flat DTO name.
+     * Example display name returned for a profile.
      */
-    @ApiProperty({
-        type: 'string',
-        description: 'The flat DTO name.',
-        example: 'John Doe',
-    })
+    @ApiProperty({ example: 'Ada' })
     readonly name!: string;
 }
 
-/**
- * Dummy nested DTO used to test recursive example resolution inside Swagger pagination decorator.
- */
-class NestedTestDto {
-    /**
-     * The nested property referencing another DTO.
-     */
-    @ApiProperty({
-        type: () => FlatTestDto,
-        description: 'The nested property.',
-    })
-    readonly user!: FlatTestDto;
-}
-
-/**
- * Dummy controller used to apply the decorator and verify its effects on method metadata.
- */
-@Controller('test')
-class TestController {
-    /**
-     * Dummy endpoint method.
-     */
-    @Get()
-    @ApiDefaultOkResponsePaginated({ message: 'Test pagination description.', model: FlatTestDto })
-    findAll() {}
-}
-
-/**
- * Internal Swagger response metadata structure for type validation.
- */
-type SwaggerResponseMetadata = {
-    /**
-     * Swagger response description.
-     */
-    readonly description?: string;
-    /**
-     * Resolved type schema constructor.
-     */
-    readonly type?: Type<unknown>;
-};
-
-/**
- * Internal Swagger property schema metadata structure for type validation.
- */
-type SwaggerPropertyMetadata = {
-    /**
-     * The property type constructor or type identifier.
-     */
-    readonly type?: unknown;
-    /**
-     * Indicates if the property represents an array.
-     */
-    readonly isArray?: boolean;
-    /**
-     * Indicates if the property is required.
-     */
-    readonly required?: boolean;
-    /**
-     * The documented example value.
-     */
-    readonly example?: unknown;
-    /**
-     * The property description text.
-     */
-    readonly description?: string;
-};
-
 describe('ApiDefaultOkResponsePaginated', () => {
-    it('should generate the correct dynamic class name and strip the Dto suffix', () => {
-        const decorators = ApiDefaultOkResponsePaginated({
-            message: 'Success description',
-            model: FlatTestDto,
+    /**
+     * Applies the pagination decorator to a fresh method and reads its emitted response metadata.
+     *
+     * @param model DTO documented as an item on the page.
+     * @returns The documented response, generated item property, and registered extra models.
+     */
+    function readPaginationMetadata(model: Type<unknown>): {
+        readonly response: unknown;
+        readonly schemaName: string | undefined;
+        readonly items: unknown;
+        readonly extraModels: unknown;
+        readonly properties: unknown;
+    } {
+        const list = (): void => {};
+        ApiDefaultOkResponsePaginated({ message: 'Profiles retrieved.', model })({ list }, 'list', { value: list });
+
+        const responses = Reflect.getMetadata(DECORATORS.API_RESPONSE, list) as
+                | Readonly<Record<number, { readonly type?: Type<unknown> }>>
+                | undefined,
+            response = responses?.[HttpStatus.OK],
+            schema = response?.type;
+
+        return {
+            response,
+            schemaName: schema?.name,
+            items: schema && Reflect.getMetadata(DECORATORS.API_MODEL_PROPERTIES, schema.prototype as object, 'items'),
+            extraModels: Reflect.getMetadata(DECORATORS.API_EXTRA_MODELS, list),
+            properties:
+                schema && Reflect.getMetadata(DECORATORS.API_MODEL_PROPERTIES_ARRAY, schema.prototype as object),
+        };
+    }
+
+    it('documents a named 200 schema with pagination fields and items referencing the model schema', () => {
+        const result = readPaginationMetadata(ProfileDto);
+
+        expect(result.response).toMatchObject({ description: 'Profiles retrieved.' });
+        expect(result.schemaName).toBe('PaginatedProfile');
+        expect(result.extraModels).toStrictEqual([ProfileDto, expect.objectContaining({ name: 'PaginatedProfile' })]);
+        expect(result.properties).toEqual(
+            expect.arrayContaining([':page', ':limit', ':total', ':totalPages', ':items']),
+        );
+        expect(result.items).toMatchObject({
+            type: 'array',
+            items: { $ref: '#/components/schemas/ProfileSummary' },
+            example: [{ name: 'Ada' }],
         });
-        expect(decorators).toBeDefined();
-
-        const descriptorMock = { value: () => {} };
-        decorators(TestController.prototype, 'findAll', descriptorMock);
-
-        const responses = Reflect.getMetadata('swagger/apiResponse', descriptorMock.value) as
-            | Record<string, SwaggerResponseMetadata>
-            | undefined;
-        expect(responses).toBeDefined();
-
-        const okResponse = responses?.['200'];
-        expect(okResponse).toBeDefined();
-        expect(okResponse?.description).toBe('Success description');
-
-        const paginatedResponseClass = okResponse?.type;
-        expect(paginatedResponseClass).toBeDefined();
-        expect(paginatedResponseClass?.name).toBe('PaginatedFlatTest');
     });
 
-    it('should resolve metadata examples correctly for flat DTOs', () => {
-        const decorators = ApiDefaultOkResponsePaginated({ message: 'Success', model: FlatTestDto }),
-            descriptorMock = { value: () => {} };
+    it('derives examples for nested DTOs and arrays and preserves explicit falsy examples', () => {
+        /**
+         * Item model containing lazy and direct nested DTO references.
+         */
+        class ProfileGroupDto {
+            /**
+             * Owner resolved through a lazy reference.
+             */
+            @ApiProperty({ type: () => ProfileDto })
+            readonly owner!: ProfileDto;
 
-        decorators(TestController.prototype, 'findAll', descriptorMock);
+            /**
+             * Members resolved through a direct DTO array reference.
+             */
+            @ApiProperty({ type: [ProfileDto] })
+            readonly members!: readonly ProfileDto[];
 
-        const responses = Reflect.getMetadata('swagger/apiResponse', descriptorMock.value) as
-                | Record<string, SwaggerResponseMetadata>
-                | undefined,
-            paginatedResponseClass = responses?.['200']?.type;
+            /**
+             * An explicit falsy example.
+             */
+            @ApiProperty({ example: false })
+            readonly active!: boolean;
 
-        expect(paginatedResponseClass).toBeDefined();
+            /**
+             * Primitive whose metadata supplies no example.
+             */
+            @ApiProperty({ type: String })
+            readonly note!: string;
+        }
 
-        // Retrieve the metadata of the items property of PaginatedResponse
-        const itemsMeta = Reflect.getMetadata(
-            'swagger/apiModelProperties',
-            (paginatedResponseClass as Type<unknown>).prototype as object,
-            'items',
-        ) as SwaggerPropertyMetadata | undefined;
-
-        expect(itemsMeta).toBeDefined();
-        expect(itemsMeta?.type).toBe('array');
-        expect(itemsMeta?.example).toEqual([
-            {
-                name: 'John Doe',
-            },
-        ]);
-        expect(itemsMeta?.description).toBe('The list of items on the current page.');
+        expect(readPaginationMetadata(ProfileGroupDto).items).toMatchObject({
+            example: [{ owner: { name: 'Ada' }, members: [{ name: 'Ada' }], active: false, note: null }],
+        });
     });
 
-    it('should resolve metadata examples recursively for nested DTOs', () => {
-        const decorators = ApiDefaultOkResponsePaginated({ message: 'Success', model: NestedTestDto }),
-            descriptorMock = { value: () => {} };
+    it('documents an empty example list for a model without Swagger property metadata', () => {
+        /**
+         * Item model with no documented properties from which to derive an example.
+         */
+        class EmptyDto {}
 
-        decorators(TestController.prototype, 'findAll', descriptorMock);
-
-        const responses = Reflect.getMetadata('swagger/apiResponse', descriptorMock.value) as
-                | Record<string, SwaggerResponseMetadata>
-                | undefined,
-            paginatedResponseClass = responses?.['200']?.type;
-
-        expect(paginatedResponseClass).toBeDefined();
-
-        const itemsMeta = Reflect.getMetadata(
-            'swagger/apiModelProperties',
-            (paginatedResponseClass as Type<unknown>).prototype as object,
-            'items',
-        ) as SwaggerPropertyMetadata | undefined;
-
-        expect(itemsMeta).toBeDefined();
-        expect(itemsMeta?.example).toEqual([
-            {
-                user: {
-                    name: 'John Doe',
-                },
-            },
-        ]);
+        expect(readPaginationMetadata(EmptyDto).items).toMatchObject({ example: [] });
     });
 });

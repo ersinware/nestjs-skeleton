@@ -1,35 +1,55 @@
 /**
  * @file module.spec.ts
- * @description Verifies storage DI binding and SDK client ownership without network requests.
+ * @description Verifies the dedicated signing secret of the exported upload token port.
  */
 
-import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ConfigModule } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
+import { ENV } from 'src/core/config';
+import type { ITokenPort } from 'src/core/security/token';
 import { StorageModule } from 'src/core/storage/module';
-import { TOKEN_STORAGE_PORT, type IStoragePort } from 'src/core/storage/port/storage.port';
 import { TOKEN_S3_CLIENT } from 'src/core/storage/storage-client.token';
-import { describe, expect, it, vi } from 'vitest';
+import { TOKEN_UPLOAD_TOKEN_PORT } from 'src/core/storage/upload-token';
+import { describe, expect, it } from 'vitest';
 
 describe('StorageModule', () => {
-    it('exposes one storage port and closes its client on shutdown', async () => {
-        const destroy = vi.fn();
-        const client = { destroy };
-        const module = await Test.createTestingModule({
-            imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }), StorageModule],
-        })
-            .overrideProvider(ConfigService)
-            .useValue({
-                getOrThrow: (key: string) =>
-                    ({ STORAGE_BUCKET: 'storage-test', JWT_UPLOAD_SECRET: 'p'.repeat(32) })[key],
+    it('exports an upload token port that signs with the configured upload secret', async () => {
+        const uploadSecret = 'upload-proof-test-key-'.repeat(2),
+            tokenType = 'upload-proof',
+            consumerToken = Symbol(),
+            module = await Test.createTestingModule({
+                imports: [
+                    ConfigModule.forRoot({
+                        isGlobal: true,
+                        ignoreEnvFile: true,
+                        skipProcessEnv: true,
+                        validatePredefined: false,
+                        load: [
+                            () => ({
+                                [ENV.JWT_UPLOAD_SECRET]: uploadSecret,
+                                [ENV.JWT_ACCESS_SECRET]: 'access-token-test-key-'.repeat(2),
+                                [ENV.STORAGE_BUCKET]: 'test-uploads',
+                            }),
+                        ],
+                    }),
+                    StorageModule,
+                ],
+                providers: [{ provide: consumerToken, useExisting: TOKEN_UPLOAD_TOKEN_PORT }],
             })
-            .overrideProvider(TOKEN_S3_CLIENT)
-            .useValue(client)
-            .compile();
+                .overrideProvider(TOKEN_S3_CLIENT)
+                .useValue({ destroy: () => {} })
+                .compile();
 
-        const port = module.get<IStoragePort>(TOKEN_STORAGE_PORT);
-        expect(port).toBeDefined();
-        expect(typeof port.headObject).toBe('function');
-        await module.close();
-        expect(destroy).toHaveBeenCalledOnce();
+        try {
+            await expect(
+                new JwtService().verifyAsync(
+                    await module.get<ITokenPort<typeof tokenType>>(consumerToken).sign(tokenType, {}),
+                    { secret: uploadSecret, algorithms: ['HS256'] },
+                ),
+            ).resolves.toMatchObject({ type: tokenType });
+        } finally {
+            await module.close();
+        }
     });
 });

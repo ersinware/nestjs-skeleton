@@ -1,20 +1,30 @@
 /**
  * @file permissions.decorator.spec.ts
- * @description Unit tests for the permission requirement decorator.
+ * @description Verifies the runtime contract of the route permissions decorator.
  */
 
-import { Permissions } from 'src/core/security/auth/decorator/permissions.decorator';
+import { Reflector } from '@nestjs/core';
+import { KEY_DECORATOR_PERMISSIONS, Permissions } from 'src/core/security/auth/decorator/permissions.decorator';
 import { Permission } from 'src/shared/domain/principal';
 import { describe, expect, it } from 'vitest';
 
 describe('Permissions', () => {
-    it('should reject an empty permission list', () => {
-        const permissions = Permissions as (...values: Permission[]) => unknown;
-
-        expect(() => permissions()).toThrow('@Permissions() requires at least one permission.');
+    it('rejects an empty permission list at runtime', () => {
+        expect(() => {
+            Reflect.apply(Permissions, undefined, []);
+        }).toThrow('@Permissions() requires at least one permission.');
     });
 
-    it('should accept one or more permissions', () => {
-        expect(() => Permissions(Permission.USER_ACCOUNT_READ)).not.toThrow();
+    it('stores the complete permission list in the route metadata', () => {
+        /**
+         * Target of the permission declaration.
+         */
+        class Endpoint {}
+
+        const permissions = [Permission.ADMIN_ACCOUNT_READ, Permission.ADMIN_ACCOUNT_BAN] as const;
+
+        Permissions(...permissions)(Endpoint);
+
+        expect(new Reflector().get(KEY_DECORATOR_PERMISSIONS, Endpoint)).toStrictEqual(permissions);
     });
 });

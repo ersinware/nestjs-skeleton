@@ -1,68 +1,162 @@
 /**
  * @file handler.spec.ts
- * @description Verifies initiation deadlines, form binding, and authoritative email refusal.
+ * @description Verifies registration upload authorization, form binding, and failure boundaries.
  */
 
+import { ok } from 'node:assert/strict';
 import type { IHashingPort } from 'src/core/security/hashing';
+import type { ITokenPort } from 'src/core/security/token';
+import type { IStoragePort, StorageSignedRequest } from 'src/core/storage';
 import { InitiateUserRegistrationCommand } from 'src/module/user/application/command/initiate-user-registration/command';
 import { InitiateUserRegistrationCommandHandler } from 'src/module/user/application/command/initiate-user-registration/handler';
+import type { IIsUserEmailInUsePort } from 'src/module/user/application/query/is-user-email-in-use/port';
 import { UserUploadTokenType } from 'src/module/user/application/user-upload-token';
-import { buildUserPendingAvatarKey } from 'src/module/user/domain/user-avatar-key.util';
-import { canonicalizeUserRegistrationForm } from 'src/module/user/domain/user-registration';
-import { ExceptionKind } from 'src/shared/exception';
-import { describe, expect, it, vi } from 'vitest';
+import { DependencyUnavailableException, ExceptionKind } from 'src/shared/exception';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('InitiateUserRegistrationCommandHandler', () => {
-    it('binds an independent identity and form to a five-minute PUT and ten-minute proof', async () => {
-        const now = Date.now();
-        vi.spyOn(Date, 'now').mockReturnValue(now);
-        const email = { isEmailInUse: vi.fn().mockResolvedValue({ isInUse: false }) };
-        const storage = {
-            initiateUpload: vi.fn().mockResolvedValue({ mode: 'single', request: { url: 'signed-url' } }),
-        };
-        const token = { sign: vi.fn().mockResolvedValue('proof') };
-        const hmacSha256 = vi.fn<IHashingPort['hmacSha256']>().mockReturnValue('form-digest');
-        const handler = new InitiateUserRegistrationCommandHandler(
-            email,
-            storage as never,
-            token as never,
-            { hmacSha256 } as unknown as IHashingPort,
-        );
-        const command = new InitiateUserRegistrationCommand('avatar@example.test', 'Avatar', 'Password!123', {
+    const /**
+         * Registration form submitted to authorize one upload.
+         */
+        command = new InitiateUserRegistrationCommand('avatar@example.test', 'Avatar', 'Password!123', {
             sizeBytes: 4,
             contentType: 'image/png',
+        }),
+        /**
+         * Signed request that the client must replay with its required headers.
+         */
+        request: StorageSignedRequest = {
+            url: 'https://storage.example.test/upload',
+            headers: { 'content-type': 'image/png' },
+            expiresAt: new Date('2026-10-07T08:05:00Z'),
+        };
+
+    let /**
+         * Authoritative check for an existing account with the address.
+         */
+        isEmailInUse: Mock<IIsUserEmailInUsePort['isEmailInUse']>,
+        /**
+         * Captures the storage authorization requirements.
+         */
+        initiateUpload: Mock<IStoragePort['initiateUpload']>,
+        /**
+         * Captures the registration form bound to the proof.
+         */
+        hmacSha256: Mock<IHashingPort['hmacSha256']>,
+        /**
+         * Captures the claims signed for registration.
+         */
+        sign: Mock<ITokenPort<UserUploadTokenType.REGISTRATION>['sign']>,
+        /**
+         * Handler with fresh outbound ports.
+         */
+        handler: InitiateUserRegistrationCommandHandler;
+
+    beforeEach(() => {
+        vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-07T08:00:00Z'));
+
+        isEmailInUse = vi.fn<IIsUserEmailInUsePort['isEmailInUse']>().mockResolvedValue({ isInUse: false });
+        initiateUpload = vi.fn<IStoragePort['initiateUpload']>().mockResolvedValue({
+            mode: 'single',
+            request,
         });
-        await handler.execute(command);
-        const claims = token.sign.mock.calls[0]![1] as { sub: string; jti: string };
-        expect(claims.sub).toMatch(/^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
-        expect(claims.jti).not.toBe(claims.sub);
-        expect(token.sign).toHaveBeenCalledWith(
-            UserUploadTokenType.REGISTRATION,
-            expect.objectContaining({
-                fileKey: buildUserPendingAvatarKey(claims.sub, claims.sub),
-                exp: Math.floor(now / 1000) + 600,
-                formHash: 'form-digest',
-            }),
+        hmacSha256 = vi.fn<IHashingPort['hmacSha256']>().mockReturnValue('form-digest');
+        sign = vi.fn<ITokenPort<UserUploadTokenType.REGISTRATION>['sign']>().mockResolvedValue('upload-proof');
+        handler = new InitiateUserRegistrationCommandHandler(
+            { isEmailInUse },
+            {
+                initiateUpload,
+                headObject: vi.fn(),
+                completeMultipart: vi.fn(),
+                abortMultipart: vi.fn(),
+                copyObject: vi.fn(),
+                deleteObject: vi.fn(),
+            },
+            { sign, verify: vi.fn() },
+            {
+                hmacSha256,
+                hashPassword: vi.fn(),
+                verifyPassword: vi.fn(),
+                simulatePasswordVerify: vi.fn(),
+                verifyHmacSha256: vi.fn(),
+            },
         );
+    });
+
+    it('authorizes a five-minute PUT and issues a ten-minute proof bound to the same account and form', async () => {
+        const result = await handler.execute(command),
+            [, claims] = sign.mock.calls[0] ?? [];
+
+        ok(
+            claims &&
+                'sub' in claims &&
+                typeof claims.sub === 'string' &&
+                'jti' in claims &&
+                typeof claims.jti === 'string',
+        );
+        expect(claims.sub).toMatch(/^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/u);
+        expect(claims.jti).not.toBe(claims.sub);
+
+        const key = `pending/avatar/user/${claims.sub}/${claims.sub}`;
+
+        expect(result).toEqual({ mode: 'single', request, uploadToken: 'upload-proof' });
+        expect(isEmailInUse).toHaveBeenCalledExactlyOnceWith(command.email);
+        expect(isEmailInUse).toHaveBeenCalledBefore(initiateUpload);
+        expect(initiateUpload).toHaveBeenCalledExactlyOnceWith({
+            key,
+            ...command.avatar,
+            cache: { visibility: 'no-store' },
+            deadline: new Date('2026-10-07T08:05:00Z'),
+        });
         expect(hmacSha256).toHaveBeenCalledExactlyOnceWith(
             UserUploadTokenType.REGISTRATION,
-            canonicalizeUserRegistrationForm({
-                email: command.email,
-                name: command.name,
-                password: command.password,
-                avatar: command.avatar,
-            }),
+            JSON.stringify(['avatar@example.test', 'Avatar', 'Password!123', 4, 'image/png']),
         );
-        expect(storage.initiateUpload).toHaveBeenCalledWith(
-            expect.objectContaining({
-                key: buildUserPendingAvatarKey(claims.sub, claims.sub),
-                deadline: new Date((Math.floor(now / 1000) + 300) * 1000),
-                cache: { visibility: 'no-store' },
-            }),
-        );
-        email.isEmailInUse.mockResolvedValue({ isInUse: true });
+        expect(sign).toHaveBeenCalledExactlyOnceWith(UserUploadTokenType.REGISTRATION, {
+            sub: claims.sub,
+            jti: claims.jti,
+            fileKey: key,
+            formHash: 'form-digest',
+            exp: Date.parse('2026-10-07T08:10:00Z') / 1000,
+        });
+    });
+
+    it('rejects an address already in use without authorizing an upload or signing a proof', async () => {
+        isEmailInUse.mockResolvedValueOnce({ isInUse: true });
+
         await expect(handler.execute(command)).rejects.toMatchObject({ kind: ExceptionKind.RESOURCE_CONFLICT });
-        expect(storage.initiateUpload).toHaveBeenCalledTimes(1);
-        expect(token.sign).toHaveBeenCalledTimes(1);
+        expect(initiateUpload).not.toHaveBeenCalled();
+        expect(sign).not.toHaveBeenCalled();
+    });
+
+    it('propagates a failed address check without authorizing an upload', async () => {
+        const error = new DependencyUnavailableException();
+        isEmailInUse.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(command)).rejects.toBe(error);
+        expect(initiateUpload).not.toHaveBeenCalled();
+        expect(sign).not.toHaveBeenCalled();
+    });
+
+    it('rejects a multipart storage plan without signing a proof', async () => {
+        initiateUpload.mockResolvedValueOnce({
+            mode: 'multipart',
+            uploadId: 'upload',
+            partCount: 1,
+            partSizeBytes: 4,
+            parts: [{ partNumber: 1, request }],
+        });
+
+        await expect(handler.execute(command)).rejects.toMatchObject({ kind: ExceptionKind.SYSTEM });
+        expect(hmacSha256).not.toHaveBeenCalled();
+        expect(sign).not.toHaveBeenCalled();
+    });
+
+    it('propagates a storage outage without signing a proof', async () => {
+        const error = new DependencyUnavailableException();
+        initiateUpload.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(command)).rejects.toBe(error);
+        expect(sign).not.toHaveBeenCalled();
     });
 });

@@ -1,40 +1,36 @@
 /**
  * @file user-registration.spec.ts
- * @description Verifies canonical registration forms retain every upload-authorized field.
+ * @description Verifies the canonical form bound to a user registration upload proof.
  */
 
-/// <reference types="vitest/globals" />
-
 import { canonicalizeUserRegistrationForm } from 'src/module/user/domain/user-registration';
+import { describe, expect, it } from 'vitest';
 
-describe('User registration form binding', () => {
+describe('canonicalizeUserRegistrationForm', () => {
+    /**
+     * Registration input with unrelated command metadata and a password that must be preserved verbatim.
+     */
     const form = {
+        avatar: { sizeBytes: 1024, contentType: 'image/png' },
+        password: ' Pass"🔑 ',
+        name: 'Deniz',
         email: 'avatar@example.test',
-        name: 'Avatar',
-        password: 'Password!123',
-        avatar: { sizeBytes: 4, contentType: 'image/png' as const },
-    };
+        idempotencyRequest: { key: 'request', canonicalValue: 'metadata' },
+    } as const;
 
-    it('preserves form semantics independently of property order and unrelated command metadata', () => {
-        const command = { ...form, idempotencyRequest: { key: 'request', canonicalValue: 'metadata' } };
-        expect(canonicalizeUserRegistrationForm(command)).toBe(canonicalizeUserRegistrationForm(form));
-        expect(
-            canonicalizeUserRegistrationForm({
-                avatar: form.avatar,
-                password: form.password,
-                name: form.name,
-                email: form.email,
-            }),
-        ).toBe('["avatar@example.test","Avatar","Password!123",4,"image/png"]');
+    it('serializes only authorized fields in canonical order and preserves the password verbatim', () => {
+        expect(canonicalizeUserRegistrationForm(form)).toBe(
+            String.raw`["avatar@example.test","Deniz"," Pass\"🔑 ",1024,"image/png"]`,
+        );
     });
 
     it.each([
-        { ...form, email: 'other@example.test' },
-        { ...form, name: 'Other' },
-        { ...form, password: 'OtherPassword!123' },
-        { ...form, avatar: { ...form.avatar, sizeBytes: 5 } },
-        { ...form, avatar: { ...form.avatar, contentType: 'image/jpeg' as const } },
-    ])('distinguishes a changed authorized form: %j', (changed) => {
+        ['the email', { ...form, email: 'other@example.test' }],
+        ['the name', { ...form, name: 'Ekin' }],
+        ['the password', { ...form, password: 'Pass"🔑' }],
+        ['the file size', { ...form, avatar: { ...form.avatar, sizeBytes: 2048 } }],
+        ['the media type', { ...form, avatar: { ...form.avatar, contentType: 'image/jpeg' } }],
+    ] as const)('changes the proof input when %s changes', (_, changed) => {
         expect(canonicalizeUserRegistrationForm(changed)).not.toBe(canonicalizeUserRegistrationForm(form));
     });
 });

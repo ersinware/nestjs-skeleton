@@ -105,7 +105,7 @@ export class JobQueueDeadLetterOperatorAdapter implements IJobQueueDeadLetterOpe
      */
     async discardFailedDeadLetterRedrives(ids: readonly string[]): Promise<RedriveDiscardOutcome> {
         try {
-            const data = await this.database.execute<{ id: string; state: string }>(sql`
+            const data = await this.database.execute<{ readonly id: string; readonly state: string }>(sql`
                     SELECT id, state FROM pgboss.job
                     WHERE name = ${JOB_QUEUE_DEAD_LETTER_REDRIVE}
                       AND id IN (${sql.join(

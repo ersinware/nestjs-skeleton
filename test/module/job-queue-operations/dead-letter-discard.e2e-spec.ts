@@ -145,7 +145,7 @@ describe('Dead-letter discard', () => {
     });
 
     it('replays a bulk 204 after a lost response, accepts reordered IDs, and rejects changed selection', async () => {
-        const ids = [await sendJob(), await sendJob()];
+        const ids = [await sendJob(), await sendJob()] as const;
         const untouched = await sendJob();
         const key = randomUUID();
         try {
@@ -163,7 +163,7 @@ describe('Dead-letter discard', () => {
                 .auth('discard', { type: 'bearer' })
                 .send({ ids: [untouched] })
                 .expect(409);
-            expect(await discardAudit(ids[0]!)).toHaveLength(1);
+            expect(await discardAudit(ids[0])).toHaveLength(1);
             expect(await boss.findJobs(JOB_QUEUE_DEAD_LETTER, { id: untouched })).toHaveLength(1);
         } finally {
             await database.delete(idempotency).where(eq(idempotency.key, key));

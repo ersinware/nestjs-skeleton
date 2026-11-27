@@ -92,7 +92,7 @@ type AdminProps = {
     /**
      * Time the account was created.
      */
-    createdAt: Date;
+    readonly createdAt: Date;
 
     /**
      * Time of the latest account state change.
@@ -237,7 +237,7 @@ export class Admin extends PrincipalAggregateRoot {
     /**
      * Admin-specific state.
      */
-    private props: AdminProps;
+    private readonly props: AdminProps;
 
     /**
      * Initializes the aggregate from persisted state.

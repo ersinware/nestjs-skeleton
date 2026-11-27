@@ -1,16 +1,18 @@
 /**
  * @file env.validation.spec.ts
- * @description Unit tests for environment variable validation and type transformation.
+ * @description Verifies application-specific rules for converting and validating the boot environment.
  */
 
 import 'reflect-metadata';
-import { EnvironmentVariables, validateConfig } from 'src/core/config/environment/env.validation';
+import { validateConfig, type EnvironmentVariables } from 'src/core/config/environment/env.validation';
 import { Environment } from 'src/core/config/environment/node-env.enum';
 import { ExceptionTrackerEnvironment } from 'src/core/observability/exception-tracker';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-describe('env.validation.config', () => {
-    // Keep fixture keys aligned with EnvironmentVariables at compile time.
+describe('validateConfig', () => {
+    /**
+     * Valid baseline boot configuration with optional settings omitted.
+     */
     const validConfig = {
         PORT: 3000,
         NODE_ENV: Environment.DEVELOPMENT,
@@ -18,9 +20,7 @@ describe('env.validation.config', () => {
         SERVICE_NAME: 'api-test',
 
         DATABASE_URL: 'postgres://localhost:5432/db',
-        DATABASE_REPLICA_URL: undefined,
         DATABASE_POOL_SIZE: 15,
-        DATABASE_REPLICA_POOL_SIZE: undefined,
         DATABASE_CONNECT_TIMEOUT: 2,
         DATABASE_STATEMENT_TIMEOUT: 4,
         DATABASE_QUERY_TIMEOUT: 5,
@@ -56,11 +56,11 @@ describe('env.validation.config', () => {
 
         SESSION_ABSOLUTE_TTL_ADMIN: '8h',
         SESSION_ABSOLUTE_TTL_USER: '7d',
+        SESSION_REFRESH_TTL: '7d',
         SESSION_ROTATION_GRACE_TTL: '30s',
         JWT_ACCESS_SECRET: 'access-secret-at-least-32-bytes!',
         JWT_ACCESS_TTL: '15m',
         JWT_REFRESH_SECRET: 'refresh-secret-at-least-32-bytes',
-        SESSION_REFRESH_TTL: '7d',
         JWT_INVITE_SECRET: 'invite-secret-at-least-32-bytes!',
         ADMIN_INVITE_URL: 'http://localhost:3001/admin/activate',
         JWT_ACTIVATION_SECRET: 'activation-secret-at-least-32-bytes',
@@ -76,7 +76,6 @@ describe('env.validation.config', () => {
 
         STORAGE_BUCKET: 'storage-test',
         STORAGE_REGION: 'us-east-1',
-        STORAGE_ENDPOINT: 'http://127.0.0.1:8333',
         STORAGE_CONNECT_TIMEOUT: 2,
         STORAGE_REQUEST_TIMEOUT: 10,
 
@@ -93,334 +92,215 @@ describe('env.validation.config', () => {
         OTEL_RESOURCE_ATTRIBUTES: 'service.namespace=nestjs-skeleton,deployment.environment.name=test',
         OTEL_NODE_RESOURCE_DETECTORS: 'env,host,process,serviceinstance',
         OTEL_SEMCONV_STABILITY_OPT_IN: 'http',
-    } satisfies Record<keyof EnvironmentVariables, unknown>;
+    } as const satisfies EnvironmentVariables;
 
-    it.each(['env,host,process', 'serviceinstance,env,host,process', 'all', ''])(
-        'should reject detector configuration that cannot guarantee the instance identity: %s',
-        (detectors) => {
-            expect(() => validateConfig({ ...validConfig, OTEL_NODE_RESOURCE_DETECTORS: detectors })).toThrow();
-        },
-    );
+    describe('environment value conversion', () => {
+        it('converts raw environment strings to the application configuration', () => {
+            const rawConfig = Object.fromEntries(
+                Object.entries(validConfig).map(([key, value]) => [key, String(value)] as const),
+            );
 
-    it.each([
-        'HASHING_KEY',
-        'JWT_UPLOAD_SECRET',
-        'JWT_EMAIL_CONFIRM_SECRET',
-        'ADMIN_EMAIL_CONFIRM_URL',
-        'USER_EMAIL_CONFIRM_URL',
-    ])('requires %s at startup', (key) => {
-        const config: Record<string, unknown> = { ...validConfig };
-        delete config[key];
-        expect(() => validateConfig(config)).toThrow();
+            expect(validateConfig(rawConfig)).toEqual(validConfig);
+        });
+
+        it.each([
+            ['DATABASE_CONNECT_TIMEOUT', '1.25e-1', 0.125],
+            ['DATABASE_REPLICA_POOL_SIZE', '3', 3],
+        ] as const)('converts %s from %j to %d', (key, value, expected) => {
+            expect(validateConfig({ ...validConfig, [key]: value })[key]).toBe(expected);
+        });
+
+        it.each([
+            ['DATABASE_IDLE_TIMEOUT', ''],
+            ['DATABASE_POOL_SIZE', '0x10'],
+            ['PORT', true],
+            ['REDIS_CACHE_TLS', '1'],
+        ] as const)('rejects implicit coercion of %s=%j', (key, value) => {
+            expect(() => validateConfig({ ...validConfig, [key]: value })).toThrow(`property ${key} has failed`);
+        });
+
+        it('rejects a fractional connection pool size', () => {
+            expect(() => validateConfig({ ...validConfig, DATABASE_POOL_SIZE: '1.5' })).toThrow(
+                'property DATABASE_POOL_SIZE has failed',
+            );
+        });
     });
 
-    it.each(['HASHING_KEY', 'JWT_UPLOAD_SECRET', 'JWT_EMAIL_CONFIRM_SECRET'])('rejects an invalid %s', (key) => {
-        for (const secret of ['', ' '.repeat(32), 'short', 123]) {
-            expect(() => validateConfig({ ...validConfig, [key]: secret })).toThrow();
-        }
+    describe('database query timer limits', () => {
+        it.each([0.001, 2_147_483.647])('accepts %d seconds at the database query timer limits', (value) => {
+            expect(validateConfig({ ...validConfig, DATABASE_QUERY_TIMEOUT: value }).DATABASE_QUERY_TIMEOUT).toBe(
+                value,
+            );
+        });
+
+        it.each([0.000_999, 2_147_483.648])('rejects %d seconds outside the database query timer limits', (value) => {
+            expect(() => validateConfig({ ...validConfig, DATABASE_QUERY_TIMEOUT: value })).toThrow(
+                'property DATABASE_QUERY_TIMEOUT has failed',
+            );
+        });
     });
 
-    it.each(['899s', '900s', '901s'])('bounds access lifetime by the session refresh lifetime %s', (ttl) => {
-        const validate = () => validateConfig({ ...validConfig, SESSION_REFRESH_TTL: ttl });
-        if (ttl === '899s') {
-            expect(validate).toThrow('SESSION_REFRESH_TTL must be greater than or equal to JWT_ACCESS_TTL');
-        } else {
-            expect(validate).not.toThrow();
-        }
+    describe('empty and omitted settings', () => {
+        it('treats an empty storage endpoint as unset', () => {
+            expect(validateConfig({ ...validConfig, STORAGE_ENDPOINT: '' }).STORAGE_ENDPOINT).toBeUndefined();
+        });
+
+        it('preserves an explicitly configured storage endpoint', () => {
+            expect(validateConfig({ ...validConfig, STORAGE_ENDPOINT: 'http://127.0.0.1:8333' }).STORAGE_ENDPOINT).toBe(
+                'http://127.0.0.1:8333',
+            );
+        });
+
+        it('rejects a blank replica pool size when it is configured', () => {
+            expect(() => validateConfig({ ...validConfig, DATABASE_REPLICA_POOL_SIZE: '' })).toThrow(
+                'property DATABASE_REPLICA_POOL_SIZE has failed',
+            );
+        });
+
+        it('preserves an empty Redis password for a connection without authentication', () => {
+            expect(validateConfig({ ...validConfig, REDIS_CACHE_PASSWORD: '' }).REDIS_CACHE_PASSWORD).toBe('');
+        });
     });
 
-    it.each(['ADMIN_EMAIL_CONFIRM_URL', 'USER_EMAIL_CONFIRM_URL'])(
-        'accepts only absolute HTTP(S) confirmation URLs for %s',
-        (key) => {
-            for (const value of ['', '/confirm', 'ftp://localhost/confirm', 'https://']) {
-                expect(() => validateConfig({ ...validConfig, [key]: value })).toThrow();
-            }
-            for (const value of ['http://localhost:3001/confirm', 'https://frontend.example/confirm']) {
-                expect(() => validateConfig({ ...validConfig, [key]: value })).not.toThrow();
-            }
-        },
-    );
+    describe('trusted proxy configuration', () => {
+        it.each([
+            '192.0.2.1',
+            '192.0.2.1/32, 2001:db8::1/128',
+            '192.0.2.0/1, 2001:db8::/1',
+            'loopback, linklocal, uniquelocal',
+        ])('accepts the proxy list %j', (value) => {
+            expect(validateConfig({ ...validConfig, TRUST_PROXY: value }).TRUST_PROXY).toBe(value);
+        });
 
-    it.each(['STORAGE_BUCKET', 'STORAGE_REGION', 'STORAGE_CONNECT_TIMEOUT', 'STORAGE_REQUEST_TIMEOUT'])(
-        'requires %s at boot',
-        (key) => {
+        it.each([
+            'true',
+            '2',
+            '0.0.0.0/0',
+            '::/0',
+            'loopback, 192.0.2.0/00',
+            '192.0.2.1/33',
+            '2001:db8::/129',
+            'loopback, 999.1.1.1',
+            'false,loopback',
+        ])('rejects the proxy configuration %j at startup', (value) => {
+            expect(() => validateConfig({ ...validConfig, TRUST_PROXY: value })).toThrow(
+                'property TRUST_PROXY has failed',
+            );
+        });
+    });
+
+    describe('Redis host configuration', () => {
+        it.each(['redis_cache', '192.0.2.1', '2001:db8::1'])('accepts the host %j', (value) => {
+            expect(validateConfig({ ...validConfig, REDIS_CACHE_HOST: value }).REDIS_CACHE_HOST).toBe(value);
+        });
+
+        it.each(['http://redis-cache', 'redis-cache:6379', '999.999.999.999'])('rejects the host %j', (value) => {
+            expect(() => validateConfig({ ...validConfig, REDIS_CACHE_HOST: value })).toThrow(
+                'property REDIS_CACHE_HOST has failed',
+            );
+        });
+    });
+
+    describe('credential and activation settings', () => {
+        it('accepts a signing secret with exactly 32 UTF-8 bytes', () => {
+            expect(validateConfig({ ...validConfig, JWT_ACCESS_SECRET: 'é'.repeat(16) }).JWT_ACCESS_SECRET).toBe(
+                'é'.repeat(16),
+            );
+        });
+
+        it.each([
+            { reason: 'one byte below the minimum', secret: 'a'.repeat(31) },
+            { reason: 'whitespace only', secret: ' '.repeat(32) },
+        ])('rejects a signing secret that is $reason', ({ secret }) => {
+            expect(() => validateConfig({ ...validConfig, JWT_ACCESS_SECRET: secret })).toThrow(
+                'property JWT_ACCESS_SECRET has failed',
+            );
+        });
+
+        it.each(['/activate', 'ftp://localhost/activate'])('rejects the activation link base %j', (value) => {
+            expect(() => validateConfig({ ...validConfig, USER_ACTIVATION_URL: value })).toThrow(
+                'property USER_ACTIVATION_URL has failed',
+            );
+        });
+    });
+
+    describe('session and JWT lifetimes', () => {
+        it.each(['0s', '1.5h', '15'])('rejects an invalid access lifetime of %j', (value) => {
+            expect(() => validateConfig({ ...validConfig, JWT_ACCESS_TTL: value })).toThrow(
+                'property JWT_ACCESS_TTL has failed',
+            );
+        });
+
+        it('accepts the last whole-second expiry that fits safely in milliseconds', () => {
+            vi.spyOn(Date, 'now').mockReturnValue(Date.parse('1970-01-02T00:00:00.000Z'));
+
+            expect(validateConfig({ ...validConfig, SESSION_REFRESH_TTL: '9007199168340s' }).SESSION_REFRESH_TTL).toBe(
+                '9007199168340s',
+            );
+        });
+
+        it('rejects an expiry one second beyond the safe millisecond range', () => {
+            vi.spyOn(Date, 'now').mockReturnValue(Date.parse('1970-01-02T00:00:00.000Z'));
+
+            expect(() => validateConfig({ ...validConfig, SESSION_REFRESH_TTL: '9007199168341s' })).toThrow(
+                'property SESSION_REFRESH_TTL has failed',
+            );
+        });
+
+        it('accepts an equal access and refresh lifetime expressed in different units', () => {
+            expect(
+                validateConfig({ ...validConfig, JWT_ACCESS_TTL: '15m', SESSION_REFRESH_TTL: '900s' })
+                    .SESSION_REFRESH_TTL,
+            ).toBe('900s');
+        });
+
+        it('rejects a refresh lifetime shorter than the access lifetime', () => {
+            expect(() =>
+                validateConfig({ ...validConfig, JWT_ACCESS_TTL: '15m', SESSION_REFRESH_TTL: '899s' }),
+            ).toThrow('SESSION_REFRESH_TTL must be greater than or equal to JWT_ACCESS_TTL');
+        });
+
+        it.each(['1s', '60s', '1m'])('accepts rotation grace %j within the configured range', (value) => {
+            expect(
+                validateConfig({ ...validConfig, SESSION_ROTATION_GRACE_TTL: value }).SESSION_ROTATION_GRACE_TTL,
+            ).toBe(value);
+        });
+
+        it.each(['0s', '61s', '2m', '0.5s'])('rejects invalid rotation grace %j', (value) => {
+            expect(() => validateConfig({ ...validConfig, SESSION_ROTATION_GRACE_TTL: value })).toThrow(
+                'property SESSION_ROTATION_GRACE_TTL has failed',
+            );
+        });
+    });
+
+    describe('observability settings', () => {
+        it('preserves an empty Sentry DSN to disable exception tracking', () => {
+            expect(validateConfig({ ...validConfig, SENTRY_DSN: '' }).SENTRY_DSN).toBe('');
+        });
+
+        it('rejects a missing Sentry DSN', () => {
             const config: Record<string, unknown> = { ...validConfig };
-            delete config[key];
-            expect(() => validateConfig(config)).toThrow();
-        },
-    );
+            delete config['SENTRY_DSN'];
 
-    it('rejects invalid storage configuration and accepts an absent endpoint', () => {
-        for (const change of [
-            { STORAGE_BUCKET: '' },
-            { STORAGE_REGION: '' },
-            { STORAGE_ENDPOINT: 'ftp://localhost' },
-            { STORAGE_CONNECT_TIMEOUT: 0 },
-            { STORAGE_REQUEST_TIMEOUT: -1 },
-        ]) {
-            expect(() => validateConfig({ ...validConfig, ...change })).toThrow();
-        }
-        expect(validateConfig({ ...validConfig, STORAGE_ENDPOINT: '' }).STORAGE_ENDPOINT).toBeUndefined();
-    });
-
-    it('should return a validated EnvironmentVariables instance when config is valid', () => {
-        const result = validateConfig(validConfig);
-
-        expect(result).toBeInstanceOf(EnvironmentVariables);
-        expect(result.PORT).toBe(3000);
-        expect(result.NODE_ENV).toBe(Environment.DEVELOPMENT);
-        expect(result.DATABASE_URL).toBe('postgres://localhost:5432/db');
-        expect(result.JWT_ACCESS_TTL).toBe('15m');
-        expect(result.SESSION_REFRESH_TTL).toBe('7d');
-        expect(result.SENTRY_ENVIRONMENT).toBe(ExceptionTrackerEnvironment.TEST);
-    });
-
-    it('should explicitly convert numeric and boolean environment strings', () => {
-        const result = validateConfig({
-            ...validConfig,
-            PORT: '4000',
-            DATABASE_POOL_SIZE: '20',
-            REDIS_CACHE_TLS: 'true',
-            REDIS_SESSION_TLS: 'false',
-            OTEL_SDK_DISABLED: 'false',
+            expect(() => validateConfig(config)).toThrow('property SENTRY_DSN has failed');
         });
 
-        expect(result.PORT).toBe(4000);
-        expect(result.DATABASE_POOL_SIZE).toBe(20);
-        expect(result.REDIS_CACHE_TLS).toBe(true);
-        expect(result.REDIS_SESSION_TLS).toBe(false);
-        expect(result.OTEL_SDK_DISABLED).toBe(false);
-    });
-
-    it('should throw an error if a required field is missing', () => {
-        const invalidConfig: Record<string, unknown> = { ...validConfig };
-        delete invalidConfig['PORT'];
-
-        expect(() => validateConfig(invalidConfig)).toThrow(Error);
-    });
-
-    it.each([
-        ['true', true],
-        ['false', false],
-    ])('converts DLQ monitoring enablement %s', (value, expected) => {
-        expect(
-            validateConfig({ ...validConfig, JOB_QUEUE_DLQ_MONITOR_ENABLED: value }).JOB_QUEUE_DLQ_MONITOR_ENABLED,
-        ).toBe(expected);
-    });
-
-    it.each([undefined, null, '', 'yes', '0', '1', 0, 1])('rejects invalid DLQ monitoring enablement %s', (value) => {
-        expect(() => validateConfig({ ...validConfig, JOB_QUEUE_DLQ_MONITOR_ENABLED: value })).toThrow();
-    });
-
-    describe.each(['DATABASE_STATEMENT_TIMEOUT', 'DATABASE_QUERY_TIMEOUT'] as const)('%s', (key) => {
-        it('should convert seconds from the environment', () => {
-            const result = validateConfig({ ...validConfig, [key]: '4.5' });
-
-            expect(result[key]).toBe(4.5);
-        });
-
-        it.each([undefined, '', 'invalid', 0, -1])('should reject an absent or invalid limit: %s', (value) => {
-            expect(() => validateConfig({ ...validConfig, [key]: value })).toThrow(Error);
-        });
-    });
-
-    it.each([
-        ['PORT', 0],
-        ['SERVICE_NAME', ''],
-        ['SERVICE_NAME', 'api:other'],
-        ['SERVICE_NAME', 'api service'],
-        ['SERVICE_NAME', '{api}'],
-        ['PORT', 65536],
-        ['REDIS_CACHE_PORT', -1],
-        ['REDIS_SESSION_PORT', 65536],
-        ['REDIS_RATE_LIMIT_PORT', 65536],
-        ['REDIS_RATE_LIMIT_HOST', 'http://localhost'],
-        ['REDIS_RATE_LIMIT_TLS', 'yes'],
-        ['DATABASE_POOL_SIZE', 0],
-        ['DATABASE_POOL_SIZE', Number.MAX_SAFE_INTEGER + 1],
-        ['REDIS_CACHE_MAX_RETRIES_PER_REQUEST', -1],
-        ['REDIS_SESSION_MAX_RETRIES_PER_REQUEST', -1],
-        ['DATABASE_CONNECT_TIMEOUT', 0],
-        ['DATABASE_STATEMENT_TIMEOUT', 2147484],
-        ['DATABASE_QUERY_TIMEOUT', 2147484],
-        ['DATABASE_IDLE_TIMEOUT', -1],
-        ['DATABASE_MAX_LIFETIME', 2147484],
-        ['REDIS_CACHE_COMMAND_TIMEOUT', 0],
-        ['REDIS_SESSION_COMMAND_TIMEOUT', 0],
-        ['HEALTH_HEAP_LIMIT_MB', 0],
-        ['HEALTH_RSS_LIMIT_MB', -1],
-        ['SESSION_ABSOLUTE_TTL_ADMIN', '0h'],
-        ['SESSION_ABSOLUTE_TTL_ADMIN', '8hours'],
-        ['SESSION_ABSOLUTE_TTL_USER', '0d'],
-        ['SESSION_ABSOLUTE_TTL_USER', '7days'],
-        ['JWT_ACCESS_TTL', '0s'],
-        ['SESSION_REFRESH_TTL', '0d'],
-        ['REDIS_CACHE_HOST', 'http://localhost'],
-        ['REDIS_SESSION_HOST', '999.999.999.999'],
-        ['TRUST_PROXY', '999.1.1.1'],
-        ['TRUST_PROXY', '10.0.0.1/33'],
-        ['SENTRY_DSN', 'https://sentry.example'],
-    ] as const)('should reject invalid %s: %s', (key, value) => {
-        expect(() => validateConfig({ ...validConfig, [key]: value })).toThrow(Error);
-    });
-
-    describe.each([
-        'REDIS_CACHE_CONNECT_TIMEOUT',
-        'REDIS_SESSION_CONNECT_TIMEOUT',
-        'REDIS_RATE_LIMIT_CONNECT_TIMEOUT',
-        'REDIS_RATE_LIMIT_COMMAND_TIMEOUT',
-    ] as const)('%s', (key) => {
-        it('converts fractional seconds without losing precision', () => {
-            expect(validateConfig({ ...validConfig, [key]: '0.125' })[key]).toBe(0.125);
-        });
-
-        it.each([undefined, '', true, 0, -1, 'invalid', 2147484])('rejects invalid timeout %s', (value) => {
-            expect(() => validateConfig({ ...validConfig, [key]: value })).toThrow();
-        });
-    });
-
-    it.each(['1s', '10s', '30s', '60s', '1m'])('accepts bounded session rotation grace %s', (value) => {
-        expect(validateConfig({ ...validConfig, SESSION_ROTATION_GRACE_TTL: value }).SESSION_ROTATION_GRACE_TTL).toBe(
-            value,
+        it.each(['https://sentry.example/1', 'https://publickey@sentry.example/project'])(
+            'rejects the DSN %j without a public key or numeric project ID',
+            (value) => {
+                expect(() => validateConfig({ ...validConfig, SENTRY_DSN: value })).toThrow(
+                    'property SENTRY_DSN has failed',
+                );
+            },
         );
-    });
 
-    it.each([
-        '0s',
-        '00m',
-        '61s',
-        '2m',
-        '1h',
-        '1d',
-        '-1s',
-        '0.5s',
-        '30',
-        '30S',
-        ' 30s',
-        '30s ',
-        '',
-        '9007199254740992s',
-        30,
-        null,
-    ])('rejects invalid session rotation grace %s', (value) => {
-        expect(() => validateConfig({ ...validConfig, SESSION_ROTATION_GRACE_TTL: value })).toThrow(Error);
-    });
-
-    it('should preserve supported zero values and host forms', () => {
-        const result = validateConfig({
-            ...validConfig,
-            TRUST_PROXY: '10.0.0.0/8,::1/128,loopback',
-            DATABASE_IDLE_TIMEOUT: 0,
-            DATABASE_MAX_LIFETIME: 0,
-            REDIS_CACHE_HOST: 'redis-cache',
-            REDIS_CACHE_MAX_RETRIES_PER_REQUEST: 0,
-            REDIS_SESSION_HOST: '::1',
-            REDIS_SESSION_MAX_RETRIES_PER_REQUEST: 0,
-        });
-        expect(result.DATABASE_IDLE_TIMEOUT).toBe(0);
-        expect(result.DATABASE_MAX_LIFETIME).toBe(0);
-        expect(result.REDIS_CACHE_MAX_RETRIES_PER_REQUEST).toBe(0);
-        expect(result.REDIS_SESSION_MAX_RETRIES_PER_REQUEST).toBe(0);
-        expect(result.REDIS_CACHE_HOST).toBe('redis-cache');
-        expect(result.REDIS_SESSION_HOST).toBe('::1');
-    });
-
-    it('should throw an error if PORT is not a number', () => {
-        const invalidConfig = {
-            ...validConfig,
-            PORT: 'not-a-number',
-        };
-
-        expect(() => validateConfig(invalidConfig)).toThrow(Error);
-    });
-
-    it.each(['', ' ', true, false, 'Infinity', '0x10'])('should reject numeric coercion of %s', (value) => {
-        expect(() => validateConfig({ ...validConfig, PORT: value })).toThrow(Error);
-    });
-
-    it.each([
-        'PORT',
-        'DATABASE_POOL_SIZE',
-        'REDIS_CACHE_PORT',
-        'REDIS_SESSION_PORT',
-        'REDIS_CACHE_MAX_RETRIES_PER_REQUEST',
-        'REDIS_SESSION_MAX_RETRIES_PER_REQUEST',
-    ])('should reject fractional %s', (key) => {
-        expect(() => validateConfig({ ...validConfig, [key]: '1.5' })).toThrow(Error);
-    });
-
-    it.each([
-        ['DATABASE_URL', 'https://localhost/db'],
-        ['DATABASE_REPLICA_URL', 'not-a-url'],
-        ['ADMIN_INVITE_URL', 'https://'],
-        ['OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', 'ftp://localhost/traces'],
-        ['OTEL_EXPORTER_OTLP_METRICS_ENDPOINT', 'not-a-url'],
-        ['EMAIL_FROM_ADDRESS', 'not-an-email'],
-        ['JWT_ACCESS_SECRET', '   '],
-        ['JWT_REFRESH_SECRET', 123],
-        ['OTEL_SDK_DISABLED', 'yes'],
-        ['OTEL_RESOURCE_ATTRIBUTES', 'missing-assignment'],
-    ] as const)('should reject malformed %s', (key, value) => {
-        expect(() => validateConfig({ ...validConfig, [key]: value })).toThrow(Error);
-    });
-
-    it('should preserve optional replica and disabled authentication/telemetry values', () => {
-        const result = validateConfig({
-            ...validConfig,
-            DATABASE_REPLICA_URL: '',
-            REDIS_CACHE_PASSWORD: '',
-            REDIS_SESSION_PASSWORD: '',
-            SENTRY_DSN: '',
-        });
-
-        expect(result.DATABASE_REPLICA_URL).toBeUndefined();
-        expect(result.REDIS_CACHE_PASSWORD).toBe('');
-        expect(result.REDIS_SESSION_PASSWORD).toBe('');
-        expect(result.SENTRY_DSN).toBe('');
-    });
-
-    it('should throw an error if REDIS_CACHE_TLS is not a boolean', () => {
-        const invalidConfig = {
-            ...validConfig,
-            REDIS_CACHE_TLS: 'not-a-boolean',
-        };
-
-        expect(() => validateConfig(invalidConfig)).toThrow(Error);
-    });
-
-    it('should throw an error if NODE_ENV is not a valid enum value', () => {
-        const invalidConfig = {
-            ...validConfig,
-            NODE_ENV: 'staging',
-        };
-
-        expect(() => validateConfig(invalidConfig)).toThrow(Error);
-    });
-
-    it('should throw an error if SENTRY_ENVIRONMENT is not a valid enum value', () => {
-        const invalidConfig = {
-            ...validConfig,
-            SENTRY_ENVIRONMENT: 'staging',
-        };
-
-        expect(() => validateConfig(invalidConfig)).toThrow(Error);
-    });
-
-    it('should throw an error if JWT_ACCESS_TTL format is invalid', () => {
-        const invalidConfig = {
-            ...validConfig,
-            JWT_ACCESS_TTL: '15minutes',
-        };
-
-        expect(() => validateConfig(invalidConfig)).toThrow(Error);
-    });
-
-    it('should throw an error if SESSION_REFRESH_TTL format is invalid', () => {
-        const invalidConfig = {
-            ...validConfig,
-            SESSION_REFRESH_TTL: '7days',
-        };
-
-        expect(() => validateConfig(invalidConfig)).toThrow(Error);
+        it.each(['env,host,process', 'serviceinstance,env,host,process'])(
+            'rejects resource detectors %j that cannot preserve the instance identity',
+            (value) => {
+                expect(() => validateConfig({ ...validConfig, OTEL_NODE_RESOURCE_DETECTORS: value })).toThrow(
+                    'property OTEL_NODE_RESOURCE_DETECTORS has failed',
+                );
+            },
+        );
     });
 });

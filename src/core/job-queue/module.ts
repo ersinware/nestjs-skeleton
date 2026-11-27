@@ -57,8 +57,8 @@ export class JobQueueModule {
      * @returns Dynamic module containing the feature workers
      */
     static forFeature(
-        consumers: Type<IJobConsumer>[],
-        imports: NonNullable<ModuleMetadata['imports']> = [],
+        consumers: readonly Type<IJobConsumer>[],
+        imports: Readonly<NonNullable<ModuleMetadata['imports']>> = [],
     ): DynamicModule {
         return {
             module: JobQueueFeatureModule,
@@ -67,8 +67,8 @@ export class JobQueueModule {
                 ...consumers,
                 {
                     provide: TOKEN_FEATURE_CONSUMERS,
-                    useFactory: (...consumers: IJobConsumer[]) => consumers,
-                    inject: consumers,
+                    useFactory: (...consumers: readonly IJobConsumer[]) => consumers,
+                    inject: [...consumers],
                 },
             ],
         };

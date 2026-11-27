@@ -24,8 +24,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 describe('Rate limiting with production wiring and real Redis', () => {
     let app: NestFastifyApplication;
-    const originalShort = { ...RATE_LIMIT_POLICIES.default[0] };
-    const originalLong = { ...RATE_LIMIT_POLICIES.default[1] };
+    const originalShort = { ...RATE_LIMIT_POLICIES.default[0] } as const;
+    const originalLong = { ...RATE_LIMIT_POLICIES.default[1] } as const;
     const previousTrustProxy = process.env['TRUST_PROXY'];
     const report = vi.fn();
 
@@ -137,8 +137,8 @@ describe('Rate limiting with production wiring and real Redis', () => {
         expect(response.statusCode).toBe(503);
         expect(
             response.json<{
-                error: {
-                    message: string[];
+                readonly error: {
+                    readonly message: readonly string[];
                 };
             }>().error.message,
         ).toEqual([DependencyUnavailableMessage.DEFAULT]);
@@ -177,7 +177,7 @@ describe('Rate limiting with production wiring and real Redis', () => {
             limit: 3,
             windowSeconds: 60,
             blockDurationSeconds: 1,
-        };
+        } as const;
         try {
             const results = await Promise.all(
                 Array.from({ length: 20 }, (_, i) => (i % 2 ? first : second).consume(attempt)),
@@ -195,7 +195,12 @@ describe('Rate limiting with production wiring and real Redis', () => {
             new RateLimitCounterAdapter(redis, new ConfigService({ REDIS_RATE_LIMIT_COMMAND_TIMEOUT: 1 }));
         const first = make();
         const replica = make();
-        const attempt = { key: `namespace:${randomUUID()}`, limit: 1, windowSeconds: 60, blockDurationSeconds: 60 };
+        const attempt = {
+            key: `namespace:${randomUUID()}`,
+            limit: 1,
+            windowSeconds: 60,
+            blockDurationSeconds: 60,
+        } as const;
         expect((await first.consume(attempt)).allowed).toBe(true);
         expect((await replica.consume(attempt)).allowed).toBe(false);
         const keys = await redis.keys(`*${attempt.key}*`);
@@ -212,7 +217,7 @@ describe('Rate limiting with production wiring and real Redis', () => {
             limit: 2,
             windowSeconds: 60,
             blockDurationSeconds: 1,
-        };
+        } as const;
         expect((await adapter.consume(attempt)).allowed).toBe(true);
         expect((await adapter.consume({ ...attempt, limit: 1 })).allowed).toBe(false);
         const blockKey = (await redis.keys(`*${id}*`)).find((key) => key.endsWith(':block'))!;
@@ -230,7 +235,7 @@ describe('Rate limiting with production wiring and real Redis', () => {
             limit: 2,
             windowSeconds: 60,
             blockDurationSeconds: 1,
-        };
+        } as const;
         expect((await adapter.consume(attempt)).allowed).toBe(true);
         // Fault injection on the workflow-owned rate Redis; no counter data is removed.
         await redis.scriptFlush();
@@ -254,7 +259,7 @@ describe('Rate limiting with production wiring and real Redis', () => {
             limit: 1,
             windowSeconds: 60,
             blockDurationSeconds: 1,
-        };
+        } as const;
         // Warm the package script cache before fault injection.
         await adapter.consume({ ...attempt, key: `${attempt.key}-warm` });
         await redis.sendCommand(['CLIENT', 'PAUSE', '500', 'ALL']);

@@ -1,37 +1,38 @@
 /**
  * @file access-token-lifetime-policy.spec.ts
- * @description Verifies access token lifetime calculation and refresh-deadline capping.
+ * @description Verifies that access credentials expire within both configured and session limits.
  */
 
 import { ConfigService } from '@nestjs/config';
 import { ENV } from 'src/core/config';
 import { AccessTokenLifetimePolicy } from 'src/core/security/auth/access-token-lifetime-policy';
-import { nowEpochSeconds } from 'src/shared/time';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('AccessTokenLifetimePolicy', () => {
+    /**
+     * Whole Unix seconds at the test clock's fixed instant.
+     */
+    const now = 1_789_257_600;
+
+    /**
+     * Policy configured with a 15-minute access lifetime.
+     */
     let policy: AccessTokenLifetimePolicy;
 
     beforeEach(() => {
-        vi.useFakeTimers();
-        vi.setSystemTime(new Date('2026-09-13T00:00:00.500Z'));
-        policy = new AccessTokenLifetimePolicy({
-            getOrThrow: (key: string) => ({ [ENV.JWT_ACCESS_TTL]: '15m' })[key],
-        } as unknown as ConfigService);
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(now * 1000 + 500);
+        policy = new AccessTokenLifetimePolicy(new ConfigService({ [ENV.JWT_ACCESS_TTL]: '15m' }));
     });
 
     afterEach(() => vi.useRealTimers());
 
-    it('returns now + accessTtlSeconds when the refresh deadline is later', () => {
-        const now = nowEpochSeconds();
-        const refreshExpiresAt = now + 3600;
-
-        expect(policy.getAccessExpiresAt(refreshExpiresAt)).toBe(now + 900);
+    it('caps access expiry at the configured lifetime when refresh expires later', () => {
+        expect(policy.getAccessExpiresAt(now + 3600)).toBe(now + 900);
     });
 
-    it('caps access expiry at the winning refresh deadline', () => {
-        const now = nowEpochSeconds();
-        const refreshExpiresAt = now + 300;
+    it.each([300, -1])('preserves the earlier refresh deadline at %i seconds from now', (offset) => {
+        const refreshExpiresAt = now + offset;
 
         expect(policy.getAccessExpiresAt(refreshExpiresAt)).toBe(refreshExpiresAt);
     });

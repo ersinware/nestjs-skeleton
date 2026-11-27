@@ -49,7 +49,7 @@ describe('Multipart upload (storage port)', { timeout: 30_000 }, () => {
         /**
          * Ordered part URLs and geometry.
          */
-        readonly plan: Extract<StorageUploadPlan, { mode: 'multipart' }>;
+        readonly plan: Extract<StorageUploadPlan, { readonly mode: 'multipart' }>;
     }> {
         const plan = await storage.initiateUpload({
             key,

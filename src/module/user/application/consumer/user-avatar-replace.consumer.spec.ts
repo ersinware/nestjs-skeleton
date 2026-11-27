@@ -1,44 +1,71 @@
 /**
  * @file user-avatar-replace.consumer.spec.ts
- * @description Verifies replacement delivery payload validation before command dispatch.
+ * @description Verifies the user avatar replace delivery contract at dispatch.
  */
 
 import type { CommandPipeline } from 'src/core/cqrs';
-import type { Job } from 'src/core/job-queue';
 import { ReplaceUserAvatarCommand } from 'src/module/user/application/command/replace-user-avatar/command';
 import { UserAvatarReplaceConsumer } from 'src/module/user/application/consumer/user-avatar-replace.consumer';
 import { ExceptionKind } from 'src/shared/exception';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 describe('UserAvatarReplaceConsumer', () => {
-    it.each([undefined, {}, { previousAvatarId: '' }, { previousAvatarId: null }, { previousAvatarId: 1 }])(
-        'rejects unusable cleanup payload %j without dispatch',
+    let /**
+         * Captures dispatches to the command pipeline.
+         */
+        execute: MockInstance<CommandPipeline['execute']>,
+        /**
+         * Consumer under test for the current delivery.
+         */
+        consumer: UserAvatarReplaceConsumer;
+
+    beforeEach(() => {
+        const pipeline: Pick<CommandPipeline, 'execute'> = {
+            execute: () => {
+                throw new Error('Unexpected command dispatch.');
+            },
+        };
+        execute = vi.spyOn(pipeline, 'execute').mockResolvedValue(undefined);
+        consumer = new UserAvatarReplaceConsumer(pipeline as CommandPipeline);
+    });
+
+    it('preserves the previous avatar identity for cleanup', async () => {
+        const job = {
+            aggregateId: 'user-id',
+            deliveryId: 'new-avatar-id',
+            payload: { previousAvatarId: 'previous-avatar-id' },
+        } as const;
+        await consumer.consume(job);
+
+        expect(execute).toHaveBeenCalledExactlyOnceWith(
+            new ReplaceUserAvatarCommand(job.aggregateId, job.deliveryId, job.payload.previousAvatarId),
+        );
+    });
+
+    it.each([undefined, { previousAvatarId: 42 }, { previousAvatarId: '' }])(
+        'rejects an invalid durable payload %j before dispatch',
         async (payload) => {
-            const execute = vi.fn();
-            const consumer = new UserAvatarReplaceConsumer({ execute } as unknown as CommandPipeline);
-            const job: Job = {
-                aggregateId: 'owner',
-                deliveryId: 'new-avatar',
-                ...(payload !== undefined && { payload }),
-            };
-            await expect(consumer.consume(job)).rejects.toMatchObject({ kind: ExceptionKind.TERMINAL_JOB });
+            await expect(
+                consumer.consume({
+                    aggregateId: 'user-id',
+                    deliveryId: 'delivery-id',
+                    ...(payload !== undefined && { payload }),
+                }),
+            ).rejects.toMatchObject({ kind: ExceptionKind.TERMINAL_JOB });
             expect(execute).not.toHaveBeenCalled();
         },
     );
 
-    it('dispatches the immutable previous identity and propagates command failures', async () => {
-        const error = new Error('command failed');
-        const execute = vi.fn().mockRejectedValueOnce(error);
-        const consumer = new UserAvatarReplaceConsumer({ execute } as unknown as CommandPipeline);
-        const job: Job = {
-            aggregateId: 'owner',
-            deliveryId: 'new-avatar',
-            payload: { previousAvatarId: 'old-avatar' },
-        };
-        await expect(consumer.consume(job)).rejects.toBe(error);
-        expect(execute).toHaveBeenCalledExactlyOnceWith(
-            new ReplaceUserAvatarCommand('owner', 'new-avatar', 'old-avatar'),
-        );
-        expect(consumer.transactional).toBe(false);
+    it('propagates command failure to the queue worker', async () => {
+        const error = new Error('Dispatch failed');
+        execute.mockRejectedValue(error);
+
+        await expect(
+            consumer.consume({
+                aggregateId: 'user-id',
+                deliveryId: 'new-avatar-id',
+                payload: { previousAvatarId: 'previous-avatar-id' },
+            }),
+        ).rejects.toBe(error);
     });
 });

@@ -1,25 +1,33 @@
 /**
  * @file handler.spec.ts
- * @description Refresh propagation of immutable session identity, account revocation, and atomic decisions.
+ * @description Verifies refresh decisions, winning session claims, and reuse evidence.
  */
 
 import { ConfigService } from '@nestjs/config';
-import { randomUUID } from 'node:crypto';
 import { ENV } from 'src/core/config';
 import type { ITransactionPort } from 'src/core/database';
 import type { IJobQueueWriterPort } from 'src/core/job-queue';
-import { type IAuditPort } from 'src/core/observability/audit';
+import type { IAuditPort } from 'src/core/observability/audit';
 import {
     ACCESS_TOKEN_TYPE,
     AccessTokenLifetimePolicy,
     REFRESH_TOKEN_TYPE,
+    type AccessTokenPayload,
     type RefreshTokenPayload,
 } from 'src/core/security/auth';
 import type { IHashingPort } from 'src/core/security/hashing';
-import { ReplaySessionOutcome, RotateSessionOutcome, type ISessionPort } from 'src/core/security/session';
-import type { ITokenPort, TokenVerifyOptions } from 'src/core/security/token';
+import {
+    ReplaySessionOutcome,
+    RotateSessionOutcome,
+    type ISessionPort,
+    type SessionRegistration,
+} from 'src/core/security/session';
+import type { ITokenPort } from 'src/core/security/token';
 import type { IIdentityReaderPort } from 'src/module/auth/application/command/port/identity-reader.port';
-import { RefreshTokensCommand } from 'src/module/auth/application/command/refresh-tokens/command';
+import {
+    RefreshTokensCommand,
+    RefreshTokensRejectionMessage,
+} from 'src/module/auth/application/command/refresh-tokens/command';
 import { RefreshTokensCommandHandler } from 'src/module/auth/application/command/refresh-tokens/handler';
 import { AuthAuditAction } from 'src/module/auth/shared/auth-audit';
 import { AdminSessionRevocationJobQueue } from 'src/shared/domain/admin';
@@ -27,281 +35,489 @@ import { Permission, PrincipalType } from 'src/shared/domain/principal';
 import { UserSessionRevocationJobQueue } from 'src/shared/domain/user';
 import {
     DependencyUnavailableException,
-    ResourceConflictException,
+    ExceptionKind,
+    ResourceConflictMessage,
     ResourceNotFoundException,
     UnauthenticatedException,
+    UnauthenticatedMessage,
 } from 'src/shared/exception';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('RefreshTokensCommandHandler', () => {
-    const accessSign = vi.fn<ITokenPort<typeof ACCESS_TOKEN_TYPE>['sign']>();
-    const refreshVerify =
-        vi.fn<
-            (
-                token: string,
-                expectedType: typeof REFRESH_TOKEN_TYPE,
-                options?: TokenVerifyOptions,
-            ) => Promise<RefreshTokenPayload>
-        >();
-    const refreshSign = vi.fn<ITokenPort<typeof REFRESH_TOKEN_TYPE>['sign']>();
-    const hmacSha256 = vi.fn<IHashingPort['hmacSha256']>();
-    const getRefreshState = vi.fn<IIdentityReaderPort['getRefreshState']>();
-    const findSessionRequestReplay = vi.fn<ISessionPort['findSessionRequestReplay']>();
-    const rotateSession = vi.fn<ISessionPort['rotateSession']>();
-    const enqueue = vi.fn<IJobQueueWriterPort['enqueue']>();
-    const start = vi.fn<ITransactionPort['start']>();
-    const record = vi.fn<IAuditPort['record']>();
-    const session = {
-        sessionVersion: 2,
-        sid: 'stable-session',
-        sessionExpiresAt: 2000000000,
-        refreshCredentialId: 'new-jti',
-        principalType: PrincipalType.USER,
-        refreshExpiresAt: 1900000000,
-    };
-    let handler: RefreshTokensCommandHandler;
+    /**
+     * Narrows the generic token verifier to the refresh payload read by the handler.
+     */
+    type VerifyRefreshToken = (
+        ...args: Parameters<ITokenPort<typeof REFRESH_TOKEN_TYPE>['verify']>
+    ) => Promise<RefreshTokenPayload>;
 
-    beforeEach(() => {
-        findSessionRequestReplay.mockResolvedValue({ outcome: ReplaySessionOutcome.NOT_FOUND, session: null });
-        refreshVerify.mockResolvedValue({
-            sub: 'user-1',
-            principalType: PrincipalType.USER,
-            sid: session.sid,
-            sessionExpiresAt: session.sessionExpiresAt,
-            exp: 1900000000,
+    const /**
+         * Fixed clock for credential expiry and access lifetime decisions, in epoch seconds.
+         */
+        now = 1_800_000_000,
+        /**
+         * Original credential and absolute session deadline.
+         */
+        presentedProof: RefreshTokenPayload = {
+            type: REFRESH_TOKEN_TYPE,
+            sub: 'admin-1',
+            principalType: PrincipalType.ADMIN,
+            sid: 'stable-session',
             jti: 'old-jti',
             sessionVersion: 1,
-            type: REFRESH_TOKEN_TYPE,
-        });
-        hmacSha256.mockReturnValue('fingerprint');
-        getRefreshState.mockResolvedValue({
+            exp: now + 300,
+            sessionExpiresAt: now + 3600,
+        },
+        /**
+         * Winning registration for the stable session after rotation.
+         */
+        session: SessionRegistration = {
+            principalType: presentedProof.principalType,
+            sid: presentedProof.sid,
             sessionVersion: 2,
+            sessionExpiresAt: presentedProof.sessionExpiresAt,
+            refreshCredentialId: 'new-jti',
+            refreshExpiresAt: now + 600,
+        };
+
+    let /**
+         * Signs access claims derived from the winning registration.
+         */
+        accessSign: Mock<ITokenPort<typeof ACCESS_TOKEN_TYPE>['sign']>,
+        /**
+         * Verifies the presented refresh credential.
+         */
+        refreshVerify: Mock<VerifyRefreshToken>,
+        /**
+         * Signs replacement refresh claims from the winning registration.
+         */
+        refreshSign: Mock<ITokenPort<typeof REFRESH_TOKEN_TYPE>['sign']>,
+        /**
+         * Digests the request canonical value for replay identity.
+         */
+        hmacSha256: Mock<IHashingPort['hmacSha256']>,
+        /**
+         * Reads current account eligibility and claims.
+         */
+        getRefreshState: Mock<IIdentityReaderPort['getRefreshState']>,
+        /**
+         * Finds retained success before mutation.
+         */
+        findSessionRequestReplay: Mock<ISessionPort['findSessionRequestReplay']>,
+        /**
+         * Settles refresh rotation or replay at the store boundary.
+         */
+        rotateSession: Mock<ISessionPort['rotateSession']>,
+        /**
+         * Submits the revocation request when reuse is detected.
+         */
+        enqueue: Mock<IJobQueueWriterPort['enqueue']>,
+        /**
+         * Runs the transaction for reuse-remediation writes.
+         */
+        start: Mock<ITransactionPort['start']>,
+        /**
+         * Writes evidence for concurrent replay or detected reuse.
+         */
+        record: Mock<IAuditPort['record']>,
+        /**
+         * Executes refresh with fresh port mocks.
+         */
+        handler: RefreshTokensCommandHandler;
+
+    /**
+     * Creates the command and canonical identity of a refresh request.
+     *
+     * @returns A fresh command for the presented credential.
+     */
+    function createCommand(): RefreshTokensCommand {
+        return new RefreshTokensCommand(
+            { key: '1f7dc607-6b09-4cdb-b2d0-513ffb0aadc6', canonicalValue: 'refresh-request-fixture' },
+            'old-refresh',
+        );
+    }
+
+    beforeEach(() => {
+        vi.spyOn(Date, 'now').mockReturnValue(now * 1000);
+
+        accessSign = vi.fn<ITokenPort<typeof ACCESS_TOKEN_TYPE>['sign']>().mockResolvedValue('access');
+        refreshVerify = vi.fn<VerifyRefreshToken>().mockResolvedValue(presentedProof);
+        refreshSign = vi.fn<ITokenPort<typeof REFRESH_TOKEN_TYPE>['sign']>().mockResolvedValue('refresh');
+        hmacSha256 = vi.fn<IHashingPort['hmacSha256']>().mockReturnValue('fingerprint');
+        getRefreshState = vi.fn<IIdentityReaderPort['getRefreshState']>().mockResolvedValue({
+            sessionVersion: session.sessionVersion,
             permissions: [Permission.HEALTH_DETAIL_READ],
         });
-        rotateSession.mockResolvedValue({
+        findSessionRequestReplay = vi.fn<ISessionPort['findSessionRequestReplay']>().mockResolvedValue({
+            outcome: ReplaySessionOutcome.NOT_FOUND,
+            session: null,
+        });
+        rotateSession = vi.fn<ISessionPort['rotateSession']>().mockResolvedValue({
             outcome: RotateSessionOutcome.ROTATED,
             session,
         });
-        accessSign.mockResolvedValue('access');
-        refreshSign.mockResolvedValue('refresh');
-        enqueue.mockResolvedValue(undefined);
-        start.mockImplementation(async (cb: () => Promise<unknown>) => cb());
+        enqueue = vi.fn<IJobQueueWriterPort['enqueue']>().mockResolvedValue(undefined);
+        start = vi.fn<ITransactionPort['start']>().mockImplementation((work) => work());
+        record = vi.fn<IAuditPort['record']>().mockResolvedValue(undefined);
+
         handler = new RefreshTokensCommandHandler(
-            { sign: accessSign } as unknown as ITokenPort<typeof ACCESS_TOKEN_TYPE>,
-            { verify: refreshVerify, sign: refreshSign } as unknown as ITokenPort<typeof REFRESH_TOKEN_TYPE>,
-            { hmacSha256 } as unknown as IHashingPort,
-            { getRefreshState } as unknown as IIdentityReaderPort,
-            { findSessionRequestReplay, rotateSession } as unknown as ISessionPort,
+            { sign: accessSign, verify: vi.fn() },
+            { verify: refreshVerify as ITokenPort<typeof REFRESH_TOKEN_TYPE>['verify'], sign: refreshSign },
+            { hmacSha256 } satisfies Pick<IHashingPort, 'hmacSha256'> as unknown as IHashingPort,
+            { getRefreshState, getCredentialsByEmail: vi.fn() },
+            { findSessionRequestReplay, rotateSession } satisfies Pick<
+                ISessionPort,
+                'findSessionRequestReplay' | 'rotateSession'
+            > as unknown as ISessionPort,
             { enqueue },
-            { start, join: vi.fn() } as unknown as ITransactionPort,
+            { start: start as ITransactionPort['start'], join: vi.fn() },
             { record },
             new AccessTokenLifetimePolicy(new ConfigService({ [ENV.JWT_ACCESS_TTL]: '15m' })),
         );
     });
 
-    it('preserves the original session while refreshing permissions at the current version', async () => {
-        const key = randomUUID();
-        expect(
-            await handler.execute(new RefreshTokensCommand({ key, canonicalValue: 'refresh-fixture' }, 'old')),
-        ).toEqual({
-            accessToken: 'access',
-            refreshToken: 'refresh',
+    describe('credential and account eligibility', () => {
+        it('normalizes token verification refusal without attempting replay or rotation', async () => {
+            const error = new UnauthenticatedException('Verifier details.');
+            refreshVerify.mockRejectedValueOnce(error);
+
+            await expect(handler.execute(createCommand())).rejects.toMatchObject({
+                kind: ExceptionKind.UNAUTHENTICATED,
+                message: UnauthenticatedMessage.DEFAULT,
+                cause: error,
+            });
+            expect(findSessionRequestReplay).not.toHaveBeenCalled();
+            expect(rotateSession).not.toHaveBeenCalled();
+            expect(accessSign).not.toHaveBeenCalled();
+            expect(refreshSign).not.toHaveBeenCalled();
         });
-        expect(getRefreshState).toHaveBeenCalledWith(PrincipalType.USER, 'user-1', 1);
-        expect(rotateSession).toHaveBeenCalledWith({ key, fingerprint: 'fingerprint' }, 'user-1', 'old-jti', {
-            principalType: PrincipalType.USER,
-            sessionVersion: 2,
-            sid: session.sid,
-            sessionExpiresAt: session.sessionExpiresAt,
+
+        it('passes through other verification failures without touching session state', async () => {
+            const error = new Error('Verification failed.');
+            refreshVerify.mockRejectedValueOnce(error);
+
+            await expect(handler.execute(createCommand())).rejects.toBe(error);
+            expect(findSessionRequestReplay).not.toHaveBeenCalled();
+            expect(rotateSession).not.toHaveBeenCalled();
         });
-    });
 
-    it('rejects an ineligible or missing account before signing or rotation without refusal audit', async () => {
-        getRefreshState.mockRejectedValueOnce(new ResourceNotFoundException());
-        await expect(
-            handler.execute(new RefreshTokensCommand({ key: randomUUID(), canonicalValue: 'refresh-fixture' }, 'old')),
-        ).rejects.toBeInstanceOf(UnauthenticatedException);
-        expect(accessSign).not.toHaveBeenCalled();
-        expect(refreshSign).not.toHaveBeenCalled();
-        expect(rotateSession).not.toHaveBeenCalled();
-        expect(enqueue).not.toHaveBeenCalled();
-        expect(record).not.toHaveBeenCalled();
-    });
+        it('rejects the absolute expiration boundary before even checking retained success', async () => {
+            vi.spyOn(Date, 'now').mockReturnValue(presentedProof.sessionExpiresAt * 1000);
+            findSessionRequestReplay.mockResolvedValueOnce({ outcome: ReplaySessionOutcome.REPLAYED, session });
 
-    it.each([0, 1])('rejects absolute expiry before retained replay: %s seconds', async (elapsed) => {
-        vi.spyOn(Date, 'now').mockReturnValue((session.sessionExpiresAt + elapsed) * 1000);
-        findSessionRequestReplay.mockResolvedValue({ outcome: ReplaySessionOutcome.REPLAYED, session });
-
-        await expect(
-            handler.execute(new RefreshTokensCommand({ key: randomUUID(), canonicalValue: 'refresh' }, 'old')),
-        ).rejects.toBeInstanceOf(UnauthenticatedException);
-        expect(findSessionRequestReplay).not.toHaveBeenCalled();
-        expect(getRefreshState).not.toHaveBeenCalled();
-        expect(rotateSession).not.toHaveBeenCalled();
-        expect(accessSign).not.toHaveBeenCalled();
-        expect(refreshSign).not.toHaveBeenCalled();
-        expect(record).not.toHaveBeenCalled();
-        expect(enqueue).not.toHaveBeenCalled();
-    });
-
-    it('propagates unavailable identity storage without signing or rotation', async () => {
-        const failure = new DependencyUnavailableException();
-        getRefreshState.mockRejectedValueOnce(failure);
-        await expect(
-            handler.execute(new RefreshTokensCommand({ key: randomUUID(), canonicalValue: 'refresh-fixture' }, 'old')),
-        ).rejects.toBe(failure);
-        expect(accessSign).not.toHaveBeenCalled();
-        expect(refreshSign).not.toHaveBeenCalled();
-        expect(rotateSession).not.toHaveBeenCalled();
-        expect(record).not.toHaveBeenCalled();
-    });
-
-    it('does not treat logout or expiry as new account-wide reuse', async () => {
-        rotateSession.mockResolvedValueOnce({ outcome: RotateSessionOutcome.SESSION_CLOSED, session: null });
-        await expect(
-            handler.execute(new RefreshTokensCommand({ key: randomUUID(), canonicalValue: 'refresh-fixture' }, 'old')),
-        ).rejects.toBeInstanceOf(UnauthenticatedException);
-        expect(enqueue).not.toHaveBeenCalled();
-        expect(record).not.toHaveBeenCalled();
-    });
-
-    it('audits grace replay without returning the candidate tokens or requesting revocation', async () => {
-        rotateSession.mockResolvedValueOnce({ outcome: RotateSessionOutcome.CONCURRENT_REPLAY, session: null });
-        await expect(
-            handler.execute(new RefreshTokensCommand({ key: randomUUID(), canonicalValue: 'refresh-fixture' }, 'old')),
-        ).rejects.toBeInstanceOf(ResourceConflictException);
-        expect(record).toHaveBeenCalledWith({
-            action: AuthAuditAction.REFRESH_CONCURRENT_REPLAY,
-            targetId: 'user-1',
+            await expect(handler.execute(createCommand())).rejects.toMatchObject({
+                kind: ExceptionKind.UNAUTHENTICATED,
+            });
+            expect(findSessionRequestReplay).not.toHaveBeenCalled();
+            expect(accessSign).not.toHaveBeenCalled();
+            expect(refreshSign).not.toHaveBeenCalled();
         });
-        expect(enqueue).not.toHaveBeenCalled();
-    });
 
-    it.each([
-        { principalType: PrincipalType.USER, queueName: UserSessionRevocationJobQueue.REFRESH_REUSE },
-        { principalType: PrincipalType.ADMIN, queueName: AdminSessionRevocationJobQueue.REFRESH_REUSE },
-    ])('routes $principalType reuse remediation to its owner queue', async ({ principalType, queueName }) => {
-        refreshVerify.mockResolvedValueOnce({
-            sub: 'principal-1',
-            principalType,
-            sid: session.sid,
-            sessionExpiresAt: session.sessionExpiresAt,
-            exp: 1900000000,
-            jti: 'old-jti',
-            sessionVersion: 1,
-            type: REFRESH_TOKEN_TYPE,
+        it('rejects an expired credential at the exact boundary when there is no retained success', async () => {
+            refreshVerify.mockResolvedValueOnce({ ...presentedProof, exp: now });
+
+            await expect(handler.execute(createCommand())).rejects.toMatchObject({
+                kind: ExceptionKind.UNAUTHENTICATED,
+            });
+            expect(getRefreshState).not.toHaveBeenCalled();
+            expect(rotateSession).not.toHaveBeenCalled();
+            expect(accessSign).not.toHaveBeenCalled();
+            expect(refreshSign).not.toHaveBeenCalled();
         });
-        rotateSession.mockResolvedValueOnce({ outcome: RotateSessionOutcome.REUSE_DETECTED, session: null });
 
-        await expect(
-            handler.execute(new RefreshTokensCommand({ key: randomUUID(), canonicalValue: 'refresh-fixture' }, 'old')),
-        ).rejects.toBeInstanceOf(UnauthenticatedException);
-        expect(start).toHaveBeenCalledTimes(1);
-        const job = enqueue.mock.calls[0]?.[0][0];
-        expect(job?.deliveryId).toMatch(/^[0-9a-f-]{36}$/);
-        expect(job).toMatchObject({ aggregateId: 'principal-1', queueName });
-        expect(record).toHaveBeenCalledWith({
-            action: AuthAuditAction.REFRESH_REUSE_DETECTED,
-            targetId: 'principal-1',
-            detail: { deliveryId: job?.deliveryId },
+        it('normalizes an ineligible or missing account without rotation or refusal audit', async () => {
+            const error = new ResourceNotFoundException();
+            getRefreshState.mockRejectedValueOnce(error);
+
+            await expect(handler.execute(createCommand())).rejects.toMatchObject({
+                kind: ExceptionKind.UNAUTHENTICATED,
+                message: UnauthenticatedMessage.DEFAULT,
+                cause: error,
+            });
+            expect(rotateSession).not.toHaveBeenCalled();
+            expect(accessSign).not.toHaveBeenCalled();
+            expect(refreshSign).not.toHaveBeenCalled();
+            expect(record).not.toHaveBeenCalled();
+        });
+
+        it('passes through an identity store outage without rotating or signing', async () => {
+            const error = new DependencyUnavailableException();
+            getRefreshState.mockRejectedValueOnce(error);
+
+            await expect(handler.execute(createCommand())).rejects.toBe(error);
+            expect(rotateSession).not.toHaveBeenCalled();
+            expect(accessSign).not.toHaveBeenCalled();
+            expect(refreshSign).not.toHaveBeenCalled();
         });
     });
 
-    it('does not return generated tokens after a required session failure', async () => {
-        const failure = new DependencyUnavailableException();
-        rotateSession.mockRejectedValueOnce(failure);
-        await expect(
-            handler.execute(new RefreshTokensCommand({ key: randomUUID(), canonicalValue: 'refresh-fixture' }, 'old')),
-        ).rejects.toBe(failure);
-        expect(enqueue).not.toHaveBeenCalled();
-    });
-    it.each(['pre-read', 'mutation'] as const)(
-        'replays %s success using the winning version without reuse remediation',
-        async (boundary) => {
-            const replay = {
-                outcome: ReplaySessionOutcome.REPLAYED,
-                session,
-            } as const;
-            if (boundary === 'pre-read') {
-                findSessionRequestReplay.mockResolvedValueOnce(replay);
-            } else {
-                rotateSession.mockResolvedValueOnce(replay);
-            }
-            await expect(
-                handler.execute(
-                    new RefreshTokensCommand({ key: randomUUID(), canonicalValue: 'refresh-fixture' }, 'old'),
-                ),
-            ).resolves.toEqual({ accessToken: 'access', refreshToken: 'refresh' });
-            expect(getRefreshState).toHaveBeenLastCalledWith(PrincipalType.USER, 'user-1', session.sessionVersion);
+    describe('rotation and retained success', () => {
+        it('rotates the original session and signs tokens using the winning registration', async () => {
+            const command = createCommand(),
+                requestIdentity = { key: command.idempotencyRequest.key, fingerprint: 'fingerprint' } as const;
+
+            await expect(handler.execute(command)).resolves.toEqual({ accessToken: 'access', refreshToken: 'refresh' });
+            expect(refreshVerify).toHaveBeenCalledExactlyOnceWith(command.refreshToken, REFRESH_TOKEN_TYPE, {
+                ignoreExpiration: true,
+            });
+            expect(hmacSha256).toHaveBeenCalledExactlyOnceWith(
+                'session:request-fingerprint',
+                command.idempotencyRequest.canonicalValue,
+            );
+            expect(findSessionRequestReplay).toHaveBeenCalledExactlyOnceWith(
+                requestIdentity,
+                presentedProof.sub,
+                presentedProof.principalType,
+            );
+            expect(getRefreshState).toHaveBeenCalledExactlyOnceWith(
+                presentedProof.principalType,
+                presentedProof.sub,
+                presentedProof.sessionVersion,
+            );
+            expect(rotateSession).toHaveBeenCalledExactlyOnceWith(
+                requestIdentity,
+                presentedProof.sub,
+                presentedProof.jti,
+                {
+                    principalType: presentedProof.principalType,
+                    sessionVersion: session.sessionVersion,
+                    sid: presentedProof.sid,
+                    sessionExpiresAt: presentedProof.sessionExpiresAt,
+                },
+            );
+            expect(accessSign).toHaveBeenCalledExactlyOnceWith(ACCESS_TOKEN_TYPE, {
+                sub: presentedProof.sub,
+                sid: session.sid,
+                principalType: session.principalType,
+                sessionVersion: session.sessionVersion,
+                permissions: [Permission.HEALTH_DETAIL_READ],
+                exp: session.refreshExpiresAt,
+            } satisfies Omit<AccessTokenPayload, 'type'>);
+            expect(refreshSign).toHaveBeenCalledExactlyOnceWith(REFRESH_TOKEN_TYPE, {
+                sub: presentedProof.sub,
+                sid: session.sid,
+                principalType: session.principalType,
+                sessionVersion: session.sessionVersion,
+                jti: session.refreshCredentialId,
+                sessionExpiresAt: session.sessionExpiresAt,
+                exp: session.refreshExpiresAt,
+            } satisfies Omit<RefreshTokenPayload, 'type'>);
+        });
+
+        it('reissues retained live credentials with current claims even after the original credential expires', async () => {
+            refreshVerify.mockResolvedValueOnce({ ...presentedProof, exp: now });
+            findSessionRequestReplay.mockResolvedValueOnce({ outcome: ReplaySessionOutcome.REPLAYED, session });
+
+            await expect(handler.execute(createCommand())).resolves.toEqual({
+                accessToken: 'access',
+                refreshToken: 'refresh',
+            });
+            expect(getRefreshState).toHaveBeenCalledExactlyOnceWith(
+                presentedProof.principalType,
+                presentedProof.sub,
+                session.sessionVersion,
+            );
             expect(accessSign).toHaveBeenCalledWith(
                 ACCESS_TOKEN_TYPE,
                 expect.objectContaining({
-                    sub: 'user-1',
-                    sid: session.sid,
-                    sessionVersion: 2,
+                    sessionVersion: session.sessionVersion,
                     permissions: [Permission.HEALTH_DETAIL_READ],
-                    exp: expect.any(Number) as number,
                 }),
             );
             expect(refreshSign).toHaveBeenCalledWith(
                 REFRESH_TOKEN_TYPE,
+                expect.objectContaining({ jti: session.refreshCredentialId }),
+            );
+            expect(rotateSession).not.toHaveBeenCalled();
+            expect(enqueue).not.toHaveBeenCalled();
+            expect(record).not.toHaveBeenCalled();
+        });
+
+        it('rereads claims for the competing winner discovered during rotation', async () => {
+            const winner = { ...session, sessionVersion: 3, refreshCredentialId: 'winner-jti' } as const;
+
+            rotateSession.mockResolvedValueOnce({ outcome: ReplaySessionOutcome.REPLAYED, session: winner });
+            getRefreshState.mockResolvedValueOnce({ sessionVersion: session.sessionVersion, permissions: [] });
+            getRefreshState.mockResolvedValueOnce({
+                sessionVersion: winner.sessionVersion,
+                permissions: [Permission.AUDIT_TRAIL_RECORD_READ],
+            });
+
+            await expect(handler.execute(createCommand())).resolves.toEqual({
+                accessToken: 'access',
+                refreshToken: 'refresh',
+            });
+            expect(getRefreshState.mock.calls).toEqual([
+                [presentedProof.principalType, presentedProof.sub, presentedProof.sessionVersion],
+                [presentedProof.principalType, presentedProof.sub, winner.sessionVersion],
+            ]);
+            expect(accessSign).toHaveBeenCalledWith(
+                ACCESS_TOKEN_TYPE,
                 expect.objectContaining({
-                    sub: 'user-1',
-                    sid: session.sid,
-                    jti: session.refreshCredentialId,
-                    sessionVersion: 2,
-                    sessionExpiresAt: session.sessionExpiresAt,
-                    exp: session.refreshExpiresAt,
+                    sessionVersion: winner.sessionVersion,
+                    permissions: [Permission.AUDIT_TRAIL_RECORD_READ],
                 }),
             );
-            if (boundary === 'pre-read') {
-                expect(rotateSession).not.toHaveBeenCalled();
-            }
-            expect(record).not.toHaveBeenCalled();
+            expect(refreshSign).toHaveBeenCalledWith(
+                REFRESH_TOKEN_TYPE,
+                expect.objectContaining({ sessionVersion: winner.sessionVersion, jti: winner.refreshCredentialId }),
+            );
             expect(enqueue).not.toHaveBeenCalled();
-            expect(start).not.toHaveBeenCalled();
-        },
-    );
+            expect(record).not.toHaveBeenCalled();
+        });
 
-    it.each([true, false])('admits expired input only with retained live success: %s', async (retained) => {
-        const payload = await refreshVerify('fixture', REFRESH_TOKEN_TYPE, { ignoreExpiration: true });
-        refreshVerify.mockResolvedValueOnce({ ...payload, exp: 1 });
-        if (retained) {
-            findSessionRequestReplay.mockResolvedValueOnce({
-                outcome: ReplaySessionOutcome.REPLAYED,
-                session,
+        it.each([
+            {
+                outcome: ReplaySessionOutcome.CONFLICT,
+                kind: ExceptionKind.RESOURCE_CONFLICT,
+                message: ResourceConflictMessage.IDEMPOTENCY_KEY_CONFLICT,
+            },
+            {
+                outcome: ReplaySessionOutcome.REPLAY_UNAVAILABLE,
+                kind: ExceptionKind.UNAUTHENTICATED,
+                message: UnauthenticatedMessage.DEFAULT,
+            },
+            {
+                outcome: ReplaySessionOutcome.SESSION_UNAVAILABLE,
+                kind: ExceptionKind.UNAUTHENTICATED,
+                message: UnauthenticatedMessage.DEFAULT,
+            },
+            {
+                outcome: ReplaySessionOutcome.VERSION_SUPERSEDED,
+                kind: ExceptionKind.UNAUTHENTICATED,
+                message: UnauthenticatedMessage.DEFAULT,
+            },
+        ] as const)(
+            'rejects retained $outcome without rotating, signing, or requesting revocation',
+            async ({ outcome, kind, message }) => {
+                findSessionRequestReplay.mockResolvedValueOnce({ outcome, session: null });
+
+                await expect(handler.execute(createCommand())).rejects.toMatchObject({ kind, message });
+                expect(rotateSession).not.toHaveBeenCalled();
+                expect(accessSign).not.toHaveBeenCalled();
+                expect(refreshSign).not.toHaveBeenCalled();
+                expect(enqueue).not.toHaveBeenCalled();
+                expect(record).not.toHaveBeenCalled();
+            },
+        );
+
+        it('reports an idempotency key conflict discovered during rotation', async () => {
+            rotateSession.mockResolvedValueOnce({ outcome: ReplaySessionOutcome.CONFLICT, session: null });
+
+            await expect(handler.execute(createCommand())).rejects.toMatchObject({
+                kind: ExceptionKind.RESOURCE_CONFLICT,
+                message: ResourceConflictMessage.IDEMPOTENCY_KEY_CONFLICT,
             });
-            await expect(
-                handler.execute(new RefreshTokensCommand({ key: randomUUID(), canonicalValue: 'fixture' }, 'old')),
-            ).resolves.toEqual({ accessToken: 'access', refreshToken: 'refresh' });
-        } else {
-            await expect(
-                handler.execute(new RefreshTokensCommand({ key: randomUUID(), canonicalValue: 'fixture' }, 'old')),
-            ).rejects.toBeInstanceOf(UnauthenticatedException);
-            expect(getRefreshState).not.toHaveBeenCalled();
             expect(accessSign).not.toHaveBeenCalled();
             expect(refreshSign).not.toHaveBeenCalled();
-        }
-        expect(rotateSession).not.toHaveBeenCalled();
-        expect(enqueue).not.toHaveBeenCalled();
+            expect(enqueue).not.toHaveBeenCalled();
+            expect(record).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ReplaySessionOutcome.REPLAY_UNAVAILABLE,
+            ReplaySessionOutcome.SESSION_UNAVAILABLE,
+            ReplaySessionOutcome.VERSION_SUPERSEDED,
+            RotateSessionOutcome.SESSION_CLOSED,
+            RotateSessionOutcome.SESSION_UNAVAILABLE,
+            RotateSessionOutcome.VERSION_SUPERSEDED,
+        ] as const)('rejects rotation outcome %s without signing or recording reuse', async (outcome) => {
+            rotateSession.mockResolvedValueOnce({ outcome, session: null });
+
+            await expect(handler.execute(createCommand())).rejects.toMatchObject({
+                kind: ExceptionKind.UNAUTHENTICATED,
+            });
+            expect(accessSign).not.toHaveBeenCalled();
+            expect(refreshSign).not.toHaveBeenCalled();
+            expect(enqueue).not.toHaveBeenCalled();
+            expect(record).not.toHaveBeenCalled();
+        });
+
+        it('passes through rotation store failure without signing replacement credentials', async () => {
+            const error = new DependencyUnavailableException();
+            rotateSession.mockRejectedValueOnce(error);
+
+            await expect(handler.execute(createCommand())).rejects.toBe(error);
+            expect(accessSign).not.toHaveBeenCalled();
+            expect(refreshSign).not.toHaveBeenCalled();
+            expect(enqueue).not.toHaveBeenCalled();
+        });
     });
 
-    it.each([
-        ReplaySessionOutcome.CONFLICT,
-        ReplaySessionOutcome.REPLAY_UNAVAILABLE,
-        ReplaySessionOutcome.SESSION_UNAVAILABLE,
-        ReplaySessionOutcome.VERSION_SUPERSEDED,
-    ] as const)('rejects retained %s without signing, rotation or remediation', async (outcome) => {
-        findSessionRequestReplay.mockResolvedValueOnce({ outcome, session: null });
-        await expect(
-            handler.execute(new RefreshTokensCommand({ key: randomUUID(), canonicalValue: 'fixture' }, 'old')),
-        ).rejects.toBeInstanceOf(
-            outcome === ReplaySessionOutcome.CONFLICT ? ResourceConflictException : UnauthenticatedException,
+    describe('reuse decisions', () => {
+        it('audits concurrent replay and returns a conflict without issuing tokens or requesting revocation', async () => {
+            rotateSession.mockResolvedValueOnce({ outcome: RotateSessionOutcome.CONCURRENT_REPLAY, session: null });
+
+            await expect(handler.execute(createCommand())).rejects.toMatchObject({
+                kind: ExceptionKind.RESOURCE_CONFLICT,
+                message: RefreshTokensRejectionMessage.CONCURRENT_REFRESH,
+            });
+            expect(record).toHaveBeenCalledExactlyOnceWith({
+                action: AuthAuditAction.REFRESH_CONCURRENT_REPLAY,
+                targetId: presentedProof.sub,
+            });
+            expect(enqueue).not.toHaveBeenCalled();
+            expect(accessSign).not.toHaveBeenCalled();
+            expect(refreshSign).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            { principalType: PrincipalType.USER, queueName: UserSessionRevocationJobQueue.REFRESH_REUSE },
+            { principalType: PrincipalType.ADMIN, queueName: AdminSessionRevocationJobQueue.REFRESH_REUSE },
+        ])(
+            'requests $principalType reuse remediation and correlates the audit evidence',
+            async ({ principalType, queueName }) => {
+                refreshVerify.mockResolvedValueOnce({ ...presentedProof, sub: 'principal-1', principalType });
+                getRefreshState.mockResolvedValueOnce({ sessionVersion: session.sessionVersion, permissions: [] });
+                rotateSession.mockResolvedValueOnce({ outcome: RotateSessionOutcome.REUSE_DETECTED, session: null });
+
+                await expect(handler.execute(createCommand())).rejects.toMatchObject({
+                    kind: ExceptionKind.UNAUTHENTICATED,
+                });
+
+                const deliveryId = enqueue.mock.calls[0]?.[0][0]?.deliveryId;
+
+                expect(start).toHaveBeenCalledTimes(1);
+                expect(deliveryId).toEqual(expect.any(String));
+                expect(enqueue).toHaveBeenCalledExactlyOnceWith([
+                    { aggregateId: 'principal-1', queueName, deliveryId },
+                ]);
+                expect(record).toHaveBeenCalledExactlyOnceWith({
+                    action: AuthAuditAction.REFRESH_REUSE_DETECTED,
+                    targetId: 'principal-1',
+                    detail: { deliveryId },
+                });
+                expect(accessSign).not.toHaveBeenCalled();
+                expect(refreshSign).not.toHaveBeenCalled();
+            },
         );
-        expect(accessSign).not.toHaveBeenCalled();
-        expect(refreshSign).not.toHaveBeenCalled();
-        expect(rotateSession).not.toHaveBeenCalled();
-        expect(record).not.toHaveBeenCalled();
-        expect(enqueue).not.toHaveBeenCalled();
+
+        it('passes through failure to enqueue reuse remediation without recording acceptance', async () => {
+            rotateSession.mockResolvedValueOnce({ outcome: RotateSessionOutcome.REUSE_DETECTED, session: null });
+
+            const error = new DependencyUnavailableException();
+            enqueue.mockRejectedValueOnce(error);
+
+            await expect(handler.execute(createCommand())).rejects.toBe(error);
+            expect(record).not.toHaveBeenCalled();
+            expect(accessSign).not.toHaveBeenCalled();
+            expect(refreshSign).not.toHaveBeenCalled();
+        });
+
+        it('passes through a failed remediation commit after both writes complete', async () => {
+            rotateSession.mockResolvedValueOnce({ outcome: RotateSessionOutcome.REUSE_DETECTED, session: null });
+
+            const error = new DependencyUnavailableException();
+            start.mockImplementationOnce(async (work) => {
+                await work();
+                throw error;
+            });
+
+            await expect(handler.execute(createCommand())).rejects.toBe(error);
+            expect(enqueue).toHaveBeenCalledTimes(1);
+            expect(record).toHaveBeenCalledTimes(1);
+            expect(accessSign).not.toHaveBeenCalled();
+            expect(refreshSign).not.toHaveBeenCalled();
+        });
     });
 });

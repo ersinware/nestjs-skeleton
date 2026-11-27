@@ -9,52 +9,99 @@ import type { IAuditPort } from 'src/core/observability/audit';
 import { StartDeadLetterRedriveCommand } from 'src/module/job-queue-operations/application/command/start-dead-letter-redrive/command';
 import { StartDeadLetterRedriveCommandHandler } from 'src/module/job-queue-operations/application/command/start-dead-letter-redrive/handler';
 import { JobQueueOperationsAuditAction } from 'src/module/job-queue-operations/shared/job-queue-operations-audit';
-import { ResourceConflictException } from 'src/shared/exception';
-import { describe, expect, it, vi } from 'vitest';
+import { DependencyUnavailableException, ExceptionKind } from 'src/shared/exception';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('StartDeadLetterRedriveCommandHandler', () => {
+    /**
+     * Validated identity of the request to start a redrive.
+     */
     const idempotencyRequest = {
         key: '00000000-0000-4000-8000-000000000001',
         canonicalValue: '["POST","/api/v1/job-operation/dead-letter/redrive"]',
-    };
+    } as const;
 
-    function createHandler(accepted: boolean) {
-        const execute = vi.fn<IIdempotencyPort['execute']>().mockImplementation((_request, work) => work());
-        const enqueueDeadLetterRedrive = vi
-            .fn<IJobQueueDeadLetterOperatorPort['enqueueDeadLetterRedrive']>()
-            .mockResolvedValue(accepted);
-        const record = vi.fn<IAuditPort['record']>().mockResolvedValue(undefined);
+    let /**
+         * Runs the enqueue work or returns a retained result.
+         */
+        execute: Mock<IIdempotencyPort['execute']>,
+        /**
+         * Indicates whether the exclusive redrive request was accepted.
+         */
+        enqueueDeadLetterRedrive: Mock<IJobQueueDeadLetterOperatorPort['enqueueDeadLetterRedrive']>,
+        /**
+         * Captures evidence that the redrive was requested successfully.
+         */
+        record: Mock<IAuditPort['record']>,
+        /**
+         * Handler under test with fresh dependencies.
+         */
+        handler: StartDeadLetterRedriveCommandHandler;
 
-        const handler = new StartDeadLetterRedriveCommandHandler(
-            { execute, executePrepared: vi.fn() } satisfies IIdempotencyPort,
-            { enqueueDeadLetterRedrive } as unknown as IJobQueueDeadLetterOperatorPort,
-            { record } satisfies IAuditPort,
+    beforeEach(() => {
+        execute = vi.fn<IIdempotencyPort['execute']>().mockImplementation((_, work) => work());
+        enqueueDeadLetterRedrive = vi.fn<IJobQueueDeadLetterOperatorPort['enqueueDeadLetterRedrive']>();
+        record = vi.fn<IAuditPort['record']>().mockResolvedValue(undefined);
+        handler = new StartDeadLetterRedriveCommandHandler(
+            { execute, executePrepared: vi.fn() },
+            {
+                enqueueDeadLetterRedrive,
+            } satisfies Pick<
+                IJobQueueDeadLetterOperatorPort,
+                'enqueueDeadLetterRedrive'
+            > as unknown as IJobQueueDeadLetterOperatorPort,
+            { record },
         );
+    });
 
-        return { handler, execute, enqueueDeadLetterRedrive, record };
-    }
-
-    it('enqueues an exclusive redrive and records the generated redriveId in audit', async () => {
-        const { handler, execute, enqueueDeadLetterRedrive, record } = createHandler(true);
+    it('records the same redrive identifier that the queue accepted', async () => {
+        enqueueDeadLetterRedrive.mockResolvedValue(true);
 
         await handler.execute(new StartDeadLetterRedriveCommand(idempotencyRequest));
 
-        expect(execute).toHaveBeenCalledTimes(1);
-        expect(enqueueDeadLetterRedrive).toHaveBeenCalledTimes(1);
         const redriveId = enqueueDeadLetterRedrive.mock.calls[0]?.[0];
+
+        expect(execute).toHaveBeenCalledExactlyOnceWith(idempotencyRequest, expect.any(Function));
+        expect(enqueueDeadLetterRedrive).toHaveBeenCalledTimes(1);
         expect(redriveId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
-        expect(record).toHaveBeenCalledWith({
+        expect(record).toHaveBeenCalledExactlyOnceWith({
             action: JobQueueOperationsAuditAction.JOB_DEAD_LETTER_REDRIVE_REQUESTED,
             detail: { redriveId },
         });
     });
 
-    it('throws ResourceConflictException without auditing when a redrive is already in progress', async () => {
-        const { handler, record } = createHandler(false);
+    it('rejects a redrive already in progress without recording success', async () => {
+        enqueueDeadLetterRedrive.mockResolvedValue(false);
 
-        await expect(handler.execute(new StartDeadLetterRedriveCommand(idempotencyRequest))).rejects.toBeInstanceOf(
-            ResourceConflictException,
-        );
+        await expect(handler.execute(new StartDeadLetterRedriveCommand(idempotencyRequest))).rejects.toMatchObject({
+            kind: ExceptionKind.RESOURCE_CONFLICT,
+        });
         expect(record).not.toHaveBeenCalled();
+    });
+
+    it('skips enqueueing and audit when a committed result is replayed', async () => {
+        execute.mockResolvedValue({ replayResultId: null });
+
+        await handler.execute(new StartDeadLetterRedriveCommand(idempotencyRequest));
+
+        expect(enqueueDeadLetterRedrive).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it('propagates an enqueue failure without recording success', async () => {
+        const error = new DependencyUnavailableException();
+        enqueueDeadLetterRedrive.mockRejectedValue(error);
+
+        await expect(handler.execute(new StartDeadLetterRedriveCommand(idempotencyRequest))).rejects.toBe(error);
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it('propagates an audit failure after the redrive is accepted', async () => {
+        enqueueDeadLetterRedrive.mockResolvedValue(true);
+
+        const error = new DependencyUnavailableException();
+        record.mockRejectedValue(error);
+
+        await expect(handler.execute(new StartDeadLetterRedriveCommand(idempotencyRequest))).rejects.toBe(error);
     });
 });

@@ -1,130 +1,342 @@
 /**
  * @file handler.spec.ts
- * @description Verifies terminal attachment loss and retryable storage failures during avatar cleanup.
+ * @description Verifies finalization of user avatars, safe retries, and cleanup following successful persistence.
  */
 
+import type { ITransactionPort } from 'src/core/database';
+import type { IAuditPort } from 'src/core/observability/audit';
+import type { IStoragePort, StorageCopyRequest, StorageObject } from 'src/core/storage';
 import { FinalizeUserAvatarCommand } from 'src/module/user/application/command/finalize-user-avatar/command';
 import { FinalizeUserAvatarCommandHandler } from 'src/module/user/application/command/finalize-user-avatar/handler';
+import type { IUserWriterPort } from 'src/module/user/application/command/port/user-writer.port';
 import { User } from 'src/module/user/domain/aggregate/user.aggregate';
+import { UserJobQueue } from 'src/module/user/domain/job/user-job-queue.enum';
 import { buildUserPendingAvatarKey, buildUserPermanentAvatarKey } from 'src/module/user/domain/user-avatar-key.util';
+import { UserAuditAction } from 'src/module/user/shared/user-audit';
+import { AVATAR_PERMANENT_CACHE_POLICY } from 'src/shared/domain/avatar';
 import {
     DependencyUnavailableException,
     ExceptionKind,
     ResourceConflictException,
     ResourceNotFoundException,
 } from 'src/shared/exception';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('FinalizeUserAvatarCommandHandler', () => {
-    it.each(['existing-copy', 'copy-conflict', 'source-deleted', 'write-failure'] as const)(
-        'reconciles %s before deleting the source',
-        async (scenario) => {
-            const id = '019a3b7c-8d42-7e19-9a65-c3f821b6d047';
-            const deliveryId = id;
-            const sourceKey = buildUserPendingAvatarKey(id, id);
-            const destinationKey = buildUserPermanentAvatarKey(id, deliveryId);
-            const user = User.create({
-                id,
-                email: 'avatar@example.test',
-                name: 'Avatar',
-                password: 'hash',
-                avatarKey: sourceKey,
-            });
-            user.pullJobs();
-            const metadata = { sizeBytes: 4, contentType: 'image/png', etag: 'source-etag' };
-            const storage = {
-                headObject: vi.fn().mockResolvedValue(metadata),
-                copyObject: vi.fn(),
-                deleteObject: vi.fn(),
-            };
-            const writer = { load: vi.fn().mockResolvedValue(user), save: vi.fn() };
-            const audit = { record: vi.fn() };
-            const transaction = {
-                start: vi.fn(async (work: () => Promise<void>) => work()),
-                join: vi.fn(),
-            };
-            if (scenario !== 'existing-copy') storage.headObject.mockRejectedValueOnce(new ResourceNotFoundException());
-            if (scenario === 'source-deleted')
-                storage.headObject.mockRejectedValueOnce(new ResourceNotFoundException());
-            if (scenario === 'copy-conflict') storage.copyObject.mockRejectedValueOnce(new ResourceConflictException());
-            if (scenario === 'write-failure') writer.save.mockRejectedValueOnce(new DependencyUnavailableException());
-            const handler = new FinalizeUserAvatarCommandHandler(
-                writer as never,
-                storage as never,
-                transaction as never,
-                audit,
-            );
-            const result = handler.execute(new FinalizeUserAvatarCommand(id, deliveryId));
-            if (scenario === 'source-deleted') {
-                await expect(result).rejects.toMatchObject({ kind: ExceptionKind.RESOURCE_NOT_FOUND });
-                expect(storage.deleteObject).not.toHaveBeenCalled();
-                expect(writer.save).not.toHaveBeenCalled();
-                await handler.execute(new FinalizeUserAvatarCommand(id, deliveryId));
-                expect(user.avatarKey).toBe(destinationKey);
-                expect(storage.copyObject).not.toHaveBeenCalled();
-                expect(storage.deleteObject).toHaveBeenCalledExactlyOnceWith(sourceKey);
-                return;
-            }
-            if (scenario === 'write-failure') {
-                await expect(result).rejects.toMatchObject({ kind: ExceptionKind.DEPENDENCY_UNAVAILABLE });
-                expect(storage.deleteObject).not.toHaveBeenCalled();
-                expect(audit.record).not.toHaveBeenCalled();
-                return;
-            }
-            await result;
-            expect(user.avatarKey).toBe(destinationKey);
-            expect(writer.save).toHaveBeenCalledTimes(1);
-            expect(audit.record).toHaveBeenCalledTimes(1);
-            expect(storage.deleteObject).toHaveBeenCalledExactlyOnceWith(sourceKey);
-            if (scenario === 'existing-copy') expect(storage.copyObject).not.toHaveBeenCalled();
-        },
-    );
+    const /**
+         * Account identity also used as the registration avatar's delivery identity.
+         */
+        id = '019a3b7c-8d42-7e19-9a65-c3f821b6d047',
+        /**
+         * Temporary object selected before finalization.
+         */
+        source = buildUserPendingAvatarKey(id, id),
+        /**
+         * Immutable attachment selected after finalization.
+         */
+        destination = buildUserPermanentAvatarKey(id, id),
+        /**
+         * Metadata needed to make a conditional copy while preserving the original media type.
+         */
+        metadata = { sizeBytes: 4, etag: 'source-etag', contentType: 'image/png' } as const satisfies StorageObject,
+        /**
+         * Delivery reused in scenarios that simulate a retry.
+         */
+        command = new FinalizeUserAvatarCommand(id, id);
 
-    it.each([new ResourceNotFoundException(), new DependencyUnavailableException()])(
-        'preserves failure disposition for an attached avatar: %s',
-        async (error) => {
-            const id = '019a3b7c-8d42-7e19-9a65-c3f821b6d047';
-            const deliveryId = id;
-            const sourceKey = buildUserPendingAvatarKey(id, id);
-            const finalKey = buildUserPermanentAvatarKey(id, deliveryId);
-            const user = User.create({
-                id,
-                email: 'avatar@example.test',
-                name: 'Avatar',
-                password: 'hash',
-                avatarKey: sourceKey,
-            });
-            user.finalizeAvatar(sourceKey, finalKey, deliveryId);
-            user.pullJobs();
-            const writer = { load: vi.fn().mockResolvedValue(user), save: vi.fn() };
-            const storage = {
-                headObject: vi.fn().mockRejectedValue(error),
-                deleteObject: vi.fn(),
-                copyObject: vi.fn(),
-            };
-            const transaction = { start: vi.fn(), join: vi.fn() };
-            const audit = { record: vi.fn() };
-            const handler = new FinalizeUserAvatarCommandHandler(
-                writer as never,
-                storage as never,
-                transaction as never,
-                audit,
-            );
-            const result = handler.execute(new FinalizeUserAvatarCommand(id, deliveryId));
+    let /**
+         * Registration account with a pending attachment by default.
+         */
+        user: User,
+        /**
+         * Authoritative account lookup.
+         */
+        load: Mock<IUserWriterPort['load']>,
+        /**
+         * Persists the selected permanent attachment.
+         */
+        save: Mock<IUserWriterPort['save']>,
+        /**
+         * Checks whether the source or destination currently exists.
+         */
+        headObject: Mock<IStoragePort['headObject']>,
+        /**
+         * Creates the immutable destination.
+         */
+        copyObject: Mock<IStoragePort['copyObject']>,
+        /**
+         * Removes temporary and obsolete keys after safe reconciliation.
+         */
+        deleteObject: Mock<IStoragePort['deleteObject']>,
+        /**
+         * Records the finalized attachment when it changes.
+         */
+        record: Mock<IAuditPort['record']>,
+        /**
+         * Controls completion and failure of the application's write transaction.
+         */
+        transaction: ITransactionPort,
+        /**
+         * Handler with isolated outbound dependencies.
+         */
+        handler: FinalizeUserAvatarCommandHandler;
 
-            if (error.kind === ExceptionKind.RESOURCE_NOT_FOUND) {
-                await expect(result).rejects.toMatchObject({
-                    kind: ExceptionKind.TERMINAL_JOB,
+    /**
+     * Supplies authoritative registration account state for each delivery scenario.
+     *
+     * @param key Selected object key.
+     * @returns A fresh user aggregate.
+     */
+    function createUser(key: string): User {
+        return User.reconstitute({
+            ...User.create({
+                id,
+                name: 'User',
+                email: 'user@example.test',
+                password: 'hash',
+                avatarKey: buildUserPendingAvatarKey(id, id),
+            }).toSnapshot(),
+            avatarKey: key,
+        });
+    }
+
+    beforeEach(() => {
+        user = createUser(source);
+        load = vi.fn<IUserWriterPort['load']>().mockResolvedValue(user);
+        save = vi.fn<IUserWriterPort['save']>().mockResolvedValue(undefined);
+        headObject = vi.fn<IStoragePort['headObject']>().mockResolvedValue(metadata);
+        copyObject = vi.fn<IStoragePort['copyObject']>().mockResolvedValue(undefined);
+        deleteObject = vi.fn<IStoragePort['deleteObject']>().mockResolvedValue(undefined);
+        record = vi.fn<IAuditPort['record']>().mockResolvedValue(undefined);
+        transaction = { start: (work) => work(), join: () => Promise.reject(new Error('No ambient transaction.')) };
+        handler = new FinalizeUserAvatarCommandHandler(
+            { load, save, loadByEmail: vi.fn(), insert: vi.fn() },
+            {
+                headObject,
+                copyObject,
+                deleteObject,
+                initiateUpload: vi.fn<IStoragePort['initiateUpload']>(),
+                completeMultipart: vi.fn<IStoragePort['completeMultipart']>(),
+                abortMultipart: vi.fn<IStoragePort['abortMultipart']>(),
+            },
+            transaction,
+            { record },
+        );
+    });
+
+    describe('pending delivery', () => {
+        it('copies the source with an ETag precondition and cleans up only after the write transaction completes', async () => {
+            headObject.mockRejectedValueOnce(new ResourceNotFoundException());
+            let releaseCommit: () => void = () => undefined,
+                finishWrites: () => void = () => undefined;
+
+            const committed = new Promise<void>((resolve) => {
+                    releaseCommit = resolve;
+                }),
+                written = new Promise<void>((resolve) => {
+                    finishWrites = resolve;
                 });
-            } else {
-                await expect(result).rejects.toBe(error);
+
+            vi.spyOn(transaction, 'start').mockImplementation(async (work) => {
+                const result = await work();
+
+                finishWrites();
+                await committed;
+
+                return result;
+            });
+
+            const execution = handler.execute(command);
+
+            try {
+                await Promise.race([written, execution]);
+                expect(deleteObject).not.toHaveBeenCalled();
+            } finally {
+                releaseCommit();
+                await execution;
             }
-            expect(storage.headObject).toHaveBeenCalledExactlyOnceWith(finalKey);
-            expect(storage.deleteObject).not.toHaveBeenCalled();
-            expect(storage.copyObject).not.toHaveBeenCalled();
-            expect(transaction.start).not.toHaveBeenCalled();
-            expect(writer.save).not.toHaveBeenCalled();
-            expect(audit.record).not.toHaveBeenCalled();
+
+            expect(copyObject).toHaveBeenCalledExactlyOnceWith({
+                sourceKey: source,
+                destinationKey: destination,
+                sourceEtag: metadata.etag,
+                contentType: metadata.contentType,
+                cache: AVATAR_PERMANENT_CACHE_POLICY,
+            } satisfies StorageCopyRequest);
+            expect(user.avatarKey).toBe(destination);
+            expect(save).toHaveBeenCalledExactlyOnceWith(user);
+            expect(user.pullJobs()).toEqual([
+                { deliveryId: expect.any(String) as string, aggregateId: id, queueName: UserJobQueue.CACHE_INVALIDATE },
+            ]);
+            expect(record).toHaveBeenCalledExactlyOnceWith({
+                action: UserAuditAction.USER_AVATAR_FINALIZED,
+                targetId: id,
+                detail: { deliveryId: id },
+            });
+            expect(deleteObject).toHaveBeenCalledExactlyOnceWith(source);
+        });
+
+        it('attaches a copy left by an earlier attempt without reading the source', async () => {
+            await handler.execute(command);
+
+            expect(headObject).toHaveBeenCalledExactlyOnceWith(destination);
+            expect(copyObject).not.toHaveBeenCalled();
+            expect(user.avatarKey).toBe(destination);
+            expect(save).toHaveBeenCalledExactlyOnceWith(user);
+            expect(deleteObject).toHaveBeenCalledExactlyOnceWith(source);
+        });
+
+        it.each([ResourceConflictException, ResourceNotFoundException])(
+            'attaches the destination when another attempt completed the copy after %s',
+            async (CopyError) => {
+                headObject.mockRejectedValueOnce(new ResourceNotFoundException());
+                copyObject.mockRejectedValueOnce(new CopyError());
+
+                await handler.execute(command);
+
+                expect(headObject).toHaveBeenNthCalledWith(3, destination);
+                expect(user.avatarKey).toBe(destination);
+                expect(save).toHaveBeenCalledExactlyOnceWith(user);
+                expect(deleteObject).toHaveBeenCalledExactlyOnceWith(source);
+            },
+        );
+
+        it('keeps the attachment pending when a competing copy does not leave a destination', async () => {
+            const error = new ResourceConflictException();
+            headObject
+                .mockRejectedValueOnce(new ResourceNotFoundException())
+                .mockResolvedValueOnce(metadata)
+                .mockRejectedValueOnce(new ResourceNotFoundException());
+            copyObject.mockRejectedValueOnce(error);
+
+            await expect(handler.execute(command)).rejects.toBe(error);
+            expect(user.avatarKey).toBe(source);
+            expect(save).not.toHaveBeenCalled();
+            expect(record).not.toHaveBeenCalled();
+            expect(deleteObject).not.toHaveBeenCalled();
+        });
+
+        it('retries when both source and destination checks report absence', async () => {
+            const error = new ResourceNotFoundException();
+            headObject.mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+
+            await expect(handler.execute(command)).rejects.toMatchObject({ kind: ExceptionKind.RESOURCE_NOT_FOUND });
+            expect(copyObject).not.toHaveBeenCalled();
+            expect(save).not.toHaveBeenCalled();
+            expect(record).not.toHaveBeenCalled();
+            expect(deleteObject).not.toHaveBeenCalled();
+        });
+
+        it('preserves storage outage failures without attempting to reconcile or mutate', async () => {
+            const error = new DependencyUnavailableException();
+            headObject.mockRejectedValueOnce(new ResourceNotFoundException());
+            copyObject.mockRejectedValueOnce(error);
+
+            await expect(handler.execute(command)).rejects.toBe(error);
+            expect(headObject).toHaveBeenCalledTimes(2);
+            expect(save).not.toHaveBeenCalled();
+            expect(record).not.toHaveBeenCalled();
+            expect(deleteObject).not.toHaveBeenCalled();
+        });
+
+        it('does not record success or clean up if saving the attachment fails', async () => {
+            const error = new ResourceConflictException();
+            save.mockRejectedValueOnce(error);
+
+            await expect(handler.execute(command)).rejects.toBe(error);
+            expect(record).not.toHaveBeenCalled();
+            expect(deleteObject).not.toHaveBeenCalled();
+        });
+
+        it('aborts cleanup if recording the finalized attachment fails', async () => {
+            const error = new DependencyUnavailableException();
+            record.mockRejectedValueOnce(error);
+
+            await expect(handler.execute(command)).rejects.toBe(error);
+            expect(save).toHaveBeenCalledExactlyOnceWith(user);
+            expect(deleteObject).not.toHaveBeenCalled();
+        });
+
+        it('preserves cleanup objects if the transaction fails after callback completion', async () => {
+            const error = new DependencyUnavailableException();
+            vi.spyOn(transaction, 'start').mockImplementation(async (work) => {
+                await work();
+                throw error;
+            });
+
+            await expect(handler.execute(command)).rejects.toBe(error);
+            expect(save).toHaveBeenCalledExactlyOnceWith(user);
+            expect(record).toHaveBeenCalledOnce();
+            expect(deleteObject).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('repeated delivery', () => {
+        it('resumes cleanup for a committed attachment without another copy or write', async () => {
+            const error = new DependencyUnavailableException();
+            deleteObject.mockRejectedValueOnce(error);
+
+            await expect(handler.execute(command)).rejects.toBe(error);
+
+            load.mockResolvedValue(User.reconstitute(user.toSnapshot()));
+
+            await handler.execute(command);
+
+            expect(headObject.mock.calls).toEqual([[destination], [destination]]);
+            expect(copyObject).not.toHaveBeenCalled();
+            expect(save).toHaveBeenCalledExactlyOnceWith(user);
+            expect(record).toHaveBeenCalledOnce();
+            expect(deleteObject.mock.calls.flat().sort()).toEqual([source, source]);
+        });
+
+        it('terminates an attached delivery whose permanent object no longer exists', async () => {
+            load.mockResolvedValue(createUser(destination));
+            headObject.mockRejectedValueOnce(new ResourceNotFoundException());
+
+            await expect(handler.execute(command)).rejects.toMatchObject({ kind: ExceptionKind.TERMINAL_JOB });
+            expect(headObject).toHaveBeenCalledExactlyOnceWith(destination);
+            expect(copyObject).not.toHaveBeenCalled();
+            expect(save).not.toHaveBeenCalled();
+            expect(deleteObject).not.toHaveBeenCalled();
+        });
+
+        it('preserves a storage outage when checking an attached permanent object', async () => {
+            load.mockResolvedValue(createUser(destination));
+
+            const error = new DependencyUnavailableException();
+            headObject.mockRejectedValueOnce(error);
+
+            await expect(handler.execute(command)).rejects.toBe(error);
+            expect(copyObject).not.toHaveBeenCalled();
+            expect(deleteObject).not.toHaveBeenCalled();
+            expect(save).not.toHaveBeenCalled();
+        });
+    });
+
+    it.each([buildUserPendingAvatarKey(id, 'newer'), buildUserPermanentAvatarKey(id, 'newer')])(
+        'leaves superseded delivery untouched while %s is selected',
+        async (selected) => {
+            load.mockResolvedValue(createUser(selected));
+
+            await handler.execute(command);
+
+            expect(headObject).not.toHaveBeenCalled();
+            expect(copyObject).not.toHaveBeenCalled();
+            expect(deleteObject).not.toHaveBeenCalled();
+            expect(save).not.toHaveBeenCalled();
+            expect(record).not.toHaveBeenCalled();
         },
     );
+
+    it('leaves storage untouched when no account is available', async () => {
+        load.mockResolvedValue(null);
+
+        await handler.execute(command);
+
+        expect(headObject).not.toHaveBeenCalled();
+        expect(copyObject).not.toHaveBeenCalled();
+        expect(deleteObject).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
 });

@@ -102,7 +102,7 @@ export default tseslint.config(
                 { type: 'core', pattern: 'src/core/http' },
                 { type: 'core', pattern: 'src/core/job-queue' },
                 { type: 'core', pattern: 'src/core/storage' },
-                { type: 'bootstrap', pattern: 'src/{instrument,tracing}.ts', mode: 'file' },
+                { type: 'bootstrap', pattern: 'src/{instrument,tracing}{,.spec}.ts', mode: 'file' },
                 { type: 'moduleIndex', pattern: 'src/module/*/index.ts', mode: 'file', capture: ['module'] },
                 { type: 'facade', pattern: 'src/module/*/*.facade.ts', mode: 'file', capture: ['module'] },
                 { type: 'module', pattern: 'src/module/*/*.module.ts', mode: 'file', capture: ['module'] },
@@ -190,6 +190,14 @@ export default tseslint.config(
                         {
                             from: { type: 'bootstrap' },
                             allow: [{ to: { type: 'shared' } }, { to: { type: 'core' } }],
+                        },
+                        {
+                            from: { type: 'bootstrap', path: 'src/instrument.spec.ts' },
+                            allow: [{ to: { type: 'bootstrap', path: 'src/instrument.ts' } }],
+                        },
+                        {
+                            from: { type: 'bootstrap', path: 'src/tracing.spec.ts' },
+                            allow: [{ to: { type: 'bootstrap', path: 'src/tracing.ts' } }],
                         },
                         {
                             // Module vocabulary stays reachable only through the owning module's layers.
@@ -296,6 +304,11 @@ export default tseslint.config(
                             disallow: [{ to: { origin: 'external' } }],
                             message:
                                 'The domain and shared layers are pure TypeScript and must not import any external package (agent/architecture.md#layer-isolation).',
+                        },
+                        {
+                            from: { type: ['domain', 'shared', 'moduleShared'], internalPath: '**/*.spec.ts' },
+                            dependency: { source: 'vitest' },
+                            allow: [{ to: { origin: 'external' } }],
                         },
                         /**
                          * Barrels are BOUNDARIES: reaching past a concern's `index.ts` re-opens what

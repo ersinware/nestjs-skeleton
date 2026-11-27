@@ -29,15 +29,9 @@ import {
 import { parseTtlToSeconds } from 'src/core/config/duration.util';
 import { ENV } from 'src/core/config/environment/env.constant';
 import { Environment } from 'src/core/config/environment/node-env.enum';
+import { isTrustedProxyList } from 'src/core/config/environment/trust-proxy.util';
 import { ExceptionTrackerEnvironment } from 'src/core/observability/exception-tracker';
 import { nowEpochSeconds } from 'src/shared/time';
-
-/**
- * Accepts `false` or named/IP/CIDR proxy lists, never hop counts: proxy-chain changes can
- * otherwise change which client address is trusted. Address validity is checked separately.
- */
-export const TRUST_PROXY_PATTERN =
-    /^(?:false|(?:[\da-fA-F.:]+(?:\/\d{1,3})?|loopback|linklocal|uniquelocal)(?:\s*,\s*(?:[\da-fA-F.:]+(?:\/\d{1,3})?|loopback|linklocal|uniquelocal))*)$/;
 
 /**
  * Maximum seconds representable by PostgreSQL and Node timers in signed 32-bit milliseconds.
@@ -60,41 +54,6 @@ function IsEnvNumber(integer = false): PropertyDecorator {
         ),
         integer ? IsInt() : IsNumber(),
     );
-}
-
-/**
- * Validates trusted proxy IPs, CIDR prefix lengths, and named ranges; accepts false to disable trust.
- *
- * @returns Trusted proxy list validation decorator.
- */
-function IsTrustedProxyList(): PropertyDecorator {
-    return ValidateBy({
-        name: 'isTrustedProxyList',
-        validator: {
-            validate: (value: unknown) =>
-                typeof value === 'string' &&
-                (value === 'false' ||
-                    value.split(',').every((entry) => {
-                        const token = entry.trim();
-
-                        if (['loopback', 'linklocal', 'uniquelocal'].includes(token)) {
-                            return true;
-                        }
-
-                        const [address, prefix, extra] = token.split('/');
-
-                        if (!address || !isIP(address) || extra !== undefined) {
-                            return false;
-                        }
-
-                        return (
-                            prefix === undefined ||
-                            (/^\d+$/.test(prefix) && Number(prefix) <= (isIP(address, 4) ? 32 : 128))
-                        );
-                    })),
-            defaultMessage: () => '$property must contain valid IP addresses, CIDRs, or named ranges',
-        },
-    });
 }
 
 /**
@@ -217,11 +176,14 @@ export class EnvironmentVariables {
         message:
             'TRUST_PROXY must not be "true": it would believe every hop in X-Forwarded-For, letting any client spoof its own IP and so choose the remoteAddress recorded against it. List the trusted proxy IPs/CIDRs instead.',
     })
-    @Matches(TRUST_PROXY_PATTERN, {
-        message:
-            'TRUST_PROXY must be "false" or a comma-separated list of proxy IPs/CIDRs (loopback, linklocal and uniquelocal are also accepted). A hop count is not accepted: it silently resolves to a different hop whenever the proxy chain changes.',
+    @ValidateBy({
+        name: 'isTrustedProxyList',
+        validator: {
+            validate: isTrustedProxyList,
+            defaultMessage: () =>
+                '$property must be "false" or a comma-separated list of IP addresses, CIDRs with nonzero prefixes, or named ranges (loopback, linklocal, uniquelocal)',
+        },
     })
-    @IsTrustedProxyList()
     readonly TRUST_PROXY!: string;
 
     /**
@@ -744,7 +706,7 @@ export class EnvironmentVariables {
  * @returns Validated environment values.
  * @throws {Error} When configuration is missing or invalid.
  */
-export function validateConfig(config: Record<string, unknown>): EnvironmentVariables {
+export function validateConfig(config: Readonly<Record<string, unknown>>): EnvironmentVariables {
     const validatedConfig = plainToInstance(EnvironmentVariables, config, {
             enableImplicitConversion: false,
         }),

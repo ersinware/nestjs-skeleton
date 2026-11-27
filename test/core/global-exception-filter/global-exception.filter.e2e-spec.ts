@@ -19,7 +19,7 @@ type ErrorBody = Pick<ErrorDefaultDto, 'statusCode' | 'message' | 'statusText'>;
 
 function expectDefaultError(body: unknown): ErrorBody {
     expect(body).toHaveProperty('error');
-    const error = (body as { error: ErrorBody }).error;
+    const error = (body as { readonly error: ErrorBody }).error;
 
     expect(Object.keys(error).sort()).toEqual(['message', 'statusCode', 'statusText']);
     expect(typeof error.statusCode).toBe('number');

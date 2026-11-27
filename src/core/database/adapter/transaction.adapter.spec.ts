@@ -1,110 +1,130 @@
 /**
  * @file transaction.adapter.spec.ts
- * @description Verifies explicit transaction ownership, ambient context, and failure propagation.
+ * @description Verifies transaction ownership, async context, and failure propagation.
  */
 
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { TransactionAdapter } from 'src/core/database/adapter/transaction.adapter';
 import { transactionStorage } from 'src/core/database/database-transaction-context';
-import { DependencyUnavailableException, ExceptionKind, isExceptionOfKind } from 'src/shared/exception';
-import { describe, expect, it, vi } from 'vitest';
+import { ExceptionKind } from 'src/shared/exception';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('TransactionAdapter', () => {
-    it('rejects start inside an ambient transaction without executing work or opening another transaction', async () => {
-        const transaction = vi.fn();
-        const work = vi.fn();
-        const executor = {} as NodePgDatabase;
-        const adapter = new TransactionAdapter({ transaction } as unknown as NodePgDatabase);
+    let /**
+         * Simulates the Drizzle transaction boundary.
+         */
+        transaction: Mock<NodePgDatabase['transaction']>,
+        /**
+         * Identifies the executor visible to work within the ambient transaction.
+         */
+        executor: Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0],
+        /**
+         * Runs transaction work against a fresh mocked boundary.
+         */
+        adapter: TransactionAdapter;
 
-        await transactionStorage.run(executor, async () => {
-            await expect(adapter.start(work)).rejects.toMatchObject({ kind: ExceptionKind.SYSTEM });
-            expect(transactionStorage.getStore()).toBe(executor);
+    beforeEach(() => {
+        transaction = vi.fn<NodePgDatabase['transaction']>();
+        // The adapter only puts the executor in async-local storage.
+        executor = {} as typeof executor;
+        adapter = new TransactionAdapter({ transaction } as unknown as NodePgDatabase);
+    });
+
+    describe('start', () => {
+        it('rejects an existing transaction without opening another transaction or running work', async () => {
+            const work = vi.fn<() => Promise<void>>();
+
+            await transactionStorage.run(executor, async () => {
+                await expect(adapter.start(work)).rejects.toMatchObject({ kind: ExceptionKind.SYSTEM });
+                expect(transactionStorage.getStore()).toBe(executor);
+            });
+
+            expect(transaction).not.toHaveBeenCalled();
+            expect(work).not.toHaveBeenCalled();
         });
 
-        expect(work).not.toHaveBeenCalled();
-        expect(transaction).not.toHaveBeenCalled();
-        expect(transactionStorage.getStore()).toBeUndefined();
-    });
+        it('returns the work result with the executor available across async steps', async () => {
+            transaction.mockImplementationOnce((run) => run(executor));
 
-    it('rejects join without an ambient transaction before executing work', async () => {
-        const transaction = vi.fn();
-        const work = vi.fn();
-        const adapter = new TransactionAdapter({ transaction } as unknown as NodePgDatabase);
-
-        await expect(adapter.join(work)).rejects.toMatchObject({ kind: ExceptionKind.SYSTEM });
-
-        expect(work).not.toHaveBeenCalled();
-        expect(transaction).not.toHaveBeenCalled();
-    });
-
-    it('returns joined work without opening or committing a transaction', async () => {
-        const transaction = vi.fn();
-        const executor = {} as NodePgDatabase;
-        const adapter = new TransactionAdapter({ transaction } as unknown as NodePgDatabase);
-
-        await transactionStorage.run(executor, async () => {
             await expect(
-                adapter.join(() => {
+                adapter.start(async () => {
+                    await Promise.resolve();
                     expect(transactionStorage.getStore()).toBe(executor);
-                    return Promise.resolve('joined-result');
+                    return 'updated profile';
                 }),
-            ).resolves.toBe('joined-result');
-            expect(transactionStorage.getStore()).toBe(executor);
+            ).resolves.toBe('updated profile');
+
+            expect(transactionStorage.getStore()).toBeUndefined();
         });
 
-        expect(transaction).not.toHaveBeenCalled();
-        expect(transactionStorage.getStore()).toBeUndefined();
+        it('preserves a work failure and clears the ambient context', async () => {
+            const error = new Error('Write failed');
+            transaction.mockImplementationOnce((run) => run(executor));
+
+            await expect(adapter.start(() => Promise.reject(error))).rejects.toBe(error);
+
+            expect(transactionStorage.getStore()).toBeUndefined();
+            expect(transaction).toHaveBeenCalledTimes(1);
+        });
+
+        it('translates a settlement connection failure without retrying completed work', async () => {
+            const error = Object.assign(new Error('Connection lost'), { code: 'ECONNRESET' }),
+                work = vi.fn<() => Promise<string>>().mockResolvedValue('updated profile');
+
+            transaction.mockImplementationOnce(async (run) => {
+                await run(executor);
+                throw error;
+            });
+
+            await expect(adapter.start(work)).rejects.toMatchObject({
+                kind: ExceptionKind.DEPENDENCY_UNAVAILABLE,
+                cause: error,
+            });
+
+            expect(work).toHaveBeenCalledTimes(1);
+            expect(transaction).toHaveBeenCalledTimes(1);
+        });
     });
 
-    it.each([
-        { failure: new Error('constraint failure'), kind: undefined },
-        {
-            failure: Object.assign(new Error('connection lost'), { code: 'ECONNRESET' }),
-            kind: ExceptionKind.DEPENDENCY_UNAVAILABLE,
-        },
-        { failure: new DependencyUnavailableException(), kind: ExceptionKind.DEPENDENCY_UNAVAILABLE },
-    ])('propagates or translates joined work failures: $failure', async ({ failure, kind }) => {
-        const adapter = new TransactionAdapter({} as NodePgDatabase);
+    describe('join', () => {
+        it('rejects missing ambient context before running work', async () => {
+            const work = vi.fn<() => Promise<void>>();
 
-        await transactionStorage.run({} as NodePgDatabase, async () => {
-            const result = adapter.join(() => Promise.reject(failure));
+            await expect(adapter.join(work)).rejects.toMatchObject({ kind: ExceptionKind.SYSTEM });
 
-            if (kind !== undefined && !isExceptionOfKind(failure, ExceptionKind.DEPENDENCY_UNAVAILABLE)) {
-                await expect(result).rejects.toMatchObject({ kind, cause: failure });
-            } else {
-                await expect(result).rejects.toBe(failure);
-            }
+            expect(transaction).not.toHaveBeenCalled();
+            expect(work).not.toHaveBeenCalled();
         });
 
-        expect(transactionStorage.getStore()).toBeUndefined();
-    });
+        it('returns work in the existing context without opening a transaction', async () => {
+            await transactionStorage.run(executor, async () => {
+                await expect(
+                    adapter.join(async () => {
+                        await Promise.resolve();
+                        expect(transactionStorage.getStore()).toBe(executor);
+                        return 'updated profile';
+                    }),
+                ).resolves.toBe('updated profile');
+                expect(transactionStorage.getStore()).toBe(executor);
+            });
 
-    it.each([
-        { failure: new Error('commit failed'), kind: undefined },
-        {
-            failure: Object.assign(new Error('connection lost'), { code: 'ECONNRESET' }),
-            kind: ExceptionKind.DEPENDENCY_UNAVAILABLE,
-        },
-    ])('propagates or translates transaction settlement failures: $failure', async ({ failure, kind }) => {
-        const executor = {} as NodePgDatabase;
-        const work = vi.fn(() => {
-            expect(transactionStorage.getStore()).toBe(executor);
-            return Promise.resolve('callback-result');
+            expect(transaction).not.toHaveBeenCalled();
         });
-        const transaction = vi.fn(async (callback: (tx: NodePgDatabase) => Promise<unknown>) => {
-            await callback(executor);
-            throw failure;
+
+        it('preserves an unexpected work failure', async () => {
+            const error = new Error('Write failed');
+
+            await expect(
+                transactionStorage.run(executor, () => adapter.join(() => Promise.reject(error))),
+            ).rejects.toBe(error);
         });
-        const adapter = new TransactionAdapter({ transaction } as unknown as NodePgDatabase);
-        const result = adapter.start(work);
 
-        if (kind === undefined) {
-            await expect(result).rejects.toBe(failure);
-        } else {
-            await expect(result).rejects.toMatchObject({ kind, cause: failure });
-        }
+        it('translates a connection failure from joined work', async () => {
+            const error = Object.assign(new Error('Connection lost'), { code: 'ECONNRESET' });
 
-        expect(work).toHaveBeenCalledTimes(1);
-        expect(transactionStorage.getStore()).toBeUndefined();
+            await expect(
+                transactionStorage.run(executor, () => adapter.join(() => Promise.reject(error))),
+            ).rejects.toMatchObject({ kind: ExceptionKind.DEPENDENCY_UNAVAILABLE, cause: error });
+        });
     });
 });

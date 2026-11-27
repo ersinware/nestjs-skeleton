@@ -164,7 +164,7 @@ export class HealthReaderAdapter implements IGetHealthStatusPort, ICheckReadines
             cache: this.assertHealthy(result, 'cache'),
             session: this.assertHealthy(result, 'session'),
             rate_limit: this.assertHealthy(result, 'rate_limit'),
-        };
+        } as const;
 
         return {
             status: 'ok',

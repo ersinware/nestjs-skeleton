@@ -39,7 +39,7 @@ export const PERMISSION_HOLDER = {
  * @returns The permissions that kind may hold, in catalog order
  */
 export function getHoldablePermissions(principalType: PrincipalType): readonly Permission[] {
-    return (Object.keys(PERMISSION_HOLDER) as Permission[]).filter(
+    return (Object.keys(PERMISSION_HOLDER) as readonly Permission[]).filter(
         (permission) => PERMISSION_HOLDER[permission] === principalType,
     );
 }

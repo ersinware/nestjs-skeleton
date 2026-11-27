@@ -45,7 +45,7 @@ export abstract class PrincipalAggregateRoot extends SoftDeletableAggregateRoot 
     /**
      * Permissions currently held by the principal.
      */
-    private _permissions: Permission[];
+    private _permissions: readonly Permission[];
 
     /**
      * Monotonic floor for access tokens.
@@ -89,7 +89,7 @@ export abstract class PrincipalAggregateRoot extends SoftDeletableAggregateRoot 
      * @throws {InvalidInputException} When this principal kind may not hold a requested permission
      */
     protected applyPermissions(permissions: readonly Permission[]): PermissionChange | null {
-        const target = [...new Set(permissions)],
+        const target = [...new Set(permissions)] as const,
             unholdable = target.find((permission) => PERMISSION_HOLDER[permission] !== this.principalType);
 
         if (unholdable) {

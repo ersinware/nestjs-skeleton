@@ -1,38 +1,37 @@
 /**
  * @file password-generator.util.spec.ts
- * @description Unit tests for the password generator utility.
+ * @description Verifies the length and character requirements of generated passwords.
  */
 
+import { randomInt } from 'node:crypto';
 import { generateSecurePassword } from 'src/core/security/password/password-generator.util';
-import { PASSWORD_REGEX, PASSWORD_REQUIRED_CHARSETS } from 'src/core/security/password/password-policy';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-describe('passwordGeneratorUtil', () => {
-    it('should generate a password of the default length (16)', () => {
-        const password = generateSecurePassword();
+vi.mock('node:crypto', { spy: true });
 
-        expect(password).toBeTypeOf('string');
-        expect(password.length).toBe(16);
-    });
+describe('generateSecurePassword', () => {
+    it.each([
+        { scenario: 'default', length: undefined, expectedLength: 16, pickLastIndex: false },
+        { scenario: 'minimum policy', length: 8, expectedLength: 8, pickLastIndex: true },
+        { scenario: 'maximum policy', length: 128, expectedLength: 128, pickLastIndex: false },
+    ])(
+        'generates a password of the $scenario length with every required character class',
+        ({ length, expectedLength, pickLastIndex }) => {
+            const selectIndex = vi.mocked<(max: number) => number>(randomInt);
+            // Use both ends of the pool so filler characters cannot hide a missing required class.
+            selectIndex.mockImplementation((max) => (pickLastIndex ? max - 1 : 0));
 
-    it('should generate a password of a custom length', () => {
-        const password = generateSecurePassword(24);
-        expect(password.length).toBe(24);
-    });
+            try {
+                const password = generateSecurePassword(length);
 
-    it('should generate a password satisfying the password policy plus a special character', () => {
-        // Repeated runs so a randomly missing character class cannot pass by luck
-        for (let i = 0; i < 100; i++) {
-            const password = generateSecurePassword();
-
-            expect(password).toMatch(PASSWORD_REGEX);
-
-            for (const charset of Object.values(PASSWORD_REQUIRED_CHARSETS)) {
-                expect([...password].some((char) => charset.includes(char))).toBe(true);
+                expect(password).toHaveLength(expectedLength);
+                expect(password).toMatch(/[A-Z]/);
+                expect(password).toMatch(/[a-z]/);
+                expect(password).toMatch(/[0-9]/);
+                expect(password).toMatch(/[^A-Za-z0-9\s]/);
+            } finally {
+                selectIndex.mockRestore();
             }
-
-            // The generator adds one special character on top of the policy
-            expect(/[!@#$%^&*()_+~`|}{[\]:;?><,./\-=]/.test(password)).toBe(true);
-        }
-    });
+        },
+    );
 });

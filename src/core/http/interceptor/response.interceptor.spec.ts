@@ -1,79 +1,67 @@
 /**
  * @file response.interceptor.spec.ts
- * @description Unit tests for the global response interceptor.
+ * @description Verifies success envelopes and passthrough for bodyless statuses.
  */
 
-import { CallHandler, ExecutionContext } from '@nestjs/common';
-import { firstValueFrom, of } from 'rxjs';
+import { HttpStatus } from '@nestjs/common';
+import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
+import { firstValueFrom, of, throwError } from 'rxjs';
 import { ResponseInterceptor } from 'src/core/http/interceptor/response.interceptor';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 describe('ResponseInterceptor', () => {
-    const interceptor = new ResponseInterceptor();
-
     /**
-     * Helper to create a mocked NestJS ExecutionContext with a specific response status code.
-     *
-     * @param statusCode HTTP response status code to return.
-     * @returns Mocked ExecutionContext instance.
+     * Interceptor created independently for each response.
      */
-    function createMockContext(statusCode: number): ExecutionContext {
-        return {
-            switchToHttp: () => ({
-                getResponse: () => ({
-                    statusCode,
+    let interceptor: ResponseInterceptor;
+
+    beforeEach(() => {
+        interceptor = new ResponseInterceptor();
+    });
+
+    it.each([HttpStatus.NO_CONTENT, HttpStatus.NOT_MODIFIED])(
+        'passes through the handler stream for status %i',
+        (statusCode) => {
+            const stream = of(undefined);
+
+            expect(
+                interceptor.intercept(new ExecutionContextHost([{}, { statusCode }]), { handle: () => stream }),
+            ).toBe(stream);
+        },
+    );
+
+    it.each([{ payload: { id: 1 } }, { payload: [1, 2] }, { payload: false }, { payload: 0 }, { payload: '' }])(
+        'preserves $payload inside the response envelope',
+        async ({ payload }) => {
+            await expect(
+                firstValueFrom(
+                    interceptor.intercept(new ExecutionContextHost([{}, { statusCode: HttpStatus.OK }]), {
+                        handle: () => of(payload),
+                    }),
+                ),
+            ).resolves.toEqual({ data: payload });
+        },
+    );
+
+    it.each([undefined, null])('envelopes %j as data: null', async (payload) => {
+        await expect(
+            firstValueFrom(
+                interceptor.intercept(new ExecutionContextHost([{}, { statusCode: HttpStatus.OK }]), {
+                    handle: () => of(payload),
                 }),
-            }),
-        } as unknown as ExecutionContext;
-    }
-
-    /**
-     * Helper to create a mocked CallHandler returning specific data as an observable stream.
-     *
-     * @param data Data payload to return.
-     * @returns Mocked CallHandler instance.
-     */
-    function createMockHandler(data: unknown): CallHandler {
-        return {
-            handle: () => of(data),
-        } as CallHandler;
-    }
-
-    it('should be defined', () => {
-        expect(interceptor).toBeDefined();
+            ),
+        ).resolves.toEqual({ data: null });
     });
 
-    it('should return handler.handle() unmodified when the response status code is 204', async () => {
-        expect(
-            await firstValueFrom(interceptor.intercept(createMockContext(204), createMockHandler('no-content-data'))),
-        ).toBe('no-content-data');
-    });
+    it('propagates the original handler error', async () => {
+        const error = new Error('Handler failed.');
 
-    it('should return handler.handle() unmodified when the response status code is 304', async () => {
-        expect(
-            await firstValueFrom(interceptor.intercept(createMockContext(304), createMockHandler('not-modified-data'))),
-        ).toBe('not-modified-data');
-    });
-
-    it('should wrap the returned data in a data object when data is present', async () => {
-        expect(
-            await firstValueFrom(interceptor.intercept(createMockContext(200), createMockHandler({ id: 1 }))),
-        ).toEqual({
-            data: { id: 1 },
-        });
-    });
-
-    it('should wrap the returned data as null when the returned value is null', async () => {
-        expect(await firstValueFrom(interceptor.intercept(createMockContext(200), createMockHandler(null)))).toEqual({
-            data: null,
-        });
-    });
-
-    it('should wrap the returned data as null when the returned value is undefined', async () => {
-        expect(
-            await firstValueFrom(interceptor.intercept(createMockContext(200), createMockHandler(undefined))),
-        ).toEqual({
-            data: null,
-        });
+        await expect(
+            firstValueFrom(
+                interceptor.intercept(new ExecutionContextHost([{}, { statusCode: HttpStatus.OK }]), {
+                    handle: () => throwError(() => error),
+                }),
+            ),
+        ).rejects.toBe(error);
     });
 });

@@ -1,85 +1,42 @@
 /**
  * @file not-empty-body.pipe.spec.ts
- * @description Unit tests for the not-empty-body validation pipe.
+ * @description Verifies that body validation only accepts non-empty objects.
  */
 
-import { ArgumentMetadata } from '@nestjs/common';
 import { NotEmptyBodyPipe } from 'src/core/http/validation/pipe/not-empty-body.pipe';
-import { InvalidInputException } from 'src/shared/exception';
-import { describe, expect, it } from 'vitest';
+import { ExceptionKind } from 'src/shared/exception';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 describe('NotEmptyBodyPipe', () => {
-    const pipe = new NotEmptyBodyPipe(),
-        bodyMetadata: ArgumentMetadata = { type: 'body' },
-        queryMetadata: ArgumentMetadata = { type: 'query' };
+    /**
+     * Pipe created independently for each input.
+     */
+    let pipe: NotEmptyBodyPipe;
 
-    it('should be defined', () => {
-        expect(pipe).toBeDefined();
+    beforeEach(() => {
+        pipe = new NotEmptyBodyPipe();
     });
 
-    describe('when metadata type is not body', () => {
-        it('should return null as-is', () => {
-            expect(pipe.transform(null, queryMetadata)).toBeNull();
-        });
+    it.each([[undefined], [null], [''], ['hello'], [123], [true], [[]], [[1]], [{}]])(
+        'rejects %j as a body',
+        (value) => {
+            expect(() => pipe.transform(value, { type: 'body' })).toThrow(
+                expect.objectContaining({ kind: ExceptionKind.INVALID_INPUT }),
+            );
+        },
+    );
 
-        it('should return undefined as-is', () => {
-            expect(pipe.transform(undefined, queryMetadata)).toBeUndefined();
-        });
+    it('returns a non-empty object unchanged even when its field value is falsy', () => {
+        const body = { active: false } as const;
 
-        it('should return empty object as-is', () => {
-            expect(pipe.transform({}, queryMetadata)).toEqual({});
-        });
+        expect(pipe.transform(body, { type: 'body' })).toBe(body);
     });
 
-    describe('when metadata type is body', () => {
-        describe('falsy values', () => {
-            it('should throw InvalidInputException when value is null', () => {
-                expect(() => pipe.transform(null, bodyMetadata)).toThrow(InvalidInputException);
-            });
-
-            it('should throw InvalidInputException when value is undefined', () => {
-                expect(() => pipe.transform(undefined, bodyMetadata)).toThrow(InvalidInputException);
-            });
-
-            it('should throw InvalidInputException when value is an empty string', () => {
-                expect(() => pipe.transform('', bodyMetadata)).toThrow(InvalidInputException);
-            });
-        });
-
-        describe('non-object types', () => {
-            it('should throw InvalidInputException when value is a string', () => {
-                expect(() => pipe.transform('hello', bodyMetadata)).toThrow(InvalidInputException);
-            });
-
-            it('should throw InvalidInputException when value is a number', () => {
-                expect(() => pipe.transform(123, bodyMetadata)).toThrow(InvalidInputException);
-            });
-
-            it('should throw InvalidInputException when value is a boolean', () => {
-                expect(() => pipe.transform(true, bodyMetadata)).toThrow(InvalidInputException);
-            });
-        });
-
-        describe('arrays', () => {
-            it('should throw InvalidInputException when value is an empty array', () => {
-                expect(() => pipe.transform([], bodyMetadata)).toThrow(InvalidInputException);
-            });
-
-            it('should throw InvalidInputException when value is a non-empty array', () => {
-                expect(() => pipe.transform([1, 2, 3], bodyMetadata)).toThrow(InvalidInputException);
-            });
-        });
-
-        describe('empty objects', () => {
-            it('should throw InvalidInputException when value is an empty object', () => {
-                expect(() => pipe.transform({}, bodyMetadata)).toThrow(InvalidInputException);
-            });
-        });
-
-        describe('valid non-empty values', () => {
-            it('should return the value as-is when value is a non-empty object', () => {
-                expect(pipe.transform({ id: 1 }, bodyMetadata)).toEqual({ id: 1 });
-            });
-        });
+    it.each([
+        ['query', {}],
+        ['param', undefined],
+        ['custom', null],
+    ] as const)('passes %s arguments through unchanged', (type, value) => {
+        expect(pipe.transform(value, { type })).toBe(value);
     });
 });

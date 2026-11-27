@@ -17,11 +17,12 @@
 ## Types, Signatures & Variables
 
 - Use `interface` for behavior contracts; use `type` for data shapes and type composition.
-- Data-shape properties and exposed collection views are `readonly` unless their owner intentionally mutates them.
+- Data-shape properties, exposed collection views, and non-mutated local/module-level objects, arrays, and collections are `readonly` (`as const`, `readonly T[]`, `ReadonlySet`, `ReadonlyMap`) unless their owner intentionally mutates them or a consumer contract requires mutability.
 - Validate external input and invariants, not guarantees already provided by TypeScript for typed internal values.
 - Give class members the narrowest visibility: `private` for implementation details, `protected` only for subclass contracts, and public only for consumers/framework contracts. Constructor-only values stay plain parameters; retained dependencies are `private readonly`; retained public command/query data is `readonly`.
 - Respect `exactOptionalPropertyTypes`: use `?: X`, never `?: X | undefined`; omit absent keys instead of assigning `undefined`. Check absence explicitly when falsy values are valid. For `unknown`, use an explicit boolean check before spreading. Drizzle update-set column exclusion is the intentional exception (`id: undefined`, `createdAt: undefined`).
 - Explicitly type function/method returns except implementation `void` / `Promise<void>`; interface returns are always explicit.
+- Use `satisfies` only when it adds a contract check that the surrounding type does not provide. Check standalone fixtures or maps, values passed to loosely typed APIs, and partial objects before a cast. A parameter type, annotation, or explicit generic that already enforces the same contract is sufficient.
 - Exhaust enum/union decisions: switch defaults use a local `never` guard that throws `SystemException`; exhaustive maps use `satisfies Record<Enum, T>`. Use a ternary to branch on an enum/union member only when the discriminant type has exactly two members.
 - Used once → inline; reused → named variable, unless each use requires a fresh read.
 - Group consecutive local declarations of the same kind (`const` or `let`) into one declaration with comma-separated declarators.

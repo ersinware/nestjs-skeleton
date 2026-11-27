@@ -67,7 +67,7 @@ export class ResponseHealthyDto {
  * @param description The block's description
  * @returns The block schema
  */
-function createHealthyDetailsSchema(description: string): Record<string, unknown> {
+function createHealthyDetailsSchema(description: string): Readonly<Record<string, unknown>> {
     return {
         type: 'object',
         required: [...HEALTH_INDICATOR_KEYS],

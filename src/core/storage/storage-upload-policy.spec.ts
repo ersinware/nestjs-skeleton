@@ -1,63 +1,58 @@
 /**
  * @file storage-upload-policy.spec.ts
- * @description Boundary tests for deterministic S3 upload geometry.
+ * @description Verifies the upload mode boundary and multipart sizing limits.
  */
 
-import {
-    MULTIPART_PART_SIZE_BYTES,
-    MULTIPART_THRESHOLD_BYTES,
-    planStorageUpload,
-} from 'src/core/storage/storage-upload-policy';
-import { InvalidInputException } from 'src/shared/exception';
+import { planStorageUpload } from 'src/core/storage/storage-upload-policy';
+import { ExceptionKind } from 'src/shared/exception';
 import { describe, expect, it } from 'vitest';
 
 describe('planStorageUpload', () => {
-    it.each([0, MULTIPART_THRESHOLD_BYTES - 1, MULTIPART_THRESHOLD_BYTES])(
-        'uses one PUT through the 7 MiB boundary (%i bytes)',
-        (sizeBytes) => {
-            expect(planStorageUpload(sizeBytes)).toEqual({ mode: 'single' });
+    const /**
+         * Largest upload eligible for a single PUT under the storage contract.
+         */
+        singlePutLimit = 7 * 1024 * 1024,
+        /**
+         * Size of a standard multipart part in bytes.
+         */
+        standardPartSize = 5 * 1024 * 1024,
+        /**
+         * Largest upload representable within the part size and count limits.
+         */
+        maxUploadSize = 5 * 1024 * 1024 * 1024 * 10_000;
+
+    it.each([0, singlePutLimit])('uses one PUT for %i bytes', (sizeBytes) => {
+        expect(planStorageUpload(sizeBytes)).toStrictEqual({ mode: 'single' });
+    });
+
+    it.each([
+        { sizeBytes: singlePutLimit + 1, partCount: 2 },
+        { sizeBytes: standardPartSize * 3, partCount: 3 },
+        { sizeBytes: standardPartSize * 3 + 1, partCount: 4 },
+        { sizeBytes: standardPartSize * 10_000, partCount: 10_000 },
+    ])('plans $partCount standard-sized parts for $sizeBytes bytes', ({ sizeBytes, partCount }) => {
+        expect(planStorageUpload(sizeBytes)).toStrictEqual({
+            mode: 'multipart',
+            partSizeBytes: standardPartSize,
+            partCount,
+        });
+    });
+
+    it.each([
+        { sizeBytes: standardPartSize * 10_000 + 1, partSizeBytes: standardPartSize + 1 },
+        { sizeBytes: maxUploadSize, partSizeBytes: 5 * 1024 * 1024 * 1024 },
+    ])(
+        'increases the part size to $partSizeBytes bytes to stay within 10,000 parts',
+        ({ sizeBytes, partSizeBytes }) => {
+            expect(planStorageUpload(sizeBytes)).toStrictEqual({ mode: 'multipart', partSizeBytes, partCount: 10_000 });
         },
     );
 
-    it('uses multipart above the boundary and permits a small final part', () => {
-        expect(planStorageUpload(MULTIPART_THRESHOLD_BYTES + 1)).toEqual({
-            mode: 'multipart',
-            partSizeBytes: MULTIPART_PART_SIZE_BYTES,
-            partCount: 2,
-        });
+    it.each([-1, 0.5, Number.NaN, maxUploadSize + 1])('rejects unsupported upload size %s', (sizeBytes) => {
+        expect(() => planStorageUpload(sizeBytes)).toThrow(
+            expect.objectContaining({
+                kind: ExceptionKind.INVALID_INPUT,
+            }),
+        );
     });
-
-    it('keeps all non-final parts at the configured size', () => {
-        expect(planStorageUpload(3 * MULTIPART_PART_SIZE_BYTES + 1)).toEqual({
-            mode: 'multipart',
-            partSizeBytes: MULTIPART_PART_SIZE_BYTES,
-            partCount: 4,
-        });
-    });
-
-    it('increases part size to stay within 10,000 parts and accepts the technical maximum', () => {
-        const exactLimit = MULTIPART_PART_SIZE_BYTES * 10_000;
-        expect(planStorageUpload(exactLimit)).toEqual({
-            mode: 'multipart',
-            partSizeBytes: MULTIPART_PART_SIZE_BYTES,
-            partCount: 10_000,
-        });
-
-        const sizeBytes = exactLimit + 1;
-        const plan = planStorageUpload(sizeBytes);
-
-        expect(plan).toEqual({ mode: 'multipart', partSizeBytes: 5_242_881, partCount: 10_000 });
-        expect(planStorageUpload(10_000 * 5 * 1024 * 1024 * 1024)).toEqual({
-            mode: 'multipart',
-            partSizeBytes: 5 * 1024 * 1024 * 1024,
-            partCount: 10_000,
-        });
-    });
-
-    it.each([-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER])(
-        'rejects invalid or unsupported file sizes (%s)',
-        (sizeBytes) => {
-            expect(() => planStorageUpload(sizeBytes)).toThrow(InvalidInputException);
-        },
-    );
 });

@@ -36,7 +36,7 @@ export function createSwaggerDocument(app: INestApplication, version: APIVersion
         ),
     );
 
-    const componentsSchemas = (document.components?.schemas ?? {}) as Record<string, unknown>;
+    const componentsSchemas = (document.components?.schemas ?? {}) as Readonly<Record<string, unknown>>;
 
     // Wrap success and error responses in the standard envelopes
     wrapResponsePaths(document.paths, componentsSchemas);
@@ -80,17 +80,20 @@ function createSwaggerBuilder(version: APIVersion): DocumentBuilder {
  * @param paths OpenAPI paths dictionary.
  * @param componentsSchemas Dictionary of reusable component schemas.
  */
-function wrapResponsePaths(paths: Record<string, unknown>, componentsSchemas: Record<string, unknown>) {
+function wrapResponsePaths(
+    paths: Readonly<Record<string, unknown>>,
+    componentsSchemas: Readonly<Record<string, unknown>>,
+) {
     if (!paths) return;
 
     Object.keys(paths).forEach((pathKey) => {
-        const pathItem = paths[pathKey] as Record<string, unknown>;
+        const pathItem = paths[pathKey] as Readonly<Record<string, unknown>>;
 
         if (!pathItem) return;
 
         Object.keys(pathItem).forEach((methodKey) => {
-            const operation = pathItem[methodKey] as Record<string, unknown>,
-                responses = operation?.['responses'] as Record<string, unknown>;
+            const operation = pathItem[methodKey] as Readonly<Record<string, unknown>>,
+                responses = operation?.['responses'] as Readonly<Record<string, unknown>>;
 
             if (!responses) return;
 
@@ -109,7 +112,11 @@ function wrapResponsePaths(paths: Record<string, unknown>, componentsSchemas: Re
  * @param statusCode The HTTP status code of the response.
  * @param componentsSchemas Dictionary of component schemas.
  */
-function wrapSingleResponse(response: unknown, statusCode: string, componentsSchemas: Record<string, unknown>) {
+function wrapSingleResponse(
+    response: unknown,
+    statusCode: string,
+    componentsSchemas: Readonly<Record<string, unknown>>,
+) {
     if (!response || typeof response !== 'object') return;
 
     const _response = response as Record<string, unknown>,
@@ -121,9 +128,9 @@ function wrapSingleResponse(response: unknown, statusCode: string, componentsSch
 
     // An error response declared without a schema is body-less (the readiness probe's 503):
     // creating a `content` entry for it would document a JSON body that is never sent.
-    const existingSchema = (_response['content'] as Record<string, Record<string, unknown>> | undefined)?.[
-        'application/json'
-    ]?.['schema'];
+    const existingSchema = (
+        _response['content'] as Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined
+    )?.['application/json']?.['schema'];
 
     if (isErrorToWrap && !existingSchema) return;
 
@@ -170,13 +177,17 @@ function wrapSingleResponse(response: unknown, statusCode: string, componentsSch
  * @param componentsSchemas Dictionary of component schemas.
  * @returns The envelope schema object.
  */
-function buildEnvelope(schemaVal: unknown, key: 'data' | 'error', componentsSchemas: Record<string, unknown>) {
+function buildEnvelope(
+    schemaVal: unknown,
+    key: 'data' | 'error',
+    componentsSchemas: Readonly<Record<string, unknown>>,
+) {
     const description = key === 'data' ? 'The wrapped response data.' : 'The wrapped error details.',
         example = resolveExample(schemaVal, componentsSchemas),
         hasRef = typeof schemaVal === 'object' && schemaVal !== null && '$ref' in schemaVal,
         property = hasRef
             ? { type: getSchemaType(schemaVal, componentsSchemas), description, example, allOf: [schemaVal] }
-            : { ...(schemaVal as Record<string, unknown>), description, example };
+            : { ...(schemaVal as Readonly<Record<string, unknown>>), description, example };
 
     return {
         type: 'object',
@@ -192,12 +203,12 @@ function buildEnvelope(schemaVal: unknown, key: 'data' | 'error', componentsSche
  * @param componentsSchemas Dictionary of component schemas.
  * @returns The resolved type name (e.g. 'object', 'string').
  */
-function getSchemaType(schema: unknown, componentsSchemas: Record<string, unknown>): string {
+function getSchemaType(schema: unknown, componentsSchemas: Readonly<Record<string, unknown>>): string {
     if (!schema || typeof schema !== 'object') {
         return 'object';
     }
 
-    const _schema = schema as Record<string, unknown>,
+    const _schema = schema as Readonly<Record<string, unknown>>,
         type = _schema['type'];
 
     if (typeof type === 'string') {
@@ -229,12 +240,12 @@ function getSchemaType(schema: unknown, componentsSchemas: Record<string, unknow
  * @param componentsSchemas Dictionary of component schemas.
  * @returns An example matching the schema shape, or null when none can be derived.
  */
-function resolveExample(schema: unknown, componentsSchemas: Record<string, unknown>): unknown {
+function resolveExample(schema: unknown, componentsSchemas: Readonly<Record<string, unknown>>): unknown {
     if (!schema || typeof schema !== 'object') {
         return null;
     }
 
-    const _schema = schema as Record<string, unknown>,
+    const _schema = schema as Readonly<Record<string, unknown>>,
         ref = _schema['$ref'];
 
     if (typeof ref === 'string') {
@@ -268,7 +279,7 @@ function resolveExample(schema: unknown, componentsSchemas: Record<string, unkno
 
     const properties = _schema['properties'];
     if (type === 'object' && properties && typeof properties === 'object') {
-        const props = properties as Record<string, unknown>,
+        const props = properties as Readonly<Record<string, unknown>>,
             objExample: Record<string, unknown> = {};
 
         Object.keys(props).forEach((propKey) => {
@@ -286,14 +297,14 @@ function resolveExample(schema: unknown, componentsSchemas: Record<string, unkno
  *
  * @param componentsSchemas Dictionary of component schemas, processed in place.
  */
-function postProcessComponents(componentsSchemas: Record<string, unknown>) {
+function postProcessComponents(componentsSchemas: Readonly<Record<string, unknown>>) {
     Object.keys(componentsSchemas).forEach((schemaName) => {
         const schema = componentsSchemas[schemaName] as Record<string, unknown>;
 
         if (!schema) return;
 
         // Swagger wraps nested DTO references in allOf without an explicit property type.
-        const properties = schema['properties'] as Record<string, Record<string, unknown>> | undefined;
+        const properties = schema['properties'] as Readonly<Record<string, Record<string, unknown>>> | undefined;
 
         Object.values(properties ?? {}).forEach((property) => {
             const allOf = property['allOf'];

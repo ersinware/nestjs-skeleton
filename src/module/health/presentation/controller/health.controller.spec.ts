@@ -10,10 +10,16 @@ import { HealthController } from 'src/module/health/presentation/controller/heal
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('HealthController', () => {
+    /**
+     * Replaces the query pipeline so tests can control and inspect health query execution.
+     */
     const mockQueryPipeline = {
         execute: vi.fn(),
-    };
+    } as const;
 
+    /**
+     * Controller resolved from a fresh testing module for each test.
+     */
     let controller: HealthController;
 
     beforeEach(async () => {

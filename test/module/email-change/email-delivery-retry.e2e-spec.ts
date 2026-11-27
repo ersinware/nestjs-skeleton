@@ -24,12 +24,12 @@ describe.each([AdminRefreshReuseNoticeConsumer, UserRefreshReuseNoticeConsumer])
     (Consumer) => {
         let app: NestFastifyApplication;
         let boss: PgBoss;
-        let startupWorkers: ReturnType<PgBoss['getWipData']>;
+        let startupWorkers: Readonly<ReturnType<PgBoss['getWipData']>>;
         let adapter: JobQueueDatabaseAdapter;
         let queue: string;
         const aggregateId = randomUUID();
-        const requests: { key: string; body: string }[] = [];
-        const providerCache = new Map<string, { body: string; acceptedAt: number }>();
+        const requests: { readonly key: string; readonly body: string }[] = [];
+        const providerCache = new Map<string, { readonly body: string; readonly acceptedAt: number }>();
         const physicalSend = vi.fn();
         let providerTime = 0;
         let concurrentOnce = false;
@@ -154,7 +154,8 @@ describe.each([AdminRefreshReuseNoticeConsumer, UserRefreshReuseNoticeConsumer])
         it('registers final worker tuning while preserving profiles, modes, and notifications', async () => {
             const consumers = [...app.get(ModulesContainer).values()].flatMap(
                 (module) =>
-                    (module.providers.get(TOKEN_FEATURE_CONSUMERS)?.instance as IJobConsumer[] | undefined) ?? [],
+                    (module.providers.get(TOKEN_FEATURE_CONSUMERS)?.instance as readonly IJobConsumer[] | undefined) ??
+                    [],
             );
             expect(consumers).toHaveLength(20);
             const transactional = consumers.filter((consumer) => consumer.transactional);
@@ -232,7 +233,7 @@ describe.each([AdminRefreshReuseNoticeConsumer, UserRefreshReuseNoticeConsumer])
         it('routes changed payload to the DLQ immediately with no new provider identity', async () => {
             const data = delivery();
             await settled((await boss.send(queue, data))!, 'completed');
-            const changed = { ...data, payload: { ...data.payload, recipientName: 'Changed' } };
+            const changed = { ...data, payload: { ...data.payload, recipientName: 'Changed' } } as const;
             const conflictId = await boss.send(queue, changed);
             await settled(conflictId!, 'failed');
             const row = (await boss.findJobs(queue, { id: conflictId! }))[0]!;

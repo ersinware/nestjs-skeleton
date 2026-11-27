@@ -212,7 +212,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         }
 
         if (response !== null) {
-            const message = (response as Record<string, unknown>)['message'];
+            const message = (response as Readonly<Record<string, unknown>>)['message'];
 
             if (Array.isArray(message)) {
                 return message.map(String);

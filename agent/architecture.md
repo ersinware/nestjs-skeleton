@@ -4,7 +4,7 @@
 
 - `eslint.config.mjs` is the executable source of truth for import permissions and boundary entry points. Read it before changing placement or cross-boundary dependencies; change ESLint and this guide together for intentional architecture changes. Never bypass the rules.
 - Boundary access is deny-by-default. A barrel export does not imply a layer may import that symbol.
-- `src/shared/` and `src/module/<context>/{domain,shared}/` are pure TypeScript: no npm packages or I/O; Node built-ins are allowed only without I/O. Application code uses contracts, never adapters or direct database/cache clients.
+- `src/shared/` and `src/module/<context>/{domain,shared}/` are pure TypeScript: no npm packages or I/O; Node built-ins are allowed only without I/O. Co-located `*.spec.ts` files may import `vitest` explicitly. Application code uses contracts, never adapters or direct database/cache clients.
 - Classify every `src/**/*.ts` file except the composition roots `src/main.ts` and `src/app.module.ts`; composition roots may wire the application but must not be imported.
 - No unresolved or unclassified dependencies, cycles (including same-layer), self-imports, or production imports from devDependencies; co-located `*.spec.ts` files are exempt from the devDependency rule.
 - Project imports in `src/` and `test/` use absolute `src/` or `test/` paths, never relative imports. `test/` boundary enforcement remains defined in [Testing Rules](testing.md#testing-rules).

@@ -84,14 +84,14 @@ describe('Dead-letter redrive', { timeout: 45_000 }, () => {
     async function sendFailed(
         sourceName: string,
         aggregateId: string,
-    ): Promise<{ sourceId: string; deadLetterId: string }> {
+    ): Promise<{ readonly sourceId: string; readonly deadLetterId: string }> {
         const sourceId = await boss.send(sourceName, { deliveryId: randomUUID(), aggregateId });
         if (!sourceId) {
             throw new Error('The source job was not accepted.');
         }
 
         await boss.fail(sourceName, sourceId, { message: 'Intentional test failure.' });
-        const result = await database.execute<{ id: string }>(sql`
+        const result = await database.execute<{ readonly id: string }>(sql`
             SELECT id FROM pgboss.job
             WHERE name = ${JOB_QUEUE_DEAD_LETTER} AND source_name = ${sourceName} AND source_id = ${sourceId}
         `);
@@ -111,7 +111,9 @@ describe('Dead-letter redrive', { timeout: 45_000 }, () => {
      * @returns Accepted operation identifier
      */
     async function startRedrive(key: string = randomUUID()): Promise<string> {
-        const before = new Set((await boss.findJobs(JOB_QUEUE_DEAD_LETTER_REDRIVE)).map((job) => job.id));
+        const before: ReadonlySet<string> = new Set(
+            (await boss.findJobs(JOB_QUEUE_DEAD_LETTER_REDRIVE)).map((job) => job.id),
+        );
         const response = await request(app.getHttpServer())
             .post(REDRIVE_PATH)
             .set('Idempotency-Key', key)
@@ -149,7 +151,7 @@ describe('Dead-letter redrive', { timeout: 45_000 }, () => {
      * @returns Number of recreated jobs
      */
     async function countRedriven(sourceName: string, aggregateId: string): Promise<number> {
-        const result = await database.execute<{ total: string }>(sql`
+        const result = await database.execute<{ readonly total: string }>(sql`
             SELECT count(*)::text AS total FROM pgboss.job
             WHERE name = ${sourceName} AND state = 'created' AND data ->> 'aggregateId' = ${aggregateId}
         `);
@@ -237,7 +239,9 @@ describe('Dead-letter redrive', { timeout: 45_000 }, () => {
     it('replays 202 after completion without another orchestration job or request audit', async () => {
         const key = randomUUID();
         try {
-            const before = new Set((await boss.findJobs(JOB_QUEUE_DEAD_LETTER_REDRIVE)).map((job) => job.id));
+            const before: ReadonlySet<string> = new Set(
+                (await boss.findJobs(JOB_QUEUE_DEAD_LETTER_REDRIVE)).map((job) => job.id),
+            );
             const id = await startRedrive(key);
             await waitForOperation(id, 'completed');
             const replay = await request(app.getHttpServer())
@@ -387,7 +391,7 @@ describe('Dead-letter redrive', { timeout: 45_000 }, () => {
             .get('/api/v1/job-operation/dead-letter/job')
             .auth('read', { type: 'bearer' })
             .expect(200);
-        const page = list.body as { data: { items: Record<string, unknown>[] } };
+        const page = list.body as { readonly data: { readonly items: readonly Readonly<Record<string, unknown>>[] } };
         const listed = page.data.items.find((item) => item['id'] === deadLetterId);
         expect(listed).toBeDefined();
         expect(listed).toMatchObject({
@@ -420,7 +424,7 @@ describe('Dead-letter redrive', { timeout: 45_000 }, () => {
         }
 
         await Promise.all(jobs.map((id) => boss.fail(source, id!, { message: 'Intentional test failure.' })));
-        const copies = await database.execute<{ id: string }>(sql`
+        const copies = await database.execute<{ readonly id: string }>(sql`
             SELECT id FROM pgboss.job WHERE name = ${JOB_QUEUE_DEAD_LETTER}
             AND source_name = ${source} AND data ->> 'aggregateId' = ${marker}
         `);
@@ -431,7 +435,7 @@ describe('Dead-letter redrive', { timeout: 45_000 }, () => {
         await waitForOperation(redriveId, 'completed');
 
         expect(await countRedriven(source, marker)).toBe(101);
-        const remaining = await database.execute<{ total: string }>(sql`
+        const remaining = await database.execute<{ readonly total: string }>(sql`
             SELECT count(*)::text AS total FROM pgboss.job
             WHERE name = ${JOB_QUEUE_DEAD_LETTER} AND source_name = ${source}
         `);
@@ -460,7 +464,7 @@ describe('Dead-letter redrive', { timeout: 45_000 }, () => {
             .toBe('completed');
 
         expect(await countRedriven(source, marker)).toBe(2);
-        const remaining = await database.execute<{ total: string }>(sql`
+        const remaining = await database.execute<{ readonly total: string }>(sql`
             SELECT count(*)::text AS total FROM pgboss.job
             WHERE name = ${JOB_QUEUE_DEAD_LETTER} AND source_name = ${source}
         `);

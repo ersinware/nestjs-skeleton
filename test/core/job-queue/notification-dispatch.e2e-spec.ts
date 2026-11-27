@@ -17,7 +17,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 describe('PostgreSQL notification dispatch', { timeout: 15_000 }, () => {
     let module: TestingModule;
     let config: ConfigService;
-    const nodes: { boss: PgBoss; adapter: JobQueueDatabaseAdapter; pool: Pool }[] = [];
+    const nodes: { readonly boss: PgBoss; readonly adapter: JobQueueDatabaseAdapter; readonly pool: Pool }[] = [];
     const queues = new Set<string>();
     const logger = { warn: vi.fn(), info: vi.fn() } as unknown as ILoggerPort;
 
@@ -91,7 +91,7 @@ describe('PostgreSQL notification dispatch', { timeout: 15_000 }, () => {
         const boss = new PgBoss({ db: adapter, schedule: false, useListenNotify: true });
         boss.on('error', () => {});
         await boss.start();
-        const node = { boss, pool, adapter };
+        const node = { boss, pool, adapter } as const;
         nodes.push(node);
         return {
             ...node,
@@ -103,7 +103,7 @@ describe('PostgreSQL notification dispatch', { timeout: 15_000 }, () => {
             dropRecoveryWakeUps: () => {
                 dropRecoveryWakeUps = true;
             },
-        };
+        } as const;
     }
 
     /**
@@ -188,7 +188,7 @@ describe('PostgreSQL notification dispatch', { timeout: 15_000 }, () => {
         });
         await waitForIdleFetch(node.boss, queue);
         const channel = node.listenSpy.mock.calls[0]![0];
-        const result = await node.pool.query<{ pid: number }>(
+        const result = await node.pool.query<{ readonly pid: number }>(
             'SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND query = $1 AND state = $2',
             [`LISTEN ${channel}`, 'idle'],
         );

@@ -270,7 +270,7 @@ describe('Principal policies with production guards and Redis', () => {
             const request = {
                 url: `/api/v1/principal-rate-limit-test/${fixture}`,
                 headers: { authorization: `Bearer ${account.accessToken}` },
-            };
+            } as const;
             for (
                 let i = 0;
                 i <
@@ -437,7 +437,7 @@ describe('Principal policies with production guards and Redis', () => {
 
     it('shares job mutation caller budgets between redrive and discard before workflow effects', async () => {
         const account = await caller(PrincipalType.ADMIN, uuidv7(), []);
-        const headers = { authorization: `Bearer ${account.accessToken}` };
+        const headers = { authorization: `Bearer ${account.accessToken}` } as const;
         const execute = vi.spyOn(app.get(CommandPipeline), 'execute');
         for (const action of ['redrive', 'job/discard', 'redrive']) {
             expect(
@@ -521,7 +521,7 @@ describe('Principal policies with production guards and Redis', () => {
 
     it('keeps the three principal policies independent for the same caller', async () => {
         const account = await caller();
-        const headers = { authorization: `Bearer ${account.accessToken}` };
+        const headers = { authorization: `Bearer ${account.accessToken}` } as const;
         for (let i = 0; i < RATE_LIMIT_POLICIES[RateLimitPolicy.ADMIN_INVITATION][2].limit; i++) {
             expect(
                 (await app.inject({ url: '/api/v1/principal-rate-limit-test/invitation', headers })).statusCode,

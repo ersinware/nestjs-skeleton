@@ -23,7 +23,9 @@ export const HealthIndicatorDescription = {
  *
  * @returns A properties object with one healthy-indicator schema per vocabulary key
  */
-export function createHealthyIndicatorProperties(): Record<HealthIndicatorKey, Record<string, unknown>> {
+export function createHealthyIndicatorProperties(): Readonly<
+    Record<HealthIndicatorKey, Readonly<Record<string, unknown>>>
+> {
     return {
         memory_heap: createHealthyIndicator(HealthIndicatorDescription.memory_heap),
         memory_rss: createHealthyIndicator(HealthIndicatorDescription.memory_rss),
@@ -41,7 +43,7 @@ export function createHealthyIndicatorProperties(): Record<HealthIndicatorKey, R
  * @param description The indicator's description
  * @returns The healthy-indicator schema
  */
-function createHealthyIndicator(description: string): Record<string, unknown> {
+function createHealthyIndicator(description: string): Readonly<Record<string, unknown>> {
     return {
         type: 'object',
         required: ['status'],

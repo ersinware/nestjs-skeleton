@@ -1,210 +1,173 @@
 /**
  * @file cache.adapter.spec.ts
- * @description Unit tests for the Redis cache adapter.
+ * @description Verifies cache value conversion, expiration, and failure handling at the Redis boundary.
  */
 
-import { Test, TestingModule } from '@nestjs/testing';
+import type Redis from 'ioredis';
 import { CacheAdapter } from 'src/core/cache/adapter/cache.adapter';
-import { TOKEN_CACHE_CONNECTION } from 'src/core/cache/cache-connection.token';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ExceptionKind } from 'src/shared/exception';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('CacheAdapter', () => {
-    const mockRedis = {
-        get: vi.fn(),
-        set: vi.fn(),
-        del: vi.fn(),
-    };
+    let /**
+         * Supplies cache hits, misses, and read failures.
+         */
+        get: Mock<Redis['get']>,
+        /**
+         * Captures the value and expiration sent to Redis and simulates write failures.
+         */
+        set: Mock<Redis['set']>,
+        /**
+         * Captures the key sent for deletion and simulates deletion failures.
+         */
+        del: Mock<Redis['del']>,
+        /**
+         * Cache adapter instance created for each test.
+         */
+        adapter: CacheAdapter;
 
-    let adapter: CacheAdapter;
-
-    beforeEach(async () => {
-        const module: TestingModule = await Test.createTestingModule({
-            providers: [
-                CacheAdapter,
-                {
-                    provide: TOKEN_CACHE_CONNECTION,
-                    useValue: mockRedis,
-                },
-            ],
-        }).compile();
-
-        adapter = module.get<CacheAdapter>(CacheAdapter);
-    });
-
-    it('should be defined', () => {
-        expect(adapter).toBeDefined();
+    beforeEach(() => {
+        get = vi.fn<Redis['get']>();
+        set = vi.fn<Redis['set']>().mockResolvedValue('OK');
+        del = vi.fn<Redis['del']>().mockResolvedValue(1);
+        // The adapter receives only the three Redis commands it uses.
+        adapter = new CacheAdapter({
+            get,
+            set,
+            del,
+        } satisfies { readonly [Method in 'get' | 'set' | 'del']: Mock<Redis[Method]> } as unknown as Redis);
     });
 
     describe('get', () => {
-        it('should return value from Redis when key exists and is a plain string', async () => {
-            const cachedValue = 'cached_value',
-                key = 'test_key';
+        it.each([
+            { stored: 'cached profile', expected: 'cached profile' },
+            { stored: '{"name":"Ada"}', expected: { name: 'Ada' } },
+            { stored: 'false', expected: false },
+            { stored: '', expected: '' },
+        ])('returns the decoded value of $stored', async ({ stored, expected }) => {
+            get.mockResolvedValue(stored);
 
-            mockRedis.get.mockResolvedValueOnce(cachedValue);
-
-            expect(await adapter.get(key)).toBe(cachedValue);
-            expect(mockRedis.get).toHaveBeenCalledWith(key);
+            expect(await adapter.get('profile:42')).toStrictEqual(expected);
+            expect(get).toHaveBeenCalledExactlyOnceWith('profile:42');
         });
 
-        it('should return parsed object from Redis when key exists and is a JSON string', async () => {
-            const cachedObj = { id: 1, name: 'Test' },
-                key = 'test_key';
+        it('returns null when the key is absent', async () => {
+            get.mockResolvedValue(null);
 
-            mockRedis.get.mockResolvedValueOnce(JSON.stringify(cachedObj));
-
-            expect(await adapter.get(key)).toEqual(cachedObj);
-            expect(mockRedis.get).toHaveBeenCalledWith(key);
+            expect(await adapter.get('profile:42')).toBeNull();
         });
 
-        it('should return null when key does not exist', async () => {
-            const key = 'non_existent_key';
+        it('treats a Redis availability failure as a cache miss', async () => {
+            get.mockRejectedValue(new Error('Connection is closed.'));
 
-            mockRedis.get.mockResolvedValueOnce(null);
-
-            expect(await adapter.get(key)).toBeNull();
-            expect(mockRedis.get).toHaveBeenCalledWith(key);
+            expect(await adapter.get('profile:42')).toBeNull();
         });
 
-        it('should return null silently when Redis client throws an error (fail-open)', async () => {
-            const key = 'test_key';
-            const error = new Error('Connection is closed.');
+        it('propagates an unexpected Redis failure unchanged', async () => {
+            const exception = new Error('Unexpected Redis reply');
+            get.mockRejectedValue(exception);
 
-            mockRedis.get.mockRejectedValueOnce(error);
-
-            expect(await adapter.get(key)).toBeNull();
+            await expect(adapter.get('profile:42')).rejects.toBe(exception);
         });
 
-        it('should throw an error if key is empty', async () => {
-            await expect(adapter.get('')).rejects.toThrow(Error);
-            expect(mockRedis.get).not.toHaveBeenCalled();
+        it('rejects an empty key before reading Redis', async () => {
+            await expect(adapter.get('')).rejects.toMatchObject({ kind: ExceptionKind.SYSTEM });
+            expect(get).not.toHaveBeenCalled();
         });
     });
 
     describe('set', () => {
-        it('should set key value without TTL when ttlSeconds is not provided', async () => {
-            const key = 'test_key',
-                value = 'test_value';
+        it('preserves a string verbatim and omits expiration when no TTL is provided', async () => {
+            await adapter.set('profile:42', '{ "name": "Ada" }');
 
-            mockRedis.set.mockResolvedValueOnce('OK');
-
-            await expect(adapter.set(key, value)).resolves.toBeUndefined();
-            expect(mockRedis.set).toHaveBeenCalledWith(key, value);
-            expect(mockRedis.set).not.toHaveBeenCalledWith(key, value, 'EX', expect.any(Number));
+            expect(set).toHaveBeenCalledExactlyOnceWith('profile:42', '{ "name": "Ada" }');
         });
 
-        it('should set key value with TTL when ttlSeconds is provided', async () => {
-            const key = 'test_key',
-                value = 'test_value',
-                ttl = 3600;
+        it('serializes a non-string value and applies the given TTL in seconds', async () => {
+            await adapter.set('profile:42', { name: 'Ada', active: false }, 60);
 
-            mockRedis.set.mockResolvedValueOnce('OK');
-
-            await expect(adapter.set(key, value, ttl)).resolves.toBeUndefined();
-            expect(mockRedis.set).toHaveBeenCalledWith(key, value, 'EX', ttl);
+            expect(set).toHaveBeenCalledExactlyOnceWith('profile:42', '{"name":"Ada","active":false}', 'EX', 60);
         });
 
-        it('should set key value with jittered TTL when useJitter is enabled', async () => {
-            const key = 'test_key',
-                value = 'test_value',
-                ttl = 3600;
+        it.each([
+            { label: 'the default percentage', options: { useJitter: true }, ttl: 60, random: 0.5, expectedTtl: 63 },
+            {
+                label: 'a custom percentage',
+                options: { useJitter: true, jitterMaxPercent: 25 },
+                ttl: 62,
+                random: 0.99,
+                expectedTtl: 76,
+            },
+            {
+                label: 'a zero jitter sample',
+                options: { useJitter: true, jitterMaxPercent: 25 },
+                ttl: 60,
+                random: 0,
+                expectedTtl: 60,
+            },
+        ])('uses the expected TTL with $label', async ({ options, ttl, random, expectedTtl }) => {
+            vi.spyOn(Math, 'random').mockReturnValueOnce(random);
 
-            mockRedis.set.mockResolvedValueOnce('OK');
+            await adapter.set('profile:42', 'Ada', ttl, options);
 
-            await expect(adapter.set(key, value, ttl, { useJitter: true })).resolves.toBeUndefined();
-
-            expect(mockRedis.set).toHaveBeenCalledWith(key, value, 'EX', expect.any(Number));
-
-            const lastCallArgs = mockRedis.set.mock.calls[mockRedis.set.mock.calls.length - 1];
-            expect(lastCallArgs).toBeDefined();
-
-            const actualTtl = lastCallArgs![3] as number;
-            expect(actualTtl).toBeGreaterThanOrEqual(ttl);
-            expect(actualTtl).toBeLessThan(ttl + 360);
+            expect(set).toHaveBeenCalledExactlyOnceWith('profile:42', 'Ada', 'EX', expectedTtl);
         });
 
-        it('should serialize object to JSON without modifying it', async () => {
-            const key = 'test_key',
-                value = {
-                    id: '123',
-                    name: 'John Doe',
-                    password: 'secretPassword123',
-                    passwordHash: 'someHashedVal',
-                    salt: 'someSalt',
-                    secret: 'superSecret',
-                    nested: {
-                        field: 'value',
-                        password: 'nestedSecret',
-                    },
-                },
-                expectedSerialized = JSON.stringify(value);
+        it('ignores a custom jitter percentage when jitter is disabled', async () => {
+            await adapter.set('profile:42', 'Ada', 60, { useJitter: false, jitterMaxPercent: 25 });
 
-            mockRedis.set.mockResolvedValueOnce('OK');
-
-            await expect(adapter.set(key, value)).resolves.toBeUndefined();
-            expect(mockRedis.set).toHaveBeenCalledWith(key, expectedSerialized);
+            expect(set).toHaveBeenCalledExactlyOnceWith('profile:42', 'Ada', 'EX', 60);
         });
 
-        it('should preserve JSON string exactly as given without parsing', async () => {
-            const key = 'test_key',
-                sensitiveObj = {
-                    id: '123',
-                    password: 'secretPassword123',
-                },
-                value = JSON.stringify(sensitiveObj),
-                expectedSerialized = value;
+        it('completes without a cached value on a Redis availability failure', async () => {
+            set.mockRejectedValue(new Error('Connection is closed.'));
 
-            mockRedis.set.mockResolvedValueOnce('OK');
-
-            await expect(adapter.set(key, value)).resolves.toBeUndefined();
-            expect(mockRedis.set).toHaveBeenCalledWith(key, expectedSerialized);
+            await expect(adapter.set('profile:42', 'Ada', 60)).resolves.toBeUndefined();
+            expect(set).toHaveBeenCalledExactlyOnceWith('profile:42', 'Ada', 'EX', 60);
         });
 
-        it('should swallow the error silently when Redis client throws (fail-open)', async () => {
-            const key = 'test_key',
-                value = 'test_value';
-            const error = new Error('Connection is closed.');
+        it('propagates an unexpected Redis failure unchanged', async () => {
+            const exception = new Error('Unexpected Redis reply');
+            set.mockRejectedValue(exception);
 
-            mockRedis.set.mockRejectedValueOnce(error);
-
-            await expect(adapter.set(key, value)).resolves.toBeUndefined();
+            await expect(adapter.set('profile:42', 'Ada')).rejects.toBe(exception);
         });
 
-        it('should propagate serialization errors without calling Redis', async () => {
-            const key = 'test_key',
-                value = 1n;
-
-            await expect(adapter.set(key, value)).rejects.toThrow(TypeError);
-            expect(mockRedis.set).not.toHaveBeenCalled();
+        it('propagates a serialization failure before writing to Redis', async () => {
+            await expect(adapter.set('profile:42', 1n)).rejects.toThrow(TypeError);
+            expect(set).not.toHaveBeenCalled();
         });
 
-        it('should throw an error if key is empty', async () => {
-            await expect(adapter.set('', 'test_value')).rejects.toThrow(Error);
-            expect(mockRedis.set).not.toHaveBeenCalled();
+        it('rejects an empty key before writing to Redis', async () => {
+            await expect(adapter.set('', 'Ada')).rejects.toMatchObject({ kind: ExceptionKind.SYSTEM });
+            expect(set).not.toHaveBeenCalled();
         });
     });
 
     describe('delete', () => {
-        it('should call del on Redis with the specified key', async () => {
-            const key = 'test_key';
+        it('deletes the requested cache key', async () => {
+            await adapter.delete('profile:42');
 
-            mockRedis.del.mockResolvedValueOnce(1);
-
-            await expect(adapter.delete(key)).resolves.toBeUndefined();
-            expect(mockRedis.del).toHaveBeenCalledWith(key);
+            expect(del).toHaveBeenCalledExactlyOnceWith('profile:42');
         });
 
-        it('should swallow the error silently when Redis client throws (fail-open)', async () => {
-            const key = 'test_key';
-            const error = new Error('Connection is closed.');
+        it('completes on a Redis availability failure', async () => {
+            del.mockRejectedValue(new Error('Connection is closed.'));
 
-            mockRedis.del.mockRejectedValueOnce(error);
-
-            await expect(adapter.delete(key)).resolves.toBeUndefined();
+            await expect(adapter.delete('profile:42')).resolves.toBeUndefined();
+            expect(del).toHaveBeenCalledExactlyOnceWith('profile:42');
         });
 
-        it('should throw an error if key is empty', async () => {
-            await expect(adapter.delete('')).rejects.toThrow(Error);
-            expect(mockRedis.del).not.toHaveBeenCalled();
+        it('propagates an unexpected Redis failure unchanged', async () => {
+            const exception = new Error('Unexpected Redis reply');
+            del.mockRejectedValue(exception);
+
+            await expect(adapter.delete('profile:42')).rejects.toBe(exception);
+        });
+
+        it('rejects an empty key before deleting from Redis', async () => {
+            await expect(adapter.delete('')).rejects.toMatchObject({ kind: ExceptionKind.SYSTEM });
+            expect(del).not.toHaveBeenCalled();
         });
     });
 });

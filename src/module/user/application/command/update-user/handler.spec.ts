@@ -1,262 +1,441 @@
 /**
  * @file handler.spec.ts
- * @description Verifies independent profile mutations and rejection before persistence or avatar delivery.
+ * @description Verifies profile changes and upload refusals at the persistence and audit boundaries.
  */
 
 import type { ITransactionPort } from 'src/core/database';
-
+import type { IAuditPort } from 'src/core/observability/audit';
 import type { IHashingPort } from 'src/core/security/hashing';
 import type { ITokenPort } from 'src/core/security/token';
 import type { IStoragePort } from 'src/core/storage';
+import type { IUserWriterPort } from 'src/module/user/application/command/port/user-writer.port';
 import { UpdateUserCommand } from 'src/module/user/application/command/update-user/command';
 import { UpdateUserCommandHandler } from 'src/module/user/application/command/update-user/handler';
-import { UserUploadTokenType } from 'src/module/user/application/user-upload-token';
+import { UserUploadTokenType, type UserProfileAvatarTokenPayload } from 'src/module/user/application/user-upload-token';
 import { User } from 'src/module/user/domain/aggregate/user.aggregate';
 import { UserJobQueue } from 'src/module/user/domain/job/user-job-queue.enum';
 import { canonicalizeUserAvatarChangeForm } from 'src/module/user/domain/user-avatar-change';
 import { buildUserPendingAvatarKey, buildUserPermanentAvatarKey } from 'src/module/user/domain/user-avatar-key.util';
 import { UserAuditAction } from 'src/module/user/shared/user-audit';
+import { AuditReason } from 'src/shared/domain/audit';
 import {
     DependencyUnavailableException,
     ExceptionKind,
     ResourceNotFoundException,
     UnauthenticatedException,
 } from 'src/shared/exception';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('UpdateUserCommandHandler', () => {
-    it.each(['not-found', 'database-failure'] as const)(
-        'stops before token or storage access on %s',
-        async (scenario) => {
-            const failure = new DependencyUnavailableException();
-            const writer = {
-                load: vi.fn().mockResolvedValue(null),
-                save: vi.fn(),
-                loadByEmail: vi.fn(),
-                insert: vi.fn(),
-            };
-            if (scenario === 'database-failure') {
-                writer.load.mockRejectedValueOnce(failure);
-            }
-            const audit = { record: vi.fn() };
-            const token = { verify: vi.fn() };
-            const storage = { headObject: vi.fn() };
-            const transaction = { start: vi.fn(), join: vi.fn() };
-            const handler = new UpdateUserCommandHandler(
-                transaction,
-                writer,
-                audit,
-                token as unknown as ITokenPort<typeof UserUploadTokenType.PROFILE_AVATAR>,
-                storage as unknown as IStoragePort,
-                { verifyHmacSha256: vi.fn() } as unknown as IHashingPort,
-            );
+    /**
+     * Narrows the generic verifier to the profile upload claims accepted by this workflow.
+     */
+    type VerifyUploadProof = (
+        ...args: Parameters<ITokenPort<UserUploadTokenType.PROFILE_AVATAR>['verify']>
+    ) => Promise<UserProfileAvatarTokenPayload>;
 
-            const result = handler.execute(new UpdateUserCommand('owner', 'Changed'));
-            if (scenario === 'database-failure') {
-                await expect(result).rejects.toBe(failure);
-            } else {
-                await expect(result).rejects.toMatchObject({ kind: ExceptionKind.RESOURCE_NOT_FOUND });
-            }
-            expect(token.verify).not.toHaveBeenCalled();
-            expect(storage.headObject).not.toHaveBeenCalled();
-            expect(writer.save).not.toHaveBeenCalled();
-            expect(transaction.start).not.toHaveBeenCalled();
-            expect(audit.record).not.toHaveBeenCalled();
-        },
-    );
+    const /**
+         * Authenticated account and signed avatar descriptor under test.
+         */
+        uploadCommand = new UpdateUserCommand(
+            '019a3b7c-8d42-7e19-9a65-c3f821b6d047',
+            undefined,
+            { sizeBytes: 4, contentType: 'image/png' },
+            'upload-proof',
+        ),
+        /**
+         * Version of the previously attached avatar, retained for scheduled cleanup.
+         */
+        previousAvatarId = 'c116ffde-c006-4b3f-902c-e658d6ad4142',
+        /**
+         * Expected claims returned by the upload proof verifier.
+         */
+        proof: UserProfileAvatarTokenPayload = {
+            sub: uploadCommand.id,
+            jti: 'b603fdc2-5c63-4912-b40e-f0bf3b96f156',
+            fileKey: buildUserPendingAvatarKey(uploadCommand.id, 'b603fdc2-5c63-4912-b40e-f0bf3b96f156'),
+            revocationVersion: 0,
+            formHash: 'form-digest',
+            type: UserUploadTokenType.PROFILE_AVATAR,
+            exp: 1_800_000_000,
+        };
 
-    it.each(['empty', 'avatar-without-proof', 'proof-without-avatar'] as const)(
-        'rejects %s before loading or calling dependencies',
-        async (scenario) => {
-            const writer = { load: vi.fn(), save: vi.fn(), loadByEmail: vi.fn(), insert: vi.fn() };
-            const audit = { record: vi.fn() };
-            const token = { verify: vi.fn() };
-            const storage = { headObject: vi.fn() };
-            const handler = new UpdateUserCommandHandler(
-                { start: vi.fn(), join: vi.fn() },
-                writer,
-                audit,
-                token as unknown as ITokenPort<typeof UserUploadTokenType.PROFILE_AVATAR>,
-                storage as unknown as IStoragePort,
-                { verifyHmacSha256: vi.fn() } as unknown as IHashingPort,
-            );
-            const command = new UpdateUserCommand(
-                'owner',
-                undefined,
-                scenario === 'avatar-without-proof' ? { sizeBytes: 4, contentType: 'image/png' } : undefined,
-                scenario === 'proof-without-avatar' ? 'proof' : undefined,
-            );
-            await expect(handler.execute(command)).rejects.toMatchObject({ kind: ExceptionKind.INVALID_INPUT });
-            expect(writer.load).not.toHaveBeenCalled();
-            expect(token.verify).not.toHaveBeenCalled();
-            expect(storage.headObject).not.toHaveBeenCalled();
-            expect(audit.record).not.toHaveBeenCalled();
-        },
-    );
+    let /**
+         * Target profile already holding an avatar.
+         */
+        user: User,
+        /**
+         * Loads authoritative account state.
+         */
+        load: Mock<IUserWriterPort['load']>,
+        /**
+         * Captures persisted profile changes.
+         */
+        save: Mock<IUserWriterPort['save']>,
+        /**
+         * Captures successes and refusals for the audit trail.
+         */
+        record: Mock<IAuditPort['record']>,
+        /**
+         * Runs the write callback after validation.
+         */
+        start: Mock<ITransactionPort['start']>,
+        /**
+         * Checks the upload proof and returns its verified claims.
+         */
+        verify: Mock<VerifyUploadProof>,
+        /**
+         * Checks the verified upload proof is bound to the submitted form.
+         */
+        verifyHmacSha256: Mock<IHashingPort['verifyHmacSha256']>,
+        /**
+         * Reads actual metadata for the submitted upload.
+         */
+        headObject: Mock<IStoragePort['headObject']>,
+        /**
+         * Executes the use case with a fresh account and ports.
+         */
+        handler: UpdateUserCommandHandler;
 
-    it.each([
-        'name-only',
-        'unchanged-name',
-        'avatar-only',
-        'combined',
-        'invalid-proof',
-        'ownership',
-        'binding',
-        'revoked',
-        'missing-object',
-        'metadata',
-        'replay',
-        'invalid-key',
-        'banned',
-        'banned-audit-failure',
-        'inactive',
-    ] as const)('handles %s without forbidden effects', async (scenario) => {
-        const id = '019a3b7c-8d42-7e19-9a65-c3f821b6d047';
-        const avatarId = 'b603fdc2-5c63-4912-b40e-f0bf3b96f156';
-        const currentKey = buildUserPermanentAvatarKey(id, 'c116ffde-c006-4b3f-902c-e658d6ad4142');
-        const sourceKey = buildUserPendingAvatarKey(id, avatarId);
-        const user = User.reconstitute({
+    beforeEach(() => {
+        user = User.reconstitute({
             ...User.create({
-                id,
+                id: uploadCommand.id,
                 email: 'user@example.test',
                 name: 'User',
-                password: 'hash',
-                avatarKey: buildUserPendingAvatarKey(id, id),
+                password: 'stored-hash',
+                avatarKey: buildUserPendingAvatarKey(uploadCommand.id, uploadCommand.id),
             }).toSnapshot(),
-            activationId: scenario === 'inactive' ? avatarId : null,
+            avatarKey: buildUserPermanentAvatarKey(uploadCommand.id, previousAvatarId),
+            activationId: null,
             activationExpiresAt: null,
             activationRevocationVersion: null,
-            avatarKey: scenario === 'replay' ? sourceKey : currentKey,
-            isBanned: scenario === 'banned' || scenario === 'banned-audit-failure',
         });
-        const before = user.toSnapshot();
-        const avatar = { sizeBytes: 4, contentType: 'image/png' } as const;
-        const name =
-            scenario === 'name-only' || scenario === 'combined'
-                ? 'New User'
-                : scenario === 'unchanged-name'
-                  ? 'User'
-                  : undefined;
-        const payload = {
-            sub: scenario === 'ownership' ? 'another-account' : id,
-            jti: avatarId,
-            revocationVersion: scenario === 'revoked' ? 1 : user.revocationVersion,
-            fileKey: scenario === 'invalid-key' ? 'foreign/key' : sourceKey,
-            formHash: 'form-digest',
-        };
-        if (scenario === 'binding') {
-            payload.formHash = 'mismatched-binding';
-        }
-        const verifyHmacSha256 = vi.fn<IHashingPort['verifyHmacSha256']>().mockReturnValue(scenario !== 'binding');
-        const verify = vi.fn().mockResolvedValue(payload);
-        if (scenario === 'invalid-proof') {
-            verify.mockRejectedValue(new UnauthenticatedException());
-        }
-        const storage = {
-            headObject: vi.fn().mockResolvedValue({ ...avatar, sizeBytes: scenario === 'metadata' ? 5 : 4 }),
-        };
-        if (scenario === 'missing-object') {
-            storage.headObject.mockRejectedValue(new ResourceNotFoundException());
-        }
-        const writer = { load: vi.fn().mockResolvedValue(user), save: vi.fn(), loadByEmail: vi.fn(), insert: vi.fn() };
-        const audit = { record: vi.fn() };
-        if (scenario === 'banned-audit-failure') {
-            audit.record.mockRejectedValueOnce(new DependencyUnavailableException());
-        }
-        const transaction: ITransactionPort = { start: (work) => work(), join: vi.fn() };
-        const start = vi.spyOn(transaction, 'start');
-        const handler = new UpdateUserCommandHandler(
-            transaction,
-            writer,
-            audit,
-            { verify } as unknown as ITokenPort<typeof UserUploadTokenType.PROFILE_AVATAR>,
-            storage as unknown as IStoragePort,
-            { verifyHmacSha256 } as unknown as IHashingPort,
+        load = vi.fn<IUserWriterPort['load']>().mockResolvedValue(user);
+        save = vi.fn<IUserWriterPort['save']>().mockResolvedValue(undefined);
+        record = vi.fn<IAuditPort['record']>().mockResolvedValue(undefined);
+        start = vi.fn<ITransactionPort['start']>().mockImplementation((work) => work());
+        verify = vi.fn<VerifyUploadProof>().mockResolvedValue(proof);
+        verifyHmacSha256 = vi.fn<IHashingPort['verifyHmacSha256']>().mockReturnValue(true);
+        headObject = vi.fn<IStoragePort['headObject']>().mockResolvedValue({
+            sizeBytes: 4,
+            contentType: 'image/png',
+            etag: 'source-etag',
+        });
+
+        handler = new UpdateUserCommandHandler(
+            { start: start as ITransactionPort['start'], join: vi.fn() },
+            { load, save, loadByEmail: vi.fn(), insert: vi.fn() },
+            { record },
+            {
+                verify: verify as ITokenPort<UserUploadTokenType.PROFILE_AVATAR>['verify'],
+                sign: vi.fn(),
+            },
+            {
+                headObject,
+                initiateUpload: vi.fn(),
+                completeMultipart: vi.fn(),
+                abortMultipart: vi.fn(),
+                copyObject: vi.fn(),
+                deleteObject: vi.fn(),
+            },
+            {
+                verifyHmacSha256,
+                hmacSha256: vi.fn(),
+                hashPassword: vi.fn(),
+                verifyPassword: vi.fn(),
+                simulatePasswordVerify: vi.fn(),
+            },
         );
-        const hasUpload = scenario !== 'name-only' && scenario !== 'unchanged-name';
-        const result = handler.execute(
-            hasUpload
-                ? new UpdateUserCommand(id, name, avatar, 'proof')
-                : new UpdateUserCommand(id, scenario === 'unchanged-name' ? 'User' : 'New User'),
+    });
+
+    it.each([
+        { label: 'empty input', command: new UpdateUserCommand(uploadCommand.id) },
+        {
+            label: 'avatar without a proof',
+            command: new UpdateUserCommand(uploadCommand.id, undefined, uploadCommand.avatar),
+        },
+        {
+            label: 'proof without an avatar',
+            command: new UpdateUserCommand(uploadCommand.id, undefined, undefined, uploadCommand.uploadToken),
+        },
+    ])('rejects $label before loading the profile', async ({ command }) => {
+        await expect(handler.execute(command)).rejects.toMatchObject({ kind: ExceptionKind.INVALID_INPUT });
+
+        expect(load).not.toHaveBeenCalled();
+        expect(verify).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it('reports a missing profile before verifying the proof or reading storage', async () => {
+        load.mockResolvedValueOnce(null);
+
+        await expect(handler.execute(uploadCommand)).rejects.toMatchObject({ kind: ExceptionKind.RESOURCE_NOT_FOUND });
+        expect(verify).not.toHaveBeenCalled();
+        expect(headObject).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it('propagates account load failure before verifying the proof', async () => {
+        const error = new DependencyUnavailableException();
+        load.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(uploadCommand)).rejects.toBe(error);
+        expect(verify).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it('saves and audits a changed name without checking an upload or scheduling avatar delivery', async () => {
+        const previousKey = user.avatarKey;
+
+        await handler.execute(new UpdateUserCommand(user.id, 'Changed'));
+
+        expect(verify).not.toHaveBeenCalled();
+        expect(headObject).not.toHaveBeenCalled();
+        expect(user.name).toBe('Changed');
+        expect(user.avatarKey).toBe(previousKey);
+        expect(user.pullJobs()).toEqual([
+            {
+                deliveryId: expect.any(String) as string,
+                aggregateId: user.id,
+                queueName: UserJobQueue.CACHE_INVALIDATE,
+            },
+        ]);
+        expect(start).toHaveBeenCalledBefore(save);
+        expect(save).toHaveBeenCalledExactlyOnceWith(user);
+        expect(save).toHaveBeenCalledBefore(record);
+        expect(record).toHaveBeenCalledExactlyOnceWith({ action: UserAuditAction.USER_UPDATED });
+    });
+
+    it('skips persistence and audit for an unchanged name', async () => {
+        await handler.execute(new UpdateUserCommand(user.id, user.name));
+
+        expect(start).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { name: undefined, expectedName: 'User' },
+        { name: 'Changed', expectedName: 'Changed' },
+    ])('attaches the verified avatar and preserves the intended name $expectedName', async ({ name, expectedName }) => {
+        const command = new UpdateUserCommand(user.id, name, uploadCommand.avatar, uploadCommand.uploadToken),
+            before = user.toSnapshot();
+
+        await handler.execute(command);
+
+        expect(verify).toHaveBeenCalledExactlyOnceWith(command.uploadToken, UserUploadTokenType.PROFILE_AVATAR);
+        expect(verifyHmacSha256).toHaveBeenCalledExactlyOnceWith(
+            UserUploadTokenType.PROFILE_AVATAR,
+            canonicalizeUserAvatarChangeForm({
+                id: user.id,
+                avatarId: proof.jti,
+                ...(name !== undefined && { name }),
+                avatar: command.avatar!,
+            }),
+            proof.formHash,
         );
-        const failureKind = {
-            'invalid-proof': ExceptionKind.INVALID_INPUT,
-            ownership: ExceptionKind.ACCESS_DENIED,
-            binding: ExceptionKind.INVALID_INPUT,
-            revoked: ExceptionKind.INVALID_INPUT,
-            'missing-object': ExceptionKind.INVALID_INPUT,
-            metadata: ExceptionKind.INVALID_INPUT,
-            replay: ExceptionKind.RESOURCE_CONFLICT,
-            'invalid-key': ExceptionKind.SYSTEM,
-            banned: ExceptionKind.ACCESS_DENIED,
-            'banned-audit-failure': ExceptionKind.DEPENDENCY_UNAVAILABLE,
-            inactive: ExceptionKind.SYSTEM,
-        };
-        if (scenario in failureKind) {
-            await expect(result).rejects.toMatchObject({ kind: failureKind[scenario as keyof typeof failureKind] });
-            if (verifyHmacSha256.mock.calls.length > 0) {
-                expect(verifyHmacSha256).toHaveBeenCalledExactlyOnceWith(
-                    UserUploadTokenType.PROFILE_AVATAR,
-                    canonicalizeUserAvatarChangeForm({ id, avatarId, ...(name !== undefined && { name }), avatar }),
-                    payload.formHash,
-                );
-            }
-            expect(user.toSnapshot()).toEqual(before);
-            expect(user.pullJobs()).toEqual([]);
-            expect(writer.save).not.toHaveBeenCalled();
-            if (scenario === 'ownership') {
-                expect(audit.record).toHaveBeenCalledWith(
-                    { action: 'USER_UPDATE_FAILED', reason: 'PRINCIPAL_MISMATCH', targetId: payload.sub },
-                    { markExceptionAsAudited: expect.anything() as unknown },
-                );
-            } else if (scenario === 'banned' || scenario === 'banned-audit-failure') {
-                expect(audit.record).toHaveBeenCalledWith(
-                    { action: UserAuditAction.USER_UPDATE_FAILED, reason: 'ACCOUNT_BANNED' },
-                    { markExceptionAsAudited: expect.anything() as unknown },
-                );
-            } else {
-                expect(audit.record).not.toHaveBeenCalled();
-            }
-            expect(start).not.toHaveBeenCalled();
-            if (scenario !== 'missing-object' && scenario !== 'metadata') {
-                expect(storage.headObject).not.toHaveBeenCalled();
-            }
-            return;
-        }
-        await result;
-        expect(user.name).toBe(name ?? before.name);
-        expect(user.avatarKey).toBe(hasUpload ? sourceKey : currentKey);
+        expect(headObject).toHaveBeenCalledExactlyOnceWith(proof.fileKey);
+        expect(headObject).toHaveBeenCalledBefore(start);
+        expect(user.name).toBe(expectedName);
+        expect(user.avatarKey).toBe(proof.fileKey);
         expect(user.sessionVersion).toBe(before.sessionVersion);
         expect(user.revocationVersion).toBe(before.revocationVersion);
-        expect(writer.save).toHaveBeenCalledTimes(scenario === 'unchanged-name' ? 0 : 1);
-        if (hasUpload) {
-            expect(verifyHmacSha256).toHaveBeenCalledExactlyOnceWith(
-                UserUploadTokenType.PROFILE_AVATAR,
-                canonicalizeUserAvatarChangeForm({ id, avatarId, ...(name !== undefined && { name }), avatar }),
-                payload.formHash,
-            );
-            expect(verify).toHaveBeenCalledWith('proof', UserUploadTokenType.PROFILE_AVATAR);
-            expect(user.pullJobs()).toEqual([
-                {
-                    deliveryId: avatarId,
-                    aggregateId: id,
-                    queueName: UserJobQueue.AVATAR_REPLACE,
-                    payload: { previousAvatarId: 'c116ffde-c006-4b3f-902c-e658d6ad4142' },
-                },
-                {
-                    deliveryId: expect.any(String) as string,
-                    aggregateId: id,
-                    queueName: UserJobQueue.CACHE_INVALIDATE,
-                },
-            ]);
-        } else {
-            expect(user.pullJobs()).toHaveLength(scenario === 'unchanged-name' ? 0 : 1);
-            expect(verify).not.toHaveBeenCalled();
-            expect(storage.headObject).not.toHaveBeenCalled();
-        }
-        expect(audit.record).toHaveBeenCalledTimes(scenario === 'unchanged-name' ? 0 : 1);
-        if (scenario !== 'unchanged-name') {
-            expect(audit.record).toHaveBeenCalledWith({ action: UserAuditAction.USER_UPDATED });
-        }
+        expect(user.pullJobs()).toEqual([
+            {
+                deliveryId: proof.jti,
+                aggregateId: user.id,
+                queueName: UserJobQueue.AVATAR_REPLACE,
+                payload: { previousAvatarId },
+            },
+            {
+                deliveryId: expect.any(String) as string,
+                aggregateId: user.id,
+                queueName: UserJobQueue.CACHE_INVALIDATE,
+            },
+        ]);
+        expect(save).toHaveBeenCalledExactlyOnceWith(user);
+        expect(record).toHaveBeenCalledExactlyOnceWith({ action: UserAuditAction.USER_UPDATED });
+    });
+
+    it('maps an invalid upload proof before reading storage or entering the write transaction', async () => {
+        const error = new UnauthenticatedException();
+        verify.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(uploadCommand)).rejects.toMatchObject({
+            kind: ExceptionKind.INVALID_INPUT,
+            cause: error,
+        });
+        expect(headObject).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it('preserves verifier failure before reading storage or entering the write transaction', async () => {
+        const error = new Error('Verification failed.');
+        verify.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(uploadCommand)).rejects.toBe(error);
+        expect(headObject).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it('records refusal evidence for an upload proof belonging to another profile', async () => {
+        verify.mockResolvedValueOnce({
+            ...proof,
+            sub: 'another-profile',
+        });
+
+        const rejection = handler.execute(uploadCommand);
+
+        await expect(rejection).rejects.toMatchObject({ kind: ExceptionKind.ACCESS_DENIED });
+        expect(record).toHaveBeenCalledExactlyOnceWith(
+            {
+                action: UserAuditAction.USER_UPDATE_FAILED,
+                reason: AuditReason.PRINCIPAL_MISMATCH,
+                targetId: 'another-profile',
+            },
+            { markExceptionAsAudited: await rejection.catch((error: unknown) => error) },
+        );
+        expect(verifyHmacSha256).not.toHaveBeenCalled();
+        expect(headObject).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+    });
+
+    it('refuses a proof that does not bind to the submitted form', async () => {
+        verifyHmacSha256.mockReturnValueOnce(false);
+
+        await expect(handler.execute(uploadCommand)).rejects.toMatchObject({ kind: ExceptionKind.INVALID_INPUT });
+        expect(headObject).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { label: 'revoked', claims: { revocationVersion: 1 }, kind: ExceptionKind.INVALID_INPUT },
+        { label: 'unexpected key', claims: { fileKey: 'unrelated-key' }, kind: ExceptionKind.SYSTEM },
+    ])('rejects a $label upload before reading storage', async ({ claims, kind }) => {
+        verify.mockResolvedValueOnce({
+            ...proof,
+            ...claims,
+        });
+
+        await expect(handler.execute(uploadCommand)).rejects.toMatchObject({ kind });
+        expect(verifyHmacSha256).not.toHaveBeenCalled();
+        expect(headObject).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it('rejects a proof for the currently attached avatar without reading storage or saving', async () => {
+        load.mockResolvedValueOnce(
+            User.reconstitute({
+                ...user.toSnapshot(),
+                avatarKey: proof.fileKey,
+            }),
+        );
+
+        await expect(handler.execute(uploadCommand)).rejects.toMatchObject({ kind: ExceptionKind.RESOURCE_CONFLICT });
+        expect(headObject).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it('reports a missing uploaded object as invalid input without saving', async () => {
+        const error = new ResourceNotFoundException();
+        headObject.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(uploadCommand)).rejects.toMatchObject({
+            kind: ExceptionKind.INVALID_INPUT,
+            cause: error,
+        });
+        expect(start).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it('preserves storage unavailability without changing the profile', async () => {
+        const error = new DependencyUnavailableException();
+        headObject.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(uploadCommand)).rejects.toBe(error);
+        expect(start).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it('propagates persistence failure without recording a successful change', async () => {
+        const error = new DependencyUnavailableException();
+        save.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(new UpdateUserCommand(user.id, 'Changed'))).rejects.toBe(error);
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it('rejects metadata that differs from the signed descriptor before saving', async () => {
+        headObject.mockResolvedValueOnce({
+            sizeBytes: 5,
+            contentType: 'image/png',
+            etag: 'source-etag',
+        });
+
+        await expect(handler.execute(uploadCommand)).rejects.toMatchObject({ kind: ExceptionKind.INVALID_INPUT });
+        expect(start).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
+    });
+
+    it('records a banned profile refusal without inspecting storage or saving', async () => {
+        load.mockResolvedValueOnce(
+            User.reconstitute({
+                ...user.toSnapshot(),
+                isBanned: true,
+            }),
+        );
+
+        const rejection = handler.execute(uploadCommand);
+
+        await expect(rejection).rejects.toMatchObject({ kind: ExceptionKind.ACCESS_DENIED });
+        expect(record).toHaveBeenCalledExactlyOnceWith(
+            { action: UserAuditAction.USER_UPDATE_FAILED, reason: 'ACCOUNT_BANNED' },
+            { markExceptionAsAudited: await rejection.catch((error: unknown) => error) },
+        );
+        expect(headObject).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+    });
+
+    it('propagates refusal audit failure without reading storage or writing the profile', async () => {
+        load.mockResolvedValueOnce(
+            User.reconstitute({
+                ...user.toSnapshot(),
+                isBanned: true,
+            }),
+        );
+
+        const error = new DependencyUnavailableException();
+        record.mockRejectedValueOnce(error);
+
+        await expect(handler.execute(uploadCommand)).rejects.toBe(error);
+        expect(headObject).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { label: 'pending activation', state: { activationId: 'pending-activation' } },
+        { label: 'soft deletion', state: { deletedAt: new Date('2026-10-07T08:00:00Z') } },
+    ])('blocks an invalid account state with $label before inspecting storage', async ({ state }) => {
+        load.mockResolvedValueOnce(
+            User.reconstitute({
+                ...user.toSnapshot(),
+                ...state,
+            }),
+        );
+
+        await expect(handler.execute(uploadCommand)).rejects.toMatchObject({ kind: ExceptionKind.SYSTEM });
+        expect(headObject).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+        expect(record).not.toHaveBeenCalled();
     });
 });

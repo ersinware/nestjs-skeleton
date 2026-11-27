@@ -149,7 +149,7 @@ export class RateLimitPolicyValidator implements OnApplicationBootstrap {
                 });
             }
 
-            const prototype = controller.prototype as Record<string, (...args: never[]) => unknown>;
+            const prototype = controller.prototype as Readonly<Record<string, (...args: never[]) => unknown>>;
             for (const method of this.scanner.getAllMethodNames(prototype)) {
                 const handler = prototype[method];
                 if (handler && this.reflector.get<number | undefined>(METHOD_METADATA, handler) !== undefined) {

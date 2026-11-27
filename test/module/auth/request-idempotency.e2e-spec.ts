@@ -146,8 +146,8 @@ describe.each(Object.values(PrincipalType))('%s HTTP session request idempotency
         for (const response of responses) {
             expect(response.statusCode).toBe(200);
         }
-        const first = responses[0].json<{ data: { refreshToken: string } }>().data,
-            second = responses[1].json<{ data: { refreshToken: string } }>().data;
+        const first = responses[0].json<{ readonly data: { readonly refreshToken: string } }>().data,
+            second = responses[1].json<{ readonly data: { readonly refreshToken: string } }>().data;
         expect(await refreshTokens.verify<RefreshTokenPayload>(second.refreshToken, REFRESH_TOKEN_TYPE)).toEqual(
             await refreshTokens.verify<RefreshTokenPayload>(first.refreshToken, REFRESH_TOKEN_TYPE),
         );
@@ -179,10 +179,14 @@ describe.each(Object.values(PrincipalType))('%s HTTP session request idempotency
             const key = randomUUID(),
                 initial = await login(operation === 'login' ? key : randomUUID());
             expect(initial.statusCode).toBe(200);
-            const original = initial.json<{ data: { accessToken: string; refreshToken: string } }>().data,
+            const original = initial.json<{
+                    readonly data: { readonly accessToken: string; readonly refreshToken: string };
+                }>().data,
                 first = operation === 'login' ? initial : await refresh(original.refreshToken, key);
             expect(first.statusCode).toBe(200);
-            const pair = first.json<{ data: { accessToken: string; refreshToken: string } }>().data,
+            const pair = first.json<{
+                    readonly data: { readonly accessToken: string; readonly refreshToken: string };
+                }>().data,
                 accessTokens = app.get<ITokenPort<typeof ACCESS_TOKEN_TYPE>>(TOKEN_AUTH_ACCESS_TOKEN_PORT),
                 claims = await accessTokens.verify<AccessTokenPayload>(pair.accessToken, ACCESS_TOKEN_TYPE),
                 registration = await redis.hgetall(`${principalPrefix}:${id}:s`),
@@ -192,7 +196,9 @@ describe.each(Object.values(PrincipalType))('%s HTTP session request idempotency
 
             const replay = operation === 'login' ? await login(key) : await refresh(original.refreshToken, key);
             expect(replay.statusCode).toBe(200);
-            const replayPair = replay.json<{ data: { accessToken: string; refreshToken: string } }>().data,
+            const replayPair = replay.json<{
+                    readonly data: { readonly accessToken: string; readonly refreshToken: string };
+                }>().data,
                 replayClaims = await accessTokens.verify<AccessTokenPayload>(replayPair.accessToken, ACCESS_TOKEN_TYPE),
                 accessTtl = parseTtlToSeconds(app.get(ConfigService).getOrThrow<string>(ENV.JWT_ACCESS_TTL));
             expect(replayClaims).toEqual({
@@ -224,7 +230,8 @@ describe.each(Object.values(PrincipalType))('%s HTTP session request idempotency
 
     it('replays successful refresh after input credential expiry while a new key cannot rotate it', async () => {
         const response = await login(),
-            pair = response.json<{ data: { accessToken: string; refreshToken: string } }>().data,
+            pair = response.json<{ readonly data: { readonly accessToken: string; readonly refreshToken: string } }>()
+                .data,
             refreshClaims = await refreshTokens.verify<RefreshTokenPayload>(pair.refreshToken, REFRESH_TOKEN_TYPE),
             now = Date.now(),
             shortenedRefreshToken = await refreshTokens.sign<RefreshTokenPayload>(REFRESH_TOKEN_TYPE, {
@@ -247,18 +254,20 @@ describe.each(Object.values(PrincipalType))('%s HTTP session request idempotency
 
     it('preserves refresh success outside grace, does not remediate reuse, and keeps logout repeat-safe without a key', async () => {
         const loginResponse = await login(),
-            original = loginResponse.json<{ data: { refreshToken: string } }>().data,
+            original = loginResponse.json<{ readonly data: { readonly refreshToken: string } }>().data,
             originalClaims = await refreshTokens.verify<RefreshTokenPayload>(original.refreshToken, REFRESH_TOKEN_TYPE),
             key = randomUUID(),
             responses = await Promise.all([refresh(original.refreshToken, key), refresh(original.refreshToken, key)]);
         expect(responses.map((response) => response.statusCode)).toEqual([200, 200]);
-        const winning = responses[0].json<{ data: { refreshToken: string; accessToken: string } }>().data,
+        const winning = responses[0].json<{
+                readonly data: { readonly refreshToken: string; readonly accessToken: string };
+            }>().data,
             winningClaims = await refreshTokens.verify<RefreshTokenPayload>(winning.refreshToken, REFRESH_TOKEN_TYPE);
         expect(winningClaims.sid).toBe(originalClaims.sid);
         expect(winningClaims.jti).not.toBe(originalClaims.jti);
         expect(
             await refreshTokens.verify<RefreshTokenPayload>(
-                responses[1].json<{ data: { refreshToken: string } }>().data.refreshToken,
+                responses[1].json<{ readonly data: { readonly refreshToken: string } }>().data.refreshToken,
                 REFRESH_TOKEN_TYPE,
             ),
         ).toEqual(winningClaims);

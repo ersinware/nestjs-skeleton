@@ -137,7 +137,7 @@ describe('Admin invitation with avatar', () => {
     async function jobs(
         id: string,
         queue = AdminJobQueue.AVATAR_FINALIZE,
-    ): Promise<Awaited<ReturnType<PgBoss['findJobs']>>> {
+    ): Promise<Readonly<Awaited<ReturnType<PgBoss['findJobs']>>>> {
         return boss.findJobs<Job>(queue, { data: { aggregateId: id } });
     }
 
@@ -148,7 +148,7 @@ describe('Admin invitation with avatar', () => {
      * @param action Committed action
      * @returns Matching durable records
      */
-    async function evidence(id: string, action: string): Promise<(typeof audit.$inferSelect)[]> {
+    async function evidence(id: string, action: string): Promise<readonly (typeof audit.$inferSelect)[]> {
         return (
             await database
                 .select()
@@ -230,7 +230,11 @@ describe('Admin invitation with avatar', () => {
         expect(response.statusCode).toBe(200);
         expect(response.headers['cache-control']).toBe('no-store');
         const plan = response.json<{
-            data: { mode: string; uploadToken: string; request: { url: string; headers: Record<string, string> } };
+            readonly data: {
+                readonly mode: string;
+                readonly uploadToken: string;
+                readonly request: { readonly url: string; readonly headers: Readonly<Record<string, string>> };
+            };
         }>().data;
         expect(plan.mode).toBe('single');
         expect(plan.request.headers).toMatchObject({
@@ -343,14 +347,14 @@ describe('Admin invitation with avatar', () => {
             payload: { email: finalized.email, password },
         });
         expect(login.statusCode).toBe(200);
-        const accessToken = login.json<{ data: { accessToken: string } }>().data.accessToken;
+        const accessToken = login.json<{ readonly data: { readonly accessToken: string } }>().data.accessToken;
         const profile = await app.inject({
             method: 'GET',
             url: '/api/v1/admin/me',
             headers: { authorization: `Bearer ${accessToken}` },
         });
         expect(profile.statusCode).toBe(200);
-        const publicProfile = profile.json<{ data: Record<string, unknown> }>().data;
+        const publicProfile = profile.json<{ readonly data: Readonly<Record<string, unknown>> }>().data;
         expect(publicProfile['avatarKey']).toBe(prepared.destinationKey);
         expect(publicProfile).not.toHaveProperty('password');
         expect(publicProfile).not.toHaveProperty('inviteId');
@@ -524,7 +528,9 @@ describe('Admin invitation with avatar', () => {
         });
         expect(response.statusCode).toBe(400);
         expect(response.json<unknown>()).toMatchObject({ error: { statusCode: 400 } });
-        expect(Array.isArray(response.json<{ error: { message: unknown } }>().error.message)).toBe(true);
+        expect(Array.isArray(response.json<{ readonly error: { readonly message: unknown } }>().error.message)).toBe(
+            true,
+        );
         expect(await state(id)).toEqual(before);
         expect(await jobs(id)).toEqual([]);
     });
@@ -596,7 +602,7 @@ describe('Admin invitation with avatar', () => {
             return {
                 id: initial.id,
                 headers: {
-                    authorization: `Bearer ${login.json<{ data: { accessToken: string } }>().data.accessToken}`,
+                    authorization: `Bearer ${login.json<{ readonly data: { readonly accessToken: string } }>().data.accessToken}`,
                 },
             };
         }
@@ -619,7 +625,10 @@ describe('Admin invitation with avatar', () => {
             });
             expect(response.statusCode).toBe(200);
             const plan = response.json<{
-                data: { uploadToken: string; request: { url: string; headers: Record<string, string> } };
+                readonly data: {
+                    readonly uploadToken: string;
+                    readonly request: { readonly url: string; readonly headers: Readonly<Record<string, string>> };
+                };
             }>().data;
             const claims = await uploadTokens.verify<UploadTokenPayload<AdminUploadTokenType.PROFILE_AVATAR>>(
                 plan.uploadToken,

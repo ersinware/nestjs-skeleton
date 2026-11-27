@@ -5,33 +5,65 @@
 
 import type { IJobQueueDeadLetterOperatorPort } from 'src/core/job-queue';
 import { RedriveDeadLetterJobsCommandHandler } from 'src/module/job-queue-operations/application/command/redrive-dead-letter-jobs/handler';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('RedriveDeadLetterJobsCommandHandler', () => {
-    it('continues fixed-size batches until pg-boss reports no eligible jobs', async () => {
-        const redriveDeadLetterJobs = vi
-            .fn()
-            .mockResolvedValueOnce(100)
-            .mockResolvedValueOnce(3)
-            .mockResolvedValueOnce(0);
-        const handler = new RedriveDeadLetterJobsCommandHandler({
+    /**
+     * Maximum number of jobs requested from the operator per batch.
+     */
+    const batchSize = 100;
+
+    let /**
+         * Reports how many jobs moved in each bounded batch.
+         */
+        redriveDeadLetterJobs: Mock<IJobQueueDeadLetterOperatorPort['redriveDeadLetterJobs']>,
+        /**
+         * Drains the eligible jobs through the current test's operator.
+         */
+        handler: RedriveDeadLetterJobsCommandHandler;
+
+    beforeEach(() => {
+        redriveDeadLetterJobs = vi.fn<IJobQueueDeadLetterOperatorPort['redriveDeadLetterJobs']>().mockResolvedValue(0);
+        handler = new RedriveDeadLetterJobsCommandHandler({
+            discardDeadLetterJobs: vi.fn(),
+            enqueueDeadLetterRedrive: vi.fn(),
             redriveDeadLetterJobs,
-        } as unknown as IJobQueueDeadLetterOperatorPort);
-
-        await handler.execute();
-
-        expect(redriveDeadLetterJobs).toHaveBeenCalledTimes(3);
-        expect(redriveDeadLetterJobs.mock.calls).toStrictEqual([[100], [100], [100]]);
+            discardFailedDeadLetterRedrives: vi.fn(),
+        });
     });
 
-    it('propagates a failed batch so pg-boss can retry the remaining DLQ jobs', async () => {
+    it('runs bounded batches in sequence and continues after a short positive result', async () => {
+        let completeBatch!: (moved: number) => void;
+
+        redriveDeadLetterJobs
+            .mockReturnValueOnce(
+                new Promise<number>((resolve) => {
+                    completeBatch = resolve;
+                }),
+            )
+            .mockResolvedValueOnce(3);
+
+        const draining = handler.execute();
+
+        expect(redriveDeadLetterJobs).toHaveBeenCalledExactlyOnceWith(batchSize);
+
+        completeBatch(batchSize);
+        await draining;
+
+        expect(redriveDeadLetterJobs.mock.calls).toStrictEqual([[batchSize], [batchSize], [batchSize]]);
+    });
+
+    it('stops after one attempt when no jobs are eligible', async () => {
+        await handler.execute();
+
+        expect(redriveDeadLetterJobs).toHaveBeenCalledExactlyOnceWith(batchSize);
+    });
+
+    it('propagates a failed batch and stops draining', async () => {
         const error = new Error('Redrive batch failed.');
-        const redriveDeadLetterJobs = vi.fn().mockResolvedValueOnce(100).mockRejectedValueOnce(error);
-        const handler = new RedriveDeadLetterJobsCommandHandler({
-            redriveDeadLetterJobs,
-        } as unknown as IJobQueueDeadLetterOperatorPort);
+        redriveDeadLetterJobs.mockResolvedValueOnce(batchSize).mockRejectedValueOnce(error);
 
         await expect(handler.execute()).rejects.toBe(error);
-        expect(redriveDeadLetterJobs).toHaveBeenCalledTimes(2);
+        expect(redriveDeadLetterJobs.mock.calls).toStrictEqual([[batchSize], [batchSize]]);
     });
 });

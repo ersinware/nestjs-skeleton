@@ -77,8 +77,20 @@ import { ExceptionKind, isExceptionOfKind } from 'src/shared/exception';
 
                     return boss;
                 } catch (error) {
-                    await boss.stop({ graceful: false });
-                    await jobQueueDatabaseAdapter.close();
+                    for (const [method, clean] of [
+                        ['boss.stop', () => boss.stop({ graceful: false })],
+                        ['jobQueueDatabaseAdapter.close', () => jobQueueDatabaseAdapter.close()],
+                    ] as const) {
+                        try {
+                            await clean();
+                        } catch (error) {
+                            try {
+                                errorReporterPort.report(error, { class: JobQueueCoreModule.name, method });
+                            } catch {
+                                // Diagnostics must not prevent cleanup or replace the original startup error.
+                            }
+                        }
+                    }
 
                     throw error;
                 }

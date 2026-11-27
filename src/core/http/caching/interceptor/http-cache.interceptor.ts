@@ -33,21 +33,25 @@ export class HttpCacheInterceptor implements NestInterceptor {
      * @param context The current execution context.
      * @param next The remainder of the request pipeline.
      * @returns The handler's stream, unchanged.
-     * @throws {SystemException} A GET/HEAD route without `@HttpCache`, or any other method carrying one.
+     * @throws {SystemException} A policy on a controller class or non-GET/HEAD route, or a missing GET/HEAD policy.
      */
     intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
         const http = context.switchToHttp(),
             request = http.getRequest<FastifyRequest>(),
             response = http.getResponse<FastifyReply>(),
-            policy = this.reflector.getAllAndOverride<HttpCachePolicy | undefined>(KEY_DECORATOR_HTTP_CACHE, [
-                context.getHandler(),
-                context.getClass(),
-            ]),
+            controller = context.getClass(),
+            handler = context.getHandler(),
             diagnostic = {
                 class: this.constructor.name,
                 method: this.intercept.name,
-                handler: `${context.getClass().name}.${context.getHandler().name}`,
-            };
+                handler: `${controller.name}.${handler.name}`,
+            } as const;
+
+        if (this.reflector.get<HttpCachePolicy | undefined>(KEY_DECORATOR_HTTP_CACHE, controller) !== undefined) {
+            throw new SystemException('@HttpCache on a controller class', { context: diagnostic });
+        }
+
+        const policy = this.reflector.get<HttpCachePolicy | undefined>(KEY_DECORATOR_HTTP_CACHE, handler);
 
         if (isSafeMethod(request.method)) {
             if (!policy) {
