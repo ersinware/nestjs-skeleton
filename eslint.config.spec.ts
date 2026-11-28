@@ -89,9 +89,14 @@ describe('eslint.config.mjs', () => {
 
         // Loading the full TypeScript project can take longer while the other test files run.
         it('keeps type-aware rules enabled for project TypeScript', { timeout: 60_000 }, async () => {
-            const [result] = await new ESLint().lintText('Promise.resolve();\n', {
-                filePath: 'eslint.config.spec.ts',
-            });
+            // Automatic single-run mode reads the file from disk instead of using the lintText input.
+            const [result] = await new ESLint({
+                overrideConfig: {
+                    languageOptions: {
+                        parserOptions: { disallowAutomaticSingleRunInference: true },
+                    },
+                },
+            }).lintText('Promise.resolve();\n', { filePath: 'eslint.config.spec.ts' });
 
             expect(result?.messages.map(({ ruleId }) => ruleId)).toEqual(['@typescript-eslint/no-floating-promises']);
         });
