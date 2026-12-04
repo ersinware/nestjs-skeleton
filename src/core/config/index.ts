@@ -21,5 +21,5 @@ export {
     ROUTE_HEALTH_READY,
     ROUTE_HEALTH_STATUS,
 } from 'src/core/config/path.constant';
-export { ACTIVE_VERSIONS, VERSION_1, VERSION_PREFIX } from 'src/core/config/version.constant';
+export { ACTIVE_VERSIONS, DEFAULT_API_VERSION, VERSION_1, VERSION_PREFIX } from 'src/core/config/version.constant';
 export type { APIVersion } from 'src/core/config/version.constant';

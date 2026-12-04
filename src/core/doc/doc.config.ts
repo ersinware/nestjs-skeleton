@@ -5,7 +5,7 @@
  * here so the generator stays free of project identity.
  */
 
-import { APIVersion, VERSION_1 } from 'src/core/config';
+import { type APIVersion, DEFAULT_API_VERSION, VERSION_1 } from 'src/core/config';
 
 /**
  * Contact block rendered on every generated OpenAPI document.
@@ -61,3 +61,13 @@ export const VERSION_CONFIG: Readonly<
         },
     },
 } as const;
+
+/**
+ * Names the OpenAPI JSON artifact consistently for producers and consumers.
+ *
+ * @param version API version described by the artifact when different from the default.
+ * @returns The versioned Swagger JSON filename.
+ */
+export function getSwaggerJsonFilename(version: APIVersion = DEFAULT_API_VERSION): string {
+    return `swagger-v${version}.json`;
+}

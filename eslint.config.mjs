@@ -6,17 +6,26 @@ import eslintPluginPrettierRecommended from 'eslint-plugin-prettier/recommended'
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-/**
- * Relative imports hide where a file sits in the architecture and break on every move.
- * Declared once because every block that narrows `no-restricted-imports` must re-state it.
- */
-const RELATIVE_IMPORT_PATTERN = {
-    /**
-     * `.` and `..` address a folder's own `index.ts` without a path segment, so the globs alone miss them.
+const /**
+     * Relative imports hide where a file sits in the architecture and break on every move.
+     * Declared once because every block that narrows `no-restricted-imports` must re-state it.
      */
-    group: ['.', '..', './*', '../*'],
-    message: 'Relative imports are not allowed. Please use absolute imports starting with "src/" or "test/".',
-};
+    RELATIVE_IMPORT_PATTERN = {
+        /**
+         * `.` and `..` address a folder's own `index.ts` without a path segment, so the globs alone miss them.
+         */
+        group: ['.', '..', './*', '../*'],
+        message: 'Relative imports are not allowed. Please use absolute imports starting with "src/" or "test/".',
+    },
+    /**
+     * Classifications shared by rules that govern the E2E import graph.
+     */
+    E2E_ELEMENTS = ['testCore', 'testModule', 'testShared', 'testContract'],
+    /**
+     * Mirrored core test owners.
+     */
+    E2E_CORE_OWNERS =
+        '{cache,config,cqrs,database,doc,exception,http,idempotency,job-queue,observability/audit,security,storage}';
 
 export default tseslint.config(
     {
@@ -59,11 +68,12 @@ export default tseslint.config(
         },
     },
     {
-        /**
-         * Scoped to `src/` only: `test/` has no element definitions yet, so `no-unknown-files` would
-         * reject every test file. See the TODO in agent/testing.md#testing-rules.
-         */
-        files: ['src/**/*.ts'],
+        files: [
+            'src/**/*.ts',
+            'test/**/*.e2e-spec.ts',
+            `test/core/${E2E_CORE_OWNERS}/**/*.ts`,
+            'test/{module,shared,contract}/**/*.ts',
+        ],
         plugins: {
             boundaries,
             'import-x': importX,
@@ -111,6 +121,12 @@ export default tseslint.config(
                 { type: 'application', pattern: 'src/module/*/application/**', capture: ['module'] },
                 { type: 'infrastructure', pattern: 'src/module/*/infrastructure/**', capture: ['module'] },
                 { type: 'presentation', pattern: 'src/module/*/presentation/**', capture: ['module'] },
+                { type: 'appModule', pattern: 'src/app.module.ts', mode: 'file' },
+                { type: 'testCore', pattern: 'test/core/security/*' },
+                { type: 'testCore', pattern: `test/core/${E2E_CORE_OWNERS}` },
+                { type: 'testModule', pattern: 'test/module/*' },
+                { type: 'testShared', pattern: 'test/shared' },
+                { type: 'testContract', pattern: 'test/contract' },
             ],
             'boundaries/ignore': ['src/main.ts', 'src/app.module.ts'],
             /**
@@ -323,6 +339,53 @@ export default tseslint.config(
                             message:
                                 'A core/shared concern may only be entered through its index.ts barrel (agent/architecture.md#barrels).',
                         },
+                        {
+                            // Test access to internals is limited by the purpose of the test (agent/testing.md).
+                            from: { type: ['testCore', 'testModule', 'testShared'] },
+                            allow: [
+                                {
+                                    to: {
+                                        type: [
+                                            'shared',
+                                            'core',
+                                            'coreCqrs',
+                                            'moduleIndex',
+                                            'module',
+                                            'facade',
+                                            'moduleShared',
+                                            'domain',
+                                            'application',
+                                            'infrastructure',
+                                            'presentation',
+                                            'testShared',
+                                        ],
+                                    },
+                                },
+                            ],
+                        },
+                        {
+                            from: { type: 'testContract', path: 'test/contract/start-contract-app.ts' },
+                            allow: [
+                                { to: { type: 'appModule' } },
+                                { to: { type: 'bootstrap', path: 'src/{instrument,tracing}.ts' } },
+                                {
+                                    to: {
+                                        type: 'core',
+                                        path: 'src/core/{bootstrap/index,config/index,security/rate-limiting/port/rate-limit-counter.port}.ts',
+                                    },
+                                },
+                            ],
+                        },
+                        {
+                            from: { type: 'testShared', path: 'test/shared/test-app.ts' },
+                            allow: [{ to: { type: 'appModule' } }],
+                        },
+                        {
+                            from: { type: E2E_ELEMENTS },
+                            disallow: [{ to: { path: '{src,test}/**/*{.spec,.e2e-spec}.ts' } }],
+                            message:
+                                'Specs are entry points. Place reused test code in fixtures or shared test support.',
+                        },
                     ],
                 },
             ],
@@ -357,9 +420,9 @@ export default tseslint.config(
              * A devDependency imported from `src/` works everywhere except `npm ci --omit=dev` in the
              * production image, where it dies at container start with MODULE_NOT_FOUND. This moves
              * that failure to the moment the import is written. Co-located `*.spec.ts` files are
-             * exempt — the one legitimately dev-only part of `src/`.
+             * exempt — the one legitimately dev-only part of `src/`. The E2E tree may use devDependencies.
              */
-            'import-x/no-extraneous-dependencies': ['error', { devDependencies: ['**/*.spec.ts'] }],
+            'import-x/no-extraneous-dependencies': ['error', { devDependencies: ['src/**/*.spec.ts', 'test/**/*.ts'] }],
             /**
              * The degenerate cycle, and the one `no-cycle` deliberately does NOT cover: it bails on
              * a self-import (`imported.path === filename`) and delegates the case here, so dropping
@@ -369,9 +432,41 @@ export default tseslint.config(
         },
     },
     {
-        files: ['src/**/*.ts', 'test/**/*.ts'],
+        files: ['test/**/*.ts'],
+        settings: {
+            'boundaries/ignore': ['src/main.ts'],
+        },
         rules: {
-            'no-restricted-imports': ['error', { patterns: [RELATIVE_IMPORT_PATTERN] }],
+            'no-restricted-imports': [
+                'error',
+                {
+                    patterns: [
+                        RELATIVE_IMPORT_PATTERN,
+                        {
+                            regex: '^(?:src|test)/.*\\.(?:e2e-)?spec(?:\\.[cm]?[jt]s)?$',
+                            message:
+                                'Specs are entry points. Place reused test code in fixtures or shared test support.',
+                        },
+                    ],
+                },
+            ],
+        },
+    },
+    {
+        files: ['src/**/*.ts'],
+        rules: {
+            'no-restricted-imports': [
+                'error',
+                {
+                    patterns: [
+                        RELATIVE_IMPORT_PATTERN,
+                        {
+                            group: ['test', 'test/**'],
+                            message: 'Source files must not import the E2E suite or test support.',
+                        },
+                    ],
+                },
+            ],
         },
     },
 );

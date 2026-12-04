@@ -62,9 +62,15 @@ export function createHttpCacheHook(hashingPort: IHashingPort): onSendHookHandle
         reply.header(HEADER_ETAG, etag);
 
         if (matchesIfNoneMatch(request.headers[HEADER_IF_NONE_MATCH], etag)) {
-            // RFC 9110 § 15.4.5: a 304 carries the validator but no representation headers or body.
+            // A 304 has no body (RFC 9110 § 15.4.5). Fastify's automatic HEAD hook needs the
+            // original payload to calculate the representation length before discarding the body.
             reply.code(304).removeHeader('content-type').removeHeader('content-length');
-            done(null, null);
+
+            if (request.method === 'HEAD') {
+                done();
+            } else {
+                done(null, null);
+            }
 
             return;
         }

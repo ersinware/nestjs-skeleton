@@ -11,7 +11,6 @@ export {
 } from 'src/core/database/database-transaction-context';
 export { isUniqueViolation, translateConnectionFailure } from 'src/core/database/driver-error.util';
 export { DatabaseModule } from 'src/core/database/module';
-export { TOKEN_DATABASE_CLEANER_PORT, type IDatabaseCleanerPort } from 'src/core/database/port/database-cleaner.port';
 export {
     TOKEN_DATABASE_HEALTH_PORT,
     TOKEN_DATABASE_REPLICA_HEALTH_PORT,

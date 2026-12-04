@@ -27,27 +27,6 @@ describe('JobQueueNotificationSubscription', () => {
          */
         subscription: JobQueueNotificationSubscription | undefined;
 
-    beforeEach(() => {
-        vi.useFakeTimers();
-        logger = {
-            warn: vi.fn<ILoggerPort['warn']>(),
-            info: vi.fn<ILoggerPort['info']>(),
-            error: vi.fn<ILoggerPort['error']>(),
-        };
-        onNotification = vi.fn<(payload: string) => void>();
-        onReconnect = vi.fn<() => void>();
-        subscription = undefined;
-    });
-
-    afterEach(async () => {
-        try {
-            await subscription?.close();
-            expect(vi.getTimerCount()).toBe(0);
-        } finally {
-            vi.useRealTimers();
-        }
-    });
-
     /**
      * Creates a controllable session at the pg driver boundary.
      *
@@ -79,6 +58,27 @@ describe('JobQueueNotificationSubscription', () => {
 
         return subscription;
     }
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        logger = {
+            warn: vi.fn<ILoggerPort['warn']>(),
+            info: vi.fn<ILoggerPort['info']>(),
+            error: vi.fn<ILoggerPort['error']>(),
+        };
+        onNotification = vi.fn<(payload: string) => void>();
+        onReconnect = vi.fn<() => void>();
+        subscription = undefined;
+    });
+
+    afterEach(async () => {
+        try {
+            await subscription?.close();
+            expect(vi.getTimerCount()).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 
     it('pins one session, forwards payloads, and leaves healthy polling to pg-boss', async () => {
         const client = createClient(),

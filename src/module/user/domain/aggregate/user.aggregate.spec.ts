@@ -75,10 +75,6 @@ describe('User', () => {
          */
         let pending: User;
 
-        beforeEach(() => {
-            pending = User.create({ ...registration, avatarKey });
-        });
-
         /**
          * Reads verified activation claims corresponding to the current request.
          *
@@ -92,6 +88,10 @@ describe('User', () => {
                 activationRevocationVersion: pending.activationRevocationVersion!,
             };
         }
+
+        beforeEach(() => {
+            pending = User.create({ ...registration, avatarKey });
+        });
 
         it('creates a pending user with a three-day deadline and queues activation and initial avatar finalization', () => {
             expect(pending.activationId).toEqual(expect.any(String));

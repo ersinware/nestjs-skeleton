@@ -26,7 +26,7 @@
 
 - `IIdempotencyPort` owns the outer primary transaction: claim, mutation, success audit, jobs, and minimum replay identity commit or roll back together. Same-key claims settle through PostgreSQL uniqueness under READ COMMITTED; only committed success is retained, rollback leaves the key reusable, and replay skips work.
 - `executePrepared()` checks replay before proof/password/external reads. Preparation stays read-only outside the transaction; mutation callbacks are database-only. The final claim settles races even after preparation failure; prepared aggregates retain optimistic-version checks.
-- Fingerprints use `IHashingPort.hmacSha256` with storage-specific purpose contexts ([Hashing](security-and-sessions.md#hashing)). Preserve compatibility for deployed fingerprints across context/canonicalization changes. Persist no raw request, credentials, or response blobs; retention and endpoint metadata live in the [idempotency inventory](../docs/idempotency-retry-inventory.md#implemented-request-coordination).
+- Fingerprints use `IHashingPort.hmacSha256` with storage-specific purpose contexts ([Cryptography & Tokens](security-and-sessions.md#cryptography--tokens)). Preserve compatibility for deployed fingerprints across context/canonicalization changes. Persist no raw request, credentials, or response blobs. See the [idempotency inventory](../docs/idempotency-retry-inventory.md) for endpoint coverage and the retention follow-up.
 
 ## Object Storage
 
@@ -39,8 +39,8 @@
 
 - For read-model queries, filter eligibility in SQL unless rejected state is required for a distinct response or audit. Order applicable predicates as lookup key, soft-delete scope, then eligibility.
 - Keep aggregate writers separate from query readers. Writers load/save aggregates through one write port each; readers return read-models. Group readers by source and relevant thin ports, not one adapter per port; composition adapters may combine sources. Use `<module>-reader.adapter.ts` / `<module>-replica-reader.adapter.ts` for primary/replica readers.
-- Core adapters follow capabilities (`cache`, `cache-health`, `cache-cleaner`) rather than forced reader/writer pairs.
-- `core/redis` owns client factories/classifiers; consuming concerns own connections and failure policies.
+- Core adapters follow capabilities (`cache`, `cache-health`) rather than forced reader/writer pairs.
+- `core/redis` owns driver-level factories and classifiers. Use the cache, session, or rate-limit concern's factory and connection policy for application connections in production and E2E.
 - Mutable aggregates use optimistic concurrency. Persistence must detect stale writes and fail rather than overwrite concurrent changes. Do not hold row locks across long-running application work. Append-only writes or atomic single-statement updates may omit aggregate versioning only when they do not depend on previously read mutable state.
 - Creation with replayable identities uses insert-only persistence, never upsert; existence prechecks do not replace unique constraints.
 - Database adapters translate known owned constraint violations to taxonomy exceptions while preserving the original `cause`. For other database errors, use `translateConnectionFailure(error)`: recognized connection failures become `DependencyUnavailableException`, while other exceptions propagate unchanged. Keep shared database classifiers in `src/core/database`. Raw health pings/test cleaners are exempt ([Exceptions](exceptions.md#exceptions)).

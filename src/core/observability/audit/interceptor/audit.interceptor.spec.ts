@@ -27,11 +27,6 @@ describe('AuditInterceptor', () => {
          */
         interceptor: AuditInterceptor;
 
-    beforeEach(() => {
-        record = vi.fn<IAuditPort['record']>().mockResolvedValue(undefined);
-        interceptor = new AuditInterceptor(new Reflector(), { record });
-    });
-
     /**
      * Builds a Nest execution context with audit metadata on its class or handler.
      *
@@ -66,6 +61,11 @@ describe('AuditInterceptor', () => {
             handler,
         );
     }
+
+    beforeEach(() => {
+        record = vi.fn<IAuditPort['record']>().mockResolvedValue(undefined);
+        interceptor = new AuditInterceptor(new Reflector(), { record });
+    });
 
     it('passes through a handler with no audit metadata without writing a record', async () => {
         const payload = { id: 'user-42' } as const;

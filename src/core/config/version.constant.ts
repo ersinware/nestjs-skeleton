@@ -21,6 +21,11 @@ export const VERSION_1 = '1';
 export type APIVersion = typeof VERSION_1;
 
 /**
+ * Active API version used by default when a caller does not select a version.
+ */
+export const DEFAULT_API_VERSION: APIVersion = VERSION_1;
+
+/**
  * Every active API version, each of which gets its own Swagger document.
  */
 export const ACTIVE_VERSIONS: readonly APIVersion[] = [VERSION_1];

@@ -28,12 +28,6 @@ describe('HttpCacheInterceptor', () => {
          */
         interceptor: HttpCacheInterceptor;
 
-    beforeEach(() => {
-        header = vi.fn<FastifyReply['header']>();
-        handle = vi.fn<CallHandler<unknown>['handle']>().mockReturnValue(of({ id: 1 }));
-        interceptor = new HttpCacheInterceptor(new Reflector());
-    });
-
     /**
      * Creates a route context with optional cache metadata on the handler.
      *
@@ -55,6 +49,12 @@ describe('HttpCacheInterceptor', () => {
 
         return new ExecutionContextHost([{ method }, { header }], TestController, handler);
     }
+
+    beforeEach(() => {
+        header = vi.fn<FastifyReply['header']>();
+        handle = vi.fn<CallHandler<unknown>['handle']>().mockReturnValue(of({ id: 1 }));
+        interceptor = new HttpCacheInterceptor(new Reflector());
+    });
 
     it.each([
         ['GET', HttpCachePolicy.PRIVATE_REVALIDATE, 'private, no-cache'],

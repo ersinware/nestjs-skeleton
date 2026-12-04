@@ -7,18 +7,15 @@
 import { Inject, Module, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
-import { CacheCleanerAdapter } from 'src/core/cache/adapter/cache-cleaner.adapter';
 import { CacheEvictionAdapter } from 'src/core/cache/adapter/cache-eviction.adapter';
 import { CacheHealthAdapter } from 'src/core/cache/adapter/cache-health.adapter';
 import { CacheAdapter } from 'src/core/cache/adapter/cache.adapter';
 import { TOKEN_CACHE_CONNECTION } from 'src/core/cache/cache-connection.token';
-import { TOKEN_CACHE_CLEANER_PORT } from 'src/core/cache/port/cache-cleaner.port';
+import { createCacheRedisClient } from 'src/core/cache/cache-redis-client.factory';
 import { TOKEN_CACHE_EVICTION_PORT } from 'src/core/cache/port/cache-eviction.port';
 import { TOKEN_CACHE_HEALTH_PORT } from 'src/core/cache/port/cache-health.port';
 import { TOKEN_CACHE_PORT } from 'src/core/cache/port/cache.port';
-import { ENV } from 'src/core/config';
-import { LoggerModule, TOKEN_LOGGER_PORT, type ILoggerPort } from 'src/core/observability/logger';
-import { createRedisClient } from 'src/core/redis';
+import { LoggerModule, TOKEN_LOGGER_PORT } from 'src/core/observability/logger';
 
 /**
  * Module providing the cache client singleton and the cache ports to the modules that import it.
@@ -29,21 +26,7 @@ import { createRedisClient } from 'src/core/redis';
         {
             inject: [ConfigService, TOKEN_LOGGER_PORT],
             provide: TOKEN_CACHE_CONNECTION,
-            useFactory: (configService: ConfigService, logger: ILoggerPort) =>
-                createRedisClient(
-                    configService,
-                    logger,
-                    {
-                        host: ENV.REDIS_CACHE_HOST,
-                        port: ENV.REDIS_CACHE_PORT,
-                        password: ENV.REDIS_CACHE_PASSWORD,
-                        tls: ENV.REDIS_CACHE_TLS,
-                        connectTimeout: ENV.REDIS_CACHE_CONNECT_TIMEOUT,
-                        maxRetriesPerRequest: ENV.REDIS_CACHE_MAX_RETRIES_PER_REQUEST,
-                        commandTimeout: ENV.REDIS_CACHE_COMMAND_TIMEOUT,
-                    },
-                    TOKEN_CACHE_CONNECTION,
-                ),
+            useFactory: createCacheRedisClient,
         },
         {
             provide: TOKEN_CACHE_PORT,
@@ -54,15 +37,11 @@ import { createRedisClient } from 'src/core/redis';
             useClass: CacheEvictionAdapter,
         },
         {
-            provide: TOKEN_CACHE_CLEANER_PORT,
-            useClass: CacheCleanerAdapter,
-        },
-        {
             provide: TOKEN_CACHE_HEALTH_PORT,
             useClass: CacheHealthAdapter,
         },
     ],
-    exports: [TOKEN_CACHE_PORT, TOKEN_CACHE_EVICTION_PORT, TOKEN_CACHE_CLEANER_PORT, TOKEN_CACHE_HEALTH_PORT],
+    exports: [TOKEN_CACHE_PORT, TOKEN_CACHE_EVICTION_PORT, TOKEN_CACHE_HEALTH_PORT],
 })
 export class CacheModule implements OnApplicationShutdown {
     /**

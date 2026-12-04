@@ -35,10 +35,10 @@ describe('GetUserByIdQuery', () => {
             canonicalValue: '["cache-contract","user-42"]',
         };
 
-    let /**
-         * Fresh cacheable projection request.
-         */
-        query: GetUserByIdQuery;
+    /**
+     * Fresh cacheable projection request.
+     */
+    let query: GetUserByIdQuery;
 
     beforeEach(() => {
         query = new GetUserByIdQuery(id);

@@ -6,8 +6,14 @@ import type { GetHealthStatusResult } from 'src/module/health/application/query/
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('GetHealthStatusQueryHandler', () => {
-    let handler: GetHealthStatusQueryHandler;
-    let healthCheckPort: IGetHealthStatusPort;
+    let /**
+         * Handler resolved with the scenario's health check port.
+         */
+        handler: GetHealthStatusQueryHandler,
+        /**
+         * Supplies controlled service health results to the handler.
+         */
+        healthCheckPort: IGetHealthStatusPort;
 
     beforeEach(async () => {
         healthCheckPort = {

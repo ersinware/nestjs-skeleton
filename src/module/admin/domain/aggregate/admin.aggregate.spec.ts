@@ -73,10 +73,6 @@ describe('Admin', () => {
          */
         let pending: Admin;
 
-        beforeEach(() => {
-            pending = Admin.create(profile);
-        });
-
         /**
          * Captures the live invitation as verified token claims.
          *
@@ -90,6 +86,10 @@ describe('Admin', () => {
                 inviteRevocationVersion: pending.inviteRevocationVersion!,
             };
         }
+
+        beforeEach(() => {
+            pending = Admin.create(profile);
+        });
 
         it('creates a passwordless account with a fixed three-day invitation and matching delivery', () => {
             expect(pending.toSnapshot()).toMatchObject({

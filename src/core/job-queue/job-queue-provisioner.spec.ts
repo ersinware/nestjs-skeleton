@@ -11,6 +11,28 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('provisionJobQueue', () => {
     /**
+     * Target settings for an application queue that uses the shared DLQ.
+     */
+    const options = { policy: 'standard', disableDeadLetter: false, notify: true } as const;
+
+    let /**
+         * Captures requested initial topology.
+         */
+        create: Mock<PgBoss['createQueue']>,
+        /**
+         * Supplies persisted queue settings.
+         */
+        getQueue: Mock<PgBoss['getQueue']>,
+        /**
+         * Captures requested reconciliation.
+         */
+        updateQueue: Mock<PgBoss['updateQueue']>,
+        /**
+         * pg-boss boundary used by the provisioner.
+         */
+        boss: PgBoss;
+
+    /**
      * Supplies persisted queue metadata with application defaults.
      *
      * @param overrides Differences observed in the persisted queue
@@ -39,28 +61,6 @@ describe('provisionJobQueue', () => {
             ...overrides,
         };
     }
-
-    /**
-     * Target settings for an application queue that uses the shared DLQ.
-     */
-    const options = { policy: 'standard', disableDeadLetter: false, notify: true } as const;
-
-    let /**
-         * Captures requested initial topology.
-         */
-        create: Mock<PgBoss['createQueue']>,
-        /**
-         * Supplies persisted queue settings.
-         */
-        getQueue: Mock<PgBoss['getQueue']>,
-        /**
-         * Captures requested reconciliation.
-         */
-        updateQueue: Mock<PgBoss['updateQueue']>,
-        /**
-         * pg-boss boundary used by the provisioner.
-         */
-        boss: PgBoss;
 
     beforeEach(() => {
         create = vi.fn<PgBoss['createQueue']>().mockResolvedValue(undefined);

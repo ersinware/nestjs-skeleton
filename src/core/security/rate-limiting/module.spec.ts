@@ -17,11 +17,6 @@ describe('RateLimitingModule', () => {
          */
         destroy: Mock<RedisClientType['destroy']>;
 
-    beforeEach(() => {
-        connect = vi.fn<RedisClientType['connect']>();
-        destroy = vi.fn<RedisClientType['destroy']>();
-    });
-
     /**
      * Creates the production module with a controlled Redis connection.
      *
@@ -35,6 +30,11 @@ describe('RateLimitingModule', () => {
             'connect' | 'destroy' | 'isOpen' | 'isReady'
         > as unknown as RedisClientType);
     }
+
+    beforeEach(() => {
+        connect = vi.fn<RedisClientType['connect']>();
+        destroy = vi.fn<RedisClientType['destroy']>();
+    });
 
     it('starts connecting without waiting for Redis to become ready', () => {
         connect.mockReturnValue(new Promise(() => {}));

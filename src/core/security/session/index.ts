@@ -4,10 +4,6 @@
  */
 
 export { SessionModule } from 'src/core/security/session/module';
-export {
-    TOKEN_SESSION_CLEANER_PORT,
-    type ISessionCleanerPort,
-} from 'src/core/security/session/port/session-cleaner.port';
 export { TOKEN_SESSION_HEALTH_PORT, type ISessionHealthPort } from 'src/core/security/session/port/session-health.port';
 export {
     OpenSessionOutcome,

@@ -120,7 +120,7 @@ describe('CqrsPipelineModule', () => {
         /**
          * Hosts the production pipeline registrations and the fixture handlers.
          */
-        moduleRef: TestingModule;
+        module: TestingModule;
 
     beforeAll(() => {
         tracerProvider.register({ propagator: null });
@@ -136,45 +136,45 @@ describe('CqrsPipelineModule', () => {
         evict = vi.fn<ICachePort['delete']>().mockResolvedValue(undefined);
 
         const cachePort: ICachePort = {
-                get: () => Promise.resolve(null),
-                set: () => Promise.resolve(),
-                delete: evict,
-            },
-            testingModule = await Test.createTestingModule({
-                imports: [CqrsPipelineModule],
-                providers: [ProfileQueryHandler, UpdateProfileHandler],
+            get: () => Promise.resolve(null),
+            set: () => Promise.resolve(),
+            delete: evict,
+        };
+
+        module = await Test.createTestingModule({
+            imports: [CqrsPipelineModule],
+            providers: [ProfileQueryHandler, UpdateProfileHandler],
+        })
+            .overrideModule(CacheModule)
+            .useModule({
+                module: CacheFixtureModule,
+                providers: [{ provide: TOKEN_CACHE_PORT, useValue: cachePort }],
+                exports: [TOKEN_CACHE_PORT],
             })
-                .overrideModule(CacheModule)
-                .useModule({
-                    module: CacheFixtureModule,
-                    providers: [{ provide: TOKEN_CACHE_PORT, useValue: cachePort }],
-                    exports: [TOKEN_CACHE_PORT],
-                })
-                .overrideModule(ErrorReporterModule)
-                .useModule({
-                    module: ErrorReporterFixtureModule,
-                    providers: [
-                        {
-                            provide: TOKEN_ERROR_REPORTER_PORT,
-                            useValue: { report: vi.fn<IErrorReporterPort['report']>() } satisfies IErrorReporterPort,
-                        },
-                    ],
-                    exports: [TOKEN_ERROR_REPORTER_PORT],
-                })
-                .compile();
+            .overrideModule(ErrorReporterModule)
+            .useModule({
+                module: ErrorReporterFixtureModule,
+                providers: [
+                    {
+                        provide: TOKEN_ERROR_REPORTER_PORT,
+                        useValue: { report: vi.fn<IErrorReporterPort['report']>() } satisfies IErrorReporterPort,
+                    },
+                ],
+                exports: [TOKEN_ERROR_REPORTER_PORT],
+            })
+            .compile();
 
         get = vi.spyOn(cachePort, 'get');
-        onTestFinished(() => testingModule.close());
-        moduleRef = await testingModule.init();
+        onTestFinished(() => module.close());
+        await module.init();
     });
 
     it('finishes a query span on a cache hit without executing the handler', async () => {
         get.mockResolvedValueOnce('cached profile');
 
-        const execute = vi.spyOn(moduleRef.get(ProfileQueryHandler), 'execute');
+        const execute = vi.spyOn(module.get(ProfileQueryHandler), 'execute');
 
-        await expect(moduleRef.get(QueryPipeline).execute(new ProfileQuery())).resolves.toBe('cached profile');
-
+        await expect(module.get(QueryPipeline).execute(new ProfileQuery())).resolves.toBe('cached profile');
         expect(execute).not.toHaveBeenCalled();
         expect(exporter.getFinishedSpans().map((span) => span.name)).toContain('query ProfileQuery');
     });
@@ -191,10 +191,7 @@ describe('CqrsPipelineModule', () => {
             return Promise.resolve();
         });
 
-        await expect(moduleRef.get(CommandPipeline).execute(new UpdateProfileCommand())).resolves.toBe(
-            'updated profile',
-        );
-
+        await expect(module.get(CommandPipeline).execute(new UpdateProfileCommand())).resolves.toBe('updated profile');
         expect(evict).toHaveBeenCalledExactlyOnceWith('profile:73');
         expect(evictionContext).toBeDefined();
         expect(evictionContext).toStrictEqual(

@@ -82,7 +82,7 @@ export class ResponseAuditTrailRecordDto {
     @Expose()
     @ApiProperty({
         type: String,
-        enum: PrincipalType,
+        enum: [...Object.values(PrincipalType), null],
         description: 'Principal type of the actor identified by `actorId`.',
         example: PrincipalType.ADMIN,
         nullable: true,

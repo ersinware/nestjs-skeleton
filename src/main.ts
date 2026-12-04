@@ -12,21 +12,18 @@ import 'src/tracing';
 
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule } from 'src/app.module';
-import { configureApplication } from 'src/core/bootstrap';
-import { ENV, resolveTrustProxy } from 'src/core/config';
+import { configureApplication, createApplicationAdapter } from 'src/core/bootstrap';
+import { ENV } from 'src/core/config';
 
 /**
  * Creates the production application, applies shared HTTP configuration and starts listening.
  */
 async function bootstrap() {
-    const app = await NestFactory.create<NestFastifyApplication>(
-        AppModule,
-        // Trust only configured proxy hops; client-written forwarding headers cannot choose the IP.
-        new FastifyAdapter({ trustProxy: resolveTrustProxy() }),
-        { bufferLogs: true },
-    );
+    const app = await NestFactory.create<NestFastifyApplication>(AppModule, createApplicationAdapter(), {
+        bufferLogs: true,
+    });
 
     configureApplication(app);
 

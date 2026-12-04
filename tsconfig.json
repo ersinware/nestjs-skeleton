@@ -35,10 +35,7 @@
         "useUnknownInCatchVariables": true,
         "noPropertyAccessFromIndexSignature": true,
         "allowUnreachableCode": false,
-        "allowUnusedLabels": false,
-        "paths": {
-            "src/*": ["./src/*"]
-        }
+        "allowUnusedLabels": false
     },
     "include": [
         "src",

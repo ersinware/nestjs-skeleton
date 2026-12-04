@@ -9,6 +9,7 @@ import { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
 import { ACTIVE_VERSIONS, APIVersion } from 'src/core/config';
 import { DOC_CONTACT, DOC_LICENSE, DOC_SERVERS, VERSION_CONFIG } from 'src/core/doc/doc.config';
+import { ResponsePaginationDto } from 'src/core/http';
 
 /**
  * Generates the fully processed OpenAPI document for a specific API version.
@@ -19,6 +20,8 @@ import { DOC_CONTACT, DOC_LICENSE, DOC_SERVERS, VERSION_CONFIG } from 'src/core/
  */
 export function createSwaggerDocument(app: INestApplication, version: APIVersion): OpenAPIObject {
     const document = SwaggerModule.createDocument(app, createSwaggerBuilder(version).build(), {
+        // Makes the base pagination schema available for DTO-based assertions.
+        extraModels: [ResponsePaginationDto],
         ignoreGlobalPrefix: false,
         operationIdFactory: (controllerKey: string, methodKey: string) => {
             // Operation IDs read as [module][Method] (e.g. userCreate) so generated SDK clients

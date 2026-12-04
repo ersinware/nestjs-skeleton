@@ -263,6 +263,13 @@ describe('eslint.config.mjs', () => {
                 expect(await lintSource('src/core/http/probe.spec.ts', "import 'vitest';")).toEqual([]);
             });
 
+            it.each(['test/core/doc/probe.e2e-spec.ts', 'test/shared/probe.ts'])(
+                'allows dev dependencies in %s',
+                async (filePath) => {
+                    expect(await lintSource(filePath, "import '@fastify/ajv-compiler';")).toEqual([]);
+                },
+            );
+
             it.each([
                 ['instrument', 'tracing'],
                 ['tracing', 'instrument'],
@@ -342,13 +349,46 @@ describe('eslint.config.mjs', () => {
                 ['src/core/http/interceptor/probe.ts', '..'],
                 ['src/core/http/interceptor/probe.ts', './response.interceptor'],
                 ['src/core/http/interceptor/probe.ts', '../validation/pipe/not-empty-body.pipe'],
-                ['test/core/validation/probe.ts', './uuid-validation.e2e-spec'],
+                ['test/core/exception/filter/probe.e2e-spec.ts', './global-exception.filter.fixture'],
             ])('rejects relative import %s → %s', async (filePath, target) => {
                 expect(await lintSource(filePath, `import '${target}';`)).toEqual(['no-restricted-imports']);
             });
+        });
 
-            it('leaves source boundary rules out of the test directory', async () => {
-                expect(await lintSource('test/core/validation/probe.ts', "import 'src/app.module';")).toEqual([]);
+        describe('E2E imports', () => {
+            it('allows E2E specs to import shared support', async () => {
+                expect(
+                    await lintSource('test/core/http/caching/probe.e2e-spec.ts', "import 'test/shared/test-app';"),
+                ).toEqual([]);
+            });
+
+            it.each(['test/shared/test-app.ts', 'test/contract/start-contract-app.ts'])(
+                'allows %s to import the application module',
+                async (filePath) => {
+                    expect(await lintSource(filePath, "import 'src/app.module';")).toEqual([]);
+                },
+            );
+
+            it('denies direct access to the application module from an E2E spec', async () => {
+                expect(
+                    await lintSource('test/core/http/caching/probe.e2e-spec.ts', "import 'src/app.module';"),
+                ).toEqual(['boundaries/dependencies']);
+            });
+
+            it.each(['src/core/http/caching/hook/http-cache.hook.spec', 'test/core/http/caching/http-cache.e2e-spec'])(
+                'denies importing the spec at %s',
+                async (target) => {
+                    expect(
+                        await lintSource('test/core/exception/filter/probe.e2e-spec.ts', `import '${target}';`),
+                    ).toEqual(['boundaries/dependencies', 'no-restricted-imports']);
+                },
+            );
+
+            it('denies importing E2E support from source files', async () => {
+                expect(await lintSource('src/core/http/probe.ts', "import 'test/shared/test-app';")).toEqual([
+                    'boundaries/dependencies',
+                    'no-restricted-imports',
+                ]);
             });
         });
     });

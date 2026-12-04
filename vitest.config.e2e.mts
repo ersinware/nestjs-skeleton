@@ -20,5 +20,6 @@ export default defineConfig({
         include: ['test/**/*.e2e-spec.ts'],
         environment: 'node',
         fileParallelism: false,
+        bail: 1,
     },
 });

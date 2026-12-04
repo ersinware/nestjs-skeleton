@@ -31,7 +31,7 @@ describe('EmailModule', () => {
         /**
          * Owns the fixture providers until shutdown.
          */
-        fixture: TestingModule | undefined;
+        module: TestingModule | undefined;
 
     /**
      * Resolves the production port from an importing Nest module using fixture-owned settings.
@@ -45,7 +45,7 @@ describe('EmailModule', () => {
         environment: Environment,
         providerConfig: { readonly [ENV.EMAIL_API_KEY]?: string; readonly [ENV.EMAIL_FROM_ADDRESS]?: string } = {},
     ): Promise<IEmailerPort> {
-        fixture = await Test.createTestingModule({
+        module = await Test.createTestingModule({
             imports: [
                 ConfigModule.forRoot({
                     isGlobal: true,
@@ -59,20 +59,20 @@ describe('EmailModule', () => {
             providers: [{ provide: consumerToken, useExisting: TOKEN_EMAILER_PORT }],
         }).compile();
 
-        return fixture.get<IEmailerPort>(consumerToken);
+        return module.get<IEmailerPort>(consumerToken);
     }
 
     beforeEach(() => {
         fetchRequest = vi
             .spyOn(globalThis, 'fetch')
             .mockImplementation(() => Promise.resolve(Response.json({ id: 'email-id' })));
-        fixture = undefined;
+        module = undefined;
         vi.stubEnv('RESEND_BASE_URL', 'https://resend.example.test');
     });
 
     afterEach(async () => {
         vi.unstubAllEnvs();
-        await fixture?.close();
+        await module?.close();
     });
 
     it('discards test deliveries without a provider credential or request', async () => {

@@ -7,6 +7,7 @@ import type { INestApplication } from '@nestjs/common';
 import { SwaggerModule, type OpenAPIObject } from '@nestjs/swagger';
 import { VERSION_1 } from 'src/core/config';
 import { createSwaggerDocument } from 'src/core/doc/swagger-document.factory';
+import { ResponsePaginationDto } from 'src/core/http';
 import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 describe('createSwaggerDocument', () => {
@@ -29,10 +30,6 @@ describe('createSwaggerDocument', () => {
      * Replaces the route scan while letting the factory build and transform the document.
      */
     let scan: MockInstance<typeof SwaggerModule.createDocument>;
-
-    beforeEach(() => {
-        scan = vi.spyOn(SwaggerModule, 'createDocument');
-    });
 
     /**
      * Runs the production factory on a fresh document returned by the scanner.
@@ -73,6 +70,10 @@ describe('createSwaggerDocument', () => {
         return { description: 'Documented response.', content: { 'application/json': { schema } } };
     }
 
+    beforeEach(() => {
+        scan = vi.spyOn(SwaggerModule, 'createDocument');
+    });
+
     describe('document generation', () => {
         it('documents the API version and preserves versioned and version-neutral routes with their global prefix', () => {
             const document = generateDocument({ '/api/v1/profiles': {}, '/api/health/live': {} });
@@ -89,6 +90,12 @@ describe('createSwaggerDocument', () => {
             expect(scan.mock.lastCall?.[2]?.operationIdFactory?.('ProfileController', 'findAll')).toBe(
                 'profileFindAll',
             );
+        });
+
+        it('registers the base pagination schema with the Swagger scanner', () => {
+            generateDocument({});
+
+            expect(scan.mock.lastCall?.[2]?.extraModels).toContain(ResponsePaginationDto);
         });
     });
 

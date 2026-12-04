@@ -5,7 +5,7 @@
 - `eslint.config.mjs` is the executable source of truth for import permissions and boundary entry points. Read it before changing placement or cross-boundary dependencies; change ESLint and this guide together for intentional architecture changes. Never bypass the rules.
 - Boundary access is deny-by-default. A barrel export does not imply a layer may import that symbol.
 - `src/shared/` and `src/module/<context>/{domain,shared}/` are pure TypeScript: no npm packages or I/O; Node built-ins are allowed only without I/O. Co-located `*.spec.ts` files may import `vitest` explicitly. Application code uses contracts, never adapters or direct database/cache clients.
-- Classify every `src/**/*.ts` file except the composition roots `src/main.ts` and `src/app.module.ts`; composition roots may wire the application but must not be imported.
+- Classify every `src/**/*.ts` file except `src/main.ts` and `src/app.module.ts`.
 - No unresolved or unclassified dependencies, cycles (including same-layer), self-imports, or production imports from devDependencies; co-located `*.spec.ts` files are exempt from the devDependency rule.
 - Project imports in `src/` and `test/` use absolute `src/` or `test/` paths, never relative imports. `test/` boundary enforcement remains defined in [Testing Rules](testing.md#testing-rules).
 
@@ -27,10 +27,10 @@
 
 ## CQRS
 
-- Commands extend `Command<R>` and normally return the affected id or `void`; auth token results, workflow-owned upload-initiation plans, and credential-login outcomes are explicit exceptions ([Security & Sessions](security-and-sessions.md#session-versions--failure-semantics)). Mutate aggregates through aggregate methods and pass whole aggregates to write ports ([Adapters](data-and-state.md#adapters)).
+- Commands extend `Command<R>` and normally return the affected id or `void`. Auth token results, workflow-owned upload-initiation plans, and credential-login outcomes are explicit exceptions ([Security & Sessions](security-and-sessions.md)). Mutate aggregates through aggregate methods and pass whole aggregates to write ports ([Adapters](data-and-state.md#adapters)).
 - Dispatched queries extend `Query<T>` and never mutate business state. Keep query result types in `query.ts`; outbound contracts in `port.ts`. Add `handler.ts` only for pipeline-dispatched queries. Outbound query handlers use one purpose-specific local port; adapters compose sources behind it.
 - Controllers, facades, listeners, consumers, and crons dispatch application commands/queries through pipelines, never raw buses or direct handlers. Liveness performs no dispatch; durable cache-eviction consumers may call `ICacheEvictionPort` directly ([Jobs & Messaging](jobs-and-messaging.md#jobs--messaging)). Handlers inject ports directly, never pipelines/buses; write decisions must not use cached reads.
-- CQRS payload/result shapes follow [Types, Signatures & Variables](coding-conventions.md#types-signatures--variables); preserve cache-key/result stability. HTTP mapping belongs at the HTTP edge ([DTOs & Responses](http.md#dtos--responses)).
+- Preserve cache-key and result stability. Follow the [type conventions](coding-conventions.md#types-signatures--variables) for CQRS payloads and results. Map HTTP DTOs at the HTTP edge ([Request & Response Contracts](http.md#request--response-contracts)).
 - Pipelines wrap Nest buses and never replace their tokens. `CqrsPipelineModule` re-exports `CqrsModule`; behavior order belongs in `src/core/cqrs/module.ts`.
 - `TracingBehavior` is outermost on both pipelines and rethrows recorded errors unchanged. `QueryCachingBehavior` is query-owned opt-in cache-aside; cache writes are fire-and-forget and unexpected failures are reported without failing the query. `CacheInvalidationBehavior` performs awaited best-effort eviction after command success; participating commands also persist durable invalidation jobs with cache-affecting mutations ([Jobs & Messaging](jobs-and-messaging.md#jobs--messaging)).
 

@@ -9,11 +9,11 @@ import 'src/instrument';
 import 'src/tracing';
 
 import { ConfigService } from '@nestjs/config';
-import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { AppModule } from 'src/app.module';
-import { configureApplication } from 'src/core/bootstrap';
-import { ENV, resolveTrustProxy } from 'src/core/config';
+import { configureApplication, createApplicationAdapter } from 'src/core/bootstrap';
+import { ENV } from 'src/core/config';
 import {
     TOKEN_RATE_LIMIT_COUNTER_PORT,
     type IRateLimitCounterPort,
@@ -31,7 +31,7 @@ async function bootstrap() {
                 consume: () => Promise.resolve({ allowed: true }),
             } satisfies IRateLimitCounterPort)
             .compile()
-    ).createNestApplication<NestFastifyApplication>(new FastifyAdapter({ trustProxy: resolveTrustProxy() }), {
+    ).createNestApplication<NestFastifyApplication>(createApplicationAdapter(), {
         bufferLogs: true,
     });
 

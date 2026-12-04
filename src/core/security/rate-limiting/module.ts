@@ -7,9 +7,7 @@ import { Inject, Module, OnApplicationBootstrap, OnApplicationShutdown } from '@
 import { ConfigService } from '@nestjs/config';
 import { DiscoveryModule } from '@nestjs/core';
 import type { RedisClientType } from 'redis';
-import { ENV } from 'src/core/config';
-import { LoggerModule, TOKEN_LOGGER_PORT, type ILoggerPort } from 'src/core/observability/logger';
-import { createNodeRedisClient } from 'src/core/redis';
+import { LoggerModule, TOKEN_LOGGER_PORT } from 'src/core/observability/logger';
 import { HashingModule } from 'src/core/security/hashing';
 import { IpTrackerResolverAdapter } from 'src/core/security/rate-limiting/adapter/ip-tracker-resolver.adapter';
 import { PrincipalTrackerResolverAdapter } from 'src/core/security/rate-limiting/adapter/principal-tracker-resolver.adapter';
@@ -22,6 +20,7 @@ import { TOKEN_RATE_LIMIT_COUNTER_PORT } from 'src/core/security/rate-limiting/p
 import { TOKEN_RATE_LIMIT_HEALTH_PORT } from 'src/core/security/rate-limiting/port/rate-limit-health.port';
 import { TOKEN_RATE_LIMIT_CONNECTION } from 'src/core/security/rate-limiting/rate-limit-connection.token';
 import { RateLimitPolicyValidator } from 'src/core/security/rate-limiting/rate-limit-policy.validator';
+import { createRateLimitRedisClient } from 'src/core/security/rate-limiting/rate-limit-redis-client.factory';
 import { RateLimitStageRunner } from 'src/core/security/rate-limiting/rate-limit-stage.runner';
 import {
     TOKEN_RATE_LIMIT_TRACKER_RESOLVER_REGISTRY,
@@ -39,19 +38,7 @@ import { RateLimitTrackerSource } from 'src/core/security/rate-limiting/rate-lim
         {
             provide: TOKEN_RATE_LIMIT_CONNECTION,
             inject: [ConfigService, TOKEN_LOGGER_PORT],
-            useFactory: (configService: ConfigService, logger: ILoggerPort) =>
-                createNodeRedisClient(
-                    configService,
-                    logger,
-                    {
-                        host: ENV.REDIS_RATE_LIMIT_HOST,
-                        port: ENV.REDIS_RATE_LIMIT_PORT,
-                        password: ENV.REDIS_RATE_LIMIT_PASSWORD,
-                        tls: ENV.REDIS_RATE_LIMIT_TLS,
-                        connectTimeout: ENV.REDIS_RATE_LIMIT_CONNECT_TIMEOUT,
-                    },
-                    TOKEN_RATE_LIMIT_CONNECTION,
-                ),
+            useFactory: createRateLimitRedisClient,
         },
         { provide: TOKEN_RATE_LIMIT_COUNTER_PORT, useClass: RateLimitCounterAdapter },
         { provide: TOKEN_RATE_LIMIT_HEALTH_PORT, useClass: RateLimitHealthAdapter },

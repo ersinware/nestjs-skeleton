@@ -9,14 +9,12 @@ import { ConfigService } from '@nestjs/config';
 import { drizzle, NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { ENV } from 'src/core/config';
-import { DatabaseCleanerAdapter } from 'src/core/database/adapter/database-cleaner.adapter';
 import { DatabaseHealthAdapter } from 'src/core/database/adapter/database-health.adapter';
 import { TransactionAdapter } from 'src/core/database/adapter/transaction.adapter';
 import { TOKEN_DATABASE_CLIENT, TOKEN_DATABASE_REPLICA_CLIENT } from 'src/core/database/database-client.token';
 import { createDatabasePool } from 'src/core/database/database-pool.factory';
 import { DatabaseRole } from 'src/core/database/database-role.enum';
 import { transactionStorage } from 'src/core/database/database-transaction-context';
-import { TOKEN_DATABASE_CLEANER_PORT } from 'src/core/database/port/database-cleaner.port';
 import {
     TOKEN_DATABASE_HEALTH_PORT,
     TOKEN_DATABASE_REPLICA_HEALTH_PORT,
@@ -102,10 +100,6 @@ const TOKEN_DATABASE_REPLICA_CONNECTION = Symbol();
         },
         { provide: TOKEN_TRANSACTION_PORT, useClass: TransactionAdapter },
         {
-            provide: TOKEN_DATABASE_CLEANER_PORT,
-            useClass: DatabaseCleanerAdapter,
-        },
-        {
             provide: TOKEN_DATABASE_HEALTH_PORT,
             useFactory: (database: NodePgDatabase, loggerPort: ILoggerPort): IDatabaseHealthPort =>
                 new DatabaseHealthAdapter(database, loggerPort, DatabaseRole.PRIMARY),
@@ -144,6 +138,8 @@ const TOKEN_DATABASE_REPLICA_CONNECTION = Symbol();
 })
 export class DatabaseModule implements OnApplicationShutdown {
     /**
+     * Retains the application connection pools for shutdown.
+     *
      * @param primaryPool Raw pool of the primary connection.
      * @param replicaPool Raw pool of the replica connection; the primary's pool when none is configured.
      */

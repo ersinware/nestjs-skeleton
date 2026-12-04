@@ -40,10 +40,10 @@ describe('UpdateAdminCommandHandler', () => {
         ...args: Parameters<ITokenPort<AdminUploadTokenType.PROFILE_AVATAR>['verify']>
     ) => Promise<AdminProfileAvatarTokenPayload>;
 
-    /**
-     * Authenticated account and signed avatar descriptor under test.
-     */
-    const uploadCommand = new UpdateAdminCommand(
+    const /**
+         * Authenticated account and signed avatar descriptor under test.
+         */
+        uploadCommand = new UpdateAdminCommand(
             '019a3b7c-8d42-7e19-9a65-c3f821b6d047',
             undefined,
             { sizeBytes: 4, contentType: 'image/png' },

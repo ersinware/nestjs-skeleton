@@ -17,18 +17,17 @@ import { DependencyUnavailableException, ExceptionKind } from 'src/shared/except
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('DeleteAdminCommandHandler', () => {
-    /**
-     * Stable identity for the logical mutation supplied by the HTTP caller.
-     */
-    const request: IdempotencyRequest = {
-        key: '0b3579ae-3824-459e-abe6-e6d7cffa093e',
-        canonicalValue: '["admin-mutation","target-admin"]',
-    };
-
-    /**
-     * Authorized administrator distinct from the fixture account.
-     */
-    const actor: Principal = { id: 'acting-admin', type: PrincipalType.ADMIN, permissions: [] };
+    const /**
+         * Stable identity for the logical mutation supplied by the HTTP caller.
+         */
+        request: IdempotencyRequest = {
+            key: '0b3579ae-3824-459e-abe6-e6d7cffa093e',
+            canonicalValue: '["admin-mutation","target-admin"]',
+        },
+        /**
+         * Authorized administrator distinct from the fixture account.
+         */
+        actor: Principal = { id: 'acting-admin', type: PrincipalType.ADMIN, permissions: [] };
 
     let /**
          * Fresh target aggregate loaded for the request.

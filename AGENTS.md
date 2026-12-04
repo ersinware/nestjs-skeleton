@@ -9,6 +9,7 @@ Production-ready NestJS reference skeleton: strict DDD, Hexagonal Architecture, 
 - Explain conflicts with this guide and their impact; propose compliant alternatives. Explicitly approved rule revisions are intentional exceptions.
 - Stay within the requested scope and necessary related changes; avoid unrelated refactors, features, and tests.
 - Verify claims about current behavior and structure against code/configuration; distinguish implemented behavior from plans.
+- When source code or configuration changes, review the tests that cover it directly or indirectly. If the contract under test changes or existing coverage would miss a regression, update the relevant tests when authorized and otherwise report the required updates.
 - Write/update tests or run tests, type checks, builds, lint, or formatting only when explicitly requested. Report checks performed and skipped.
 
 ## Critical Note — Updating the Guides

@@ -25,6 +25,7 @@
 - Use `satisfies` only when it adds a contract check that the surrounding type does not provide. Check standalone fixtures or maps, values passed to loosely typed APIs, and partial objects before a cast. A parameter type, annotation, or explicit generic that already enforces the same contract is sufficient.
 - Exhaust enum/union decisions: switch defaults use a local `never` guard that throws `SystemException`; exhaustive maps use `satisfies Record<Enum, T>`. Use a ternary to branch on an enum/union member only when the discriminant type has exactly two members.
 - Used once → inline; reused → named variable, unless each use requires a fresh read.
+- Declare local variables close to their first use. Defer external reads and other work until prerequisite actions and checks have succeeded. Read state before an operation only when its earlier value is needed for a decision or comparison.
 - Group consecutive local declarations of the same kind (`const` or `let`) into one declaration with comma-separated declarators.
 - For diagnostic class names, use `this.constructor.name` for the current instance, `instance.constructor.name` for another instance, and class/function `.name` when no instance exists.
 

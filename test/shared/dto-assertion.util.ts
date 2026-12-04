@@ -1,128 +1,92 @@
 /**
  * @file dto-assertion.util.ts
- * @description Utility assertions and validation wrappers to verify API response schemas against class-validator DTOs.
+ * @description Validates HTTP response envelopes and DTO payloads against generated OpenAPI component schemas.
  */
 
-import { ClassConstructor, plainToInstance } from 'class-transformer';
-import { validateSync, ValidationError } from 'class-validator';
+import { getSchemaPath } from '@nestjs/swagger';
+import type { ClassConstructor } from 'class-transformer';
+import type { APIVersion } from 'src/core/config';
+import { ErrorDefaultDto } from 'src/core/exception';
+import { expectOpenApiSchema } from 'test/shared/openapi-assertion.util';
 import { expect } from 'vitest';
 
 /**
- * Asserts the shape of an API data response envelope and validates the parsed value against a DTO class structure.
- *
- * @param body Raw API response body.
- * @param cls Target DTO class constructor for schema validation.
- * @returns The validated and instantiated DTO instance.
+ * DTO shape after JSON serialization, including dates within nested objects.
  */
-export function expectDataDto<T>(body: unknown, cls: ClassConstructor<T>): T {
-    expect(body).toHaveProperty('data');
+export type Serialized<T> = T extends Date
+    ? string
+    : T extends object
+      ? { readonly [K in keyof T]: Serialized<T[K]> }
+      : T;
 
-    const { dto, errors }: { readonly dto: T; readonly errors: readonly ValidationError[] } = validateDataDto(
-        (body as { readonly data: unknown }).data,
-        cls,
-    );
-    expect(errors).toHaveLength(0);
+/**
+ * Verifies the success envelope and its object payload.
+ *
+ * @param body Parsed HTTP response body.
+ * @param dtoClass Expected payload DTO.
+ * @param version API version when different from the default.
+ * @returns The validated data DTO.
+ */
+export function expectDataDto<T extends object>(
+    body: unknown,
+    dtoClass: ClassConstructor<T>,
+    version?: APIVersion,
+): Serialized<T> {
+    const data = readEnvelope(body, 'data');
+    expectOpenApiSchema(data, getSchemaPath(dtoClass), version);
 
-    return dto;
+    return data as Serialized<T>;
 }
 
 /**
- * Instantiates and validates raw response data against a target DTO class structure.
+ * Verifies the success envelope and each element of its array payload.
  *
- * @param raw Raw response object.
- * @param cls Target DTO class constructor.
- * @returns Object holding the serialized DTO and array of ValidationErrors.
+ * @param body Parsed HTTP response body.
+ * @param dtoClass Expected DTO for each item.
+ * @param version API version when different from the default.
+ * @returns The validated data DTOs.
  */
-export function validateDataDto<T>(
-    raw: unknown,
-    cls: ClassConstructor<T>,
-): { readonly dto: T; readonly errors: readonly ValidationError[] } {
-    const dto = plainToInstance(cls, raw);
+export function expectDataArrayDto<T extends object>(
+    body: unknown,
+    dtoClass: ClassConstructor<T>,
+    version?: APIVersion,
+): readonly Serialized<T>[] {
+    const items = readEnvelope(body, 'data'),
+        pointer = getSchemaPath(dtoClass);
 
-    return { dto, errors: validateSync(dto as object, { whitelist: true, forbidNonWhitelisted: true }) };
-}
+    expect(Array.isArray(items)).toBe(true);
 
-/**
- * Asserts the shape of an API array response envelope and validates each element against a DTO class.
- *
- * @param body Raw API response body.
- * @param cls Target DTO class constructor.
- * @returns Array of validated DTO instances.
- */
-export function expectDataArrayDto<T>(body: unknown, cls: ClassConstructor<T>): readonly T[] {
-    expect(body).toHaveProperty('data');
-
-    const data = (body as { readonly data: unknown }).data;
-    expect(Array.isArray(data)).toBe(true);
-
-    const {
-        dtos,
-        errors,
-    }: {
-        readonly dtos: readonly T[];
-        readonly errors: readonly ValidationError[];
-    } = validateDataArrayDto(data, cls);
-    expect(errors).toHaveLength(0);
-
-    return dtos;
-}
-
-/**
- * Validates an array of raw objects against a target class structure.
- *
- * @param raw Raw array source.
- * @param cls Target DTO class constructor.
- * @returns Object holding parsed DTO array and validation errors.
- */
-export function validateDataArrayDto<T>(
-    raw: unknown,
-    cls: ClassConstructor<T>,
-): { readonly dtos: readonly T[]; readonly errors: readonly ValidationError[] } {
-    if (!Array.isArray(raw)) {
-        throw new Error('Raw data is not an array');
+    for (const item of items as readonly unknown[]) {
+        expectOpenApiSchema(item, pointer, version);
     }
 
-    const dtos: readonly T[] = plainToInstance(cls, raw as unknown[]),
-        errors: ValidationError[] = [];
-
-    dtos.forEach((dto) => {
-        errors.push(...validateSync(dto as object, { whitelist: true, forbidNonWhitelisted: true }));
-    });
-
-    return { dtos, errors };
+    return items as readonly Serialized<T>[];
 }
 
 /**
- * Asserts the shape of an API error response envelope and validates the schema against a DTO class constructor.
+ * Verifies the standard error envelope and payload.
  *
- * @param body Raw API response body.
- * @param cls Target DTO class constructor.
- * @returns The validated and instantiated DTO instance.
+ * @param body Parsed HTTP response body.
+ * @param version API version when different from the default.
+ * @returns The validated error DTO.
  */
-export function expectErrorDto<T>(body: unknown, cls: ClassConstructor<T>): T {
-    expect(body).toHaveProperty('error');
+export function expectErrorDto(body: unknown, version?: APIVersion): Serialized<ErrorDefaultDto> {
+    const error = readEnvelope(body, 'error');
+    expectOpenApiSchema(error, getSchemaPath(ErrorDefaultDto), version);
 
-    const { dto, errors }: { readonly dto: T; readonly errors: readonly ValidationError[] } = validateErrorDto(
-        (body as { readonly error: unknown }).error,
-        cls,
-    );
-    expect(errors).toHaveLength(0);
-
-    return dto;
+    return error as Serialized<ErrorDefaultDto>;
 }
 
 /**
- * Instantiates and validates raw error payloads against a target DTO class.
+ * Extracts the only field permitted in a response envelope.
  *
- * @param raw Raw error response payload.
- * @param cls Target error DTO class constructor.
- * @returns Object holding the serialized DTO and validation errors.
+ * @param body Parsed HTTP response body.
+ * @param key Expected envelope field.
+ * @returns Unvalidated envelope payload.
  */
-export function validateErrorDto<T>(
-    raw: unknown,
-    cls: ClassConstructor<T>,
-): { readonly dto: T; readonly errors: readonly ValidationError[] } {
-    const dto: T = plainToInstance(cls, raw);
+function readEnvelope(body: unknown, key: 'data' | 'error'): unknown {
+    expect(body).toHaveProperty(key);
+    expect(Object.keys(body as object)).toStrictEqual([key]);
 
-    return { dto, errors: validateSync(dto as object, { whitelist: true, forbidNonWhitelisted: true }) };
+    return (body as Readonly<Record<string, unknown>>)[key];
 }

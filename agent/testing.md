@@ -16,7 +16,7 @@
 
 ### Isolation & Determinism
 
-- Tests must be independent of one another and must not rely on the runner executing them serially. Isolate external state per test/run and clean up owned resources even when assertions fail.
+- Test outcomes must be independent of execution order. Isolate external state per test or run and clean up owned resources even when assertions fail.
 - Never depend on development data, shared non-test infrastructure, or another test's leftovers. Tests that verify shared state across multiple application instances must intentionally use the same isolated test namespace; unrelated tests must use separate namespaces.
 - Use Vitest. Unit and E2E configs enable `restoreMocks` and `clearMocks`; do not duplicate automatic cleanup. `clearMocks` clears call history, not implementations; use targeted reset/restoration when needed. Do not enable blanket `resetMocks`.
 - Await asynchronous work explicitly; avoid arbitrary sleeps and real credentials. Restore environment changes, fake timers, spies, and other resources not covered by automatic cleanup, even on failure.
@@ -48,7 +48,7 @@
 
 - Keep unit-suite `*.spec.ts` files next to the code or configuration they test. Reserve `test/` for the E2E suite, contract tests, and shared test-support code.
 - Follow the import conventions in [Architecture](architecture.md#layer-isolation). Test code may reach concrete implementations, internal ports/writers, schemas, or infrastructure clients only to test the targeted contract or for setup, independent observation, fault injection, or cleanup. Do not bypass the architectural boundary whose behavior is being verified; production code must not import test code.
-- Keep executable import restrictions and the architectural guide aligned when changing test boundaries; do not bypass the existing ESLint rules.
+- Specs are entry points and must not be imported.
 
 ## Unit Tests
 
@@ -73,41 +73,42 @@
 ### Isolation & Execution
 
 - Use deterministic data and controlled time; avoid unseeded randomness.
-- Run unit test files in parallel and test cases within each file sequentially. Do not enable in-file concurrency; tests must remain independent of execution order.
+- Run unit test files in parallel and test cases within each file sequentially.
 
 ## E2E Tests
 
 ### What to Test
 
 - Test every production HTTP endpoint across all behaviorally distinct scenarios: success, valid/invalid payloads, required/optional fields, boundary values, authentication, authorization, relevant headers, failures, and retry/concurrency behavior where applicable. Include persistence, audit, jobs, and external effects when they form part of the contract.
-- Test core capabilities and cross-module workflows separately when they own independent integration guarantees: HTTP middleware/guards/pipes/filters/interceptors, sessions, rate limiting, caching, transactions, idempotency, queues, storage, audit, and observability. Use real HTTP for HTTP guarantees and production ports/adapters for non-HTTP guarantees.
+- Test core capabilities and cross-module workflows separately when they own independent integration guarantees.
 - Do not mirror every source file or repeat unit-level scenarios without an additional integration guarantee. Test each distinct guarantee at the boundary that owns it; endpoint tests must still verify their own contract and wiring.
 
 ### Application & Lifecycle
 
-- Bootstrap API tests through a shared `createTestApp` factory using production `AppModule`, Fastify adapter configuration, and the same shared `configureApplication` bootstrap as production. Preserve production modules, guards, pipes, interceptors, filters, middleware, hooks, routing, versioning, logging, and security policies. Test-specific configuration may select isolated infrastructure and external test doubles, not change the guarantee under test.
-- Prefer one app per test file via `beforeAll` and close it in `afterAll`. Create fresh apps when configuration, provider overrides, application state, or multi-instance behavior requires them. Use `beforeEach` for shared scenario setup and the test body for scenario-specific setup. Infrastructure-only tests may load the relevant production modules without a full HTTP app.
+- Call `TestApp.registerForSuite()` once per E2E file that starts the full application. It resets shared state before each scenario, opens a fresh app, and closes it after the scenario hooks even if the test fails.
+- Use the production `AppModule`, Fastify adapter, and shared application bootstrap for HTTP E2E tests.
+- Use `TestApp.startSecondApp()` only while the primary app is running. Await shutdown of any test module or second app you open in a `finally` block.
 - Prefer production endpoints. Test-only controllers may trigger technical/framework behavior that cannot reasonably be exercised through existing endpoints; keep them under `test/`, use applicable production policies, and never implement alternative business logic or expose test routes in production.
 
 ### HTTP & Validation
 
 These rules also apply to contract tests that verify HTTP validation.
 
-- Use Supertest over real HTTP to an application listening on an OS-assigned loopback port. Do not use `app.inject()` or direct controller calls for API E2E tests.
+- Send Vitest API E2E requests with `supertest(await testApp.getUrl())`. Resolve the URL once per scenario after the app starts on an OS-assigned loopback port. Do not use `app.inject()` or direct controller calls.
 - Exercise HTTP-contract validation through the real Nest HTTP pipeline so decorators, transformation, whitelist behavior, and relevant pipe configuration are tested together; do not rely on DTO-class unit tests alone.
 - Validation tests must verify which inputs are accepted or rejected, the returned HTTP status, and the error response shape. Assert exact error messages only when message generation itself is the behavior under test.
-- Use the production-generated OpenAPI contract. Verify each endpoint's documented parameters, request schemas, authentication requirements, response statuses, relevant headers, and response schemas against actual HTTP behavior; automate schema validation of valid requests and actual responses, and assert rejection of invalid requests. Keep independent behavior assertions so matching documentation and implementation errors cannot pass unnoticed. Preserve existing Spectral and Schemathesis checks.
+- Verify response JSON against the generated OpenAPI document with the shared Vitest assertions. Pass the response DTO class for its component schema and specify the endpoint's API version when it differs from `DEFAULT_API_VERSION`. For paginated responses, validate the pagination DTO and the items separately using their respective DTO classes. Keep independent scenario assertions, invalid-request coverage, and the separate Spectral and Schemathesis checks.
 
 ### Mock Management
 
 - Keep production application logic, authorization/authentication, persistence, and infrastructure mechanisms real. Override only external dependencies outside the guarantee (e.g., email delivery or telemetry) or inject targeted faults. Unprovisioned dependencies must fail on unexpected use; never silently simulate success.
-- Prefer typed provider overrides and targeted spies. Do not install global mocks or leak mock state between tests. Use fresh scenario-specific doubles; where an app retains a double across tests, restore its implementation and isolate its call history before each scenario. Recreate the app if isolation cannot be guaranteed.
+- Prefer typed provider overrides and targeted spies. Set up spies in the scenario or in `beforeEach` when multiple scenarios share the setup.
 
 ### Infrastructure
 
-- Use CI-provisioned real PostgreSQL, Redis, pg-boss, and S3-compatible storage for the guarantees that depend on them. Use the same test infrastructure lifecycle locally; allocate an isolated stack per run, not per scenario. Prepare schemas and infrastructure metadata before running tests.
-- Exercise infrastructure through production ports/adapters. Direct database, Redis, SDK, or provider-client access is acceptable only when the test intentionally targets that adapter or needs independent observation, fault injection, setup, or cleanup.
-- For storage tests, exercise the production storage contract. Local S3-compatible infrastructure validates application behavior, not AWS parity; real AWS acceptance requires an explicit isolated opt-in target.
+- Use one disposable PostgreSQL, Redis, and S3-compatible stack dedicated to each run. Vitest and Schemathesis share it. Prepare the application schema and test bucket before running tests. The first queue-enabled test module initializes pg-boss. Remove CI infrastructure even on failure.
+- Run the [E2E workflow](../.github/workflows/e2e-test.yml) locally with `npm run ci:local`, or run `npm run test:e2e` against an equivalent stack using `.env.test`. Stop development services that share the configured ports and verify the endpoints and bucket belong to the test stack before a manual run.
+- Verify AWS-specific behavior against an explicitly selected, isolated AWS target.
 
 ### Test Data & Fixtures
 
@@ -121,10 +122,11 @@ These rules also apply to contract tests that verify HTTP validation.
 
 ### Isolation & Cleanup
 
-- Use one disposable, test-exclusive infrastructure stack per run. Reset relevant persistent state to a known baseline before each test through a shared cleanup mechanism; do not require per-record deletion in each scenario. Close or restore scenario-owned resources in `afterEach`, close apps/modules in `afterAll`, and remove the stack at run end even on failure. Start other suites that reuse the stack from a clean baseline.
-- Centralize destructive cleaners in `test/shared/`; reuse/refactor existing cleaner logic, but remove test-only destructive providers from production wiring. Cover PostgreSQL, Redis cache/session/rate-limit stores, pg-boss jobs, and storage. Verify exclusive test ownership and target identity before destructive operations; `NODE_ENV=test` alone is insufficient. Never flush or truncate shared/non-test infrastructure.
-- Quiesce in-flight requests, workers, timers, and background jobs before resetting state; restore normal production behavior before the next scenario. Preserve migration records, queue schema/metadata and required baseline configuration; reset only scenario data/jobs. Clean storage objects and incomplete uploads within test-owned buckets/prefixes. Attempt all necessary cleanup and surface failures; do not continue on a dirty baseline.
-- For rate-limit tests, isolate counter state per application/test unless shared quota is specifically the behavior under test. Build tracker identities the same way production does, and when testing shared or cross-instance limits, use the real distributed counter implementation and Redis rather than mocks.
+- In suites that exercise production modules directly, call `TestCleaner.registerForSuite()` before registering module setup hooks. Open and close the module for each scenario.
+- Reset shared data while all scenario apps are closed. Reuse cleaner connections within each file and close them in `afterAll`. Each app or fixture owns and closes its clients. Let Nest's production shutdown hooks stop pg-boss.
+- Keep destructive cleaners in `test/shared/cleanup/`. Clear application rows, pg-boss jobs, Redis cache/session/rate-limit stores, and test-bucket objects and incomplete uploads. Preserve migration records, queue schemas and definitions, and required baseline configuration.
+- Fail the run if shutdown or reset fails or a write outcome remains uncertain.
+- For rate-limit tests, use production tracker identities, counter keys, and the real Redis-backed counter. Applications using the same Redis store within a scenario share quotas for matching counter keys.
 
 ### Async Operations & Timing
 
@@ -136,4 +138,5 @@ These rules also apply to contract tests that verify HTTP validation.
 
 ### Placement
 
-- Mirror `src/` under `test/` by source ownership and role; place endpoint suites beside the mirrored controller path, and core or cross-module integration suites under the owning source path. Use `*.e2e-spec.ts`; do not create a parallel `test/api/` hierarchy or require a test file per source file. Keep shared test infrastructure under `test/shared/` and test-specific fixtures near their suites.
+- Mirror source ownership and roles under `test/`. Place endpoint suites at the mirrored controller path and core or cross-module suites under their owning source path. Keep shared infrastructure and cross-owner fixtures in `test/shared/` and suite-local fixtures near their suites.
+- Use `<source-file-name>.e2e-spec.ts` for suites targeting a source file, keeping its role suffix. Use descriptive kebab-case names ending in `.e2e-spec.ts` for workflows and independent integration guarantees.

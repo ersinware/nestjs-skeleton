@@ -82,12 +82,12 @@ describe('DatabaseModule', () => {
         ['unset', {}],
         ['blank', { [ENV.DATABASE_REPLICA_URL]: '' }],
     ] as const)('shares the primary client, probe, and pool when the replica URL is %s', async (_, overrides) => {
-        const fixture = await createModule(overrides),
-            primary = fixture.get<ReturnType<typeof drizzle>>(TOKEN_DATABASE_CLIENT),
+        const module = await createModule(overrides),
+            primary = module.get<ReturnType<typeof drizzle>>(TOKEN_DATABASE_CLIENT),
             endPrimary = vi.spyOn(primary.$client, 'end');
 
-        expect(fixture.get(TOKEN_DATABASE_REPLICA_CLIENT)).toBe(primary);
-        expect(fixture.get(TOKEN_DATABASE_REPLICA_HEALTH_PORT)).toBe(fixture.get(TOKEN_DATABASE_HEALTH_PORT));
+        expect(module.get(TOKEN_DATABASE_REPLICA_CLIENT)).toBe(primary);
+        expect(module.get(TOKEN_DATABASE_REPLICA_HEALTH_PORT)).toBe(module.get(TOKEN_DATABASE_HEALTH_PORT));
 
         await closeModule();
 
@@ -99,9 +99,9 @@ describe('DatabaseModule', () => {
         ['primary limit', {}, 5],
     ] as const)('configures a separate replica pool with the %s and closes both pools', async (_, overrides, max) => {
         const replicaUrl = 'postgres://replica.invalid/test',
-            fixture = await createModule({ [ENV.DATABASE_REPLICA_URL]: replicaUrl, ...overrides }),
-            primary = fixture.get<ReturnType<typeof drizzle>>(TOKEN_DATABASE_CLIENT),
-            replica = fixture.get<ReturnType<typeof drizzle>>(TOKEN_DATABASE_REPLICA_CLIENT),
+            module = await createModule({ [ENV.DATABASE_REPLICA_URL]: replicaUrl, ...overrides }),
+            primary = module.get<ReturnType<typeof drizzle>>(TOKEN_DATABASE_CLIENT),
+            replica = module.get<ReturnType<typeof drizzle>>(TOKEN_DATABASE_REPLICA_CLIENT),
             endPrimary = vi.spyOn(primary.$client, 'end'),
             endReplica = vi.spyOn(replica.$client, 'end');
 
@@ -109,7 +109,7 @@ describe('DatabaseModule', () => {
         expect(replica.$client).not.toBe(primary.$client);
         expect(replica.$client.options).toMatchObject({ connectionString: replicaUrl, max });
         expect(primary.$client.options).toMatchObject({ connectionString: 'postgres://primary.invalid/test', max: 5 });
-        expect(fixture.get(TOKEN_DATABASE_REPLICA_HEALTH_PORT)).not.toBe(fixture.get(TOKEN_DATABASE_HEALTH_PORT));
+        expect(module.get(TOKEN_DATABASE_REPLICA_HEALTH_PORT)).not.toBe(module.get(TOKEN_DATABASE_HEALTH_PORT));
 
         await closeModule();
 
@@ -118,12 +118,12 @@ describe('DatabaseModule', () => {
     });
 
     it('keeps configured replica reads and health checks on the replica pool inside an ambient transaction', async () => {
-        const fixture = await createModule({
+        const module = await createModule({
                 [ENV.DATABASE_REPLICA_URL]: 'postgres://replica.invalid/test',
             }),
-            replica = fixture.get<ReturnType<typeof drizzle>>(TOKEN_DATABASE_REPLICA_CLIENT),
+            replica = module.get<ReturnType<typeof drizzle>>(TOKEN_DATABASE_REPLICA_CLIENT),
             primaryQuery = vi
-                .spyOn(fixture.get<ReturnType<typeof drizzle>>(TOKEN_DATABASE_CLIENT).$client, 'query')
+                .spyOn(module.get<ReturnType<typeof drizzle>>(TOKEN_DATABASE_CLIENT).$client, 'query')
                 .mockRejectedValue(new Error('Unexpected query on the primary pool')),
             replicaQuery = vi
                 .spyOn<
@@ -146,7 +146,7 @@ describe('DatabaseModule', () => {
         await runInDatabaseTransactionContext(drizzle.mock(), async () => {
             await expect(replica.execute(sql`SELECT 42 AS value`)).resolves.toHaveProperty('rows', [{ value: 42 }]);
             await expect(
-                fixture.get<IDatabaseHealthPort>(TOKEN_DATABASE_REPLICA_HEALTH_PORT).ping(),
+                module.get<IDatabaseHealthPort>(TOKEN_DATABASE_REPLICA_HEALTH_PORT).ping(),
             ).resolves.toBeUndefined();
         });
 

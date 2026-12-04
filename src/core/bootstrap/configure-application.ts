@@ -1,18 +1,34 @@
 /**
  * @file configure-application.ts
- * @description Shared HTTP bootstrap configuration for production and contract-test applications.
+ * @description Shared HTTP bootstrap configuration for production and test applications.
  */
 
 import { VersioningType } from '@nestjs/common';
-import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { apiReference } from '@scalar/nestjs-api-reference';
 import { IncomingMessage, ServerResponse } from 'http';
 import { Logger } from 'nestjs-pino';
-import { ACTIVE_VERSIONS, GLOBAL_PREFIX, ROUTE_DOCS, VERSION_1, VERSION_PREFIX } from 'src/core/config';
+import {
+    ACTIVE_VERSIONS,
+    DEFAULT_API_VERSION,
+    GLOBAL_PREFIX,
+    resolveTrustProxy,
+    ROUTE_DOCS,
+    VERSION_PREFIX,
+} from 'src/core/config';
 import { createSwaggerDocument } from 'src/core/doc';
 import { createHttpCacheHook } from 'src/core/http';
 import { auditContextHook } from 'src/core/observability/audit';
 import { TOKEN_HASHING_PORT, type IHashingPort } from 'src/core/security/hashing';
+
+/**
+ * Creates the application adapter with the same proxy trust policy for every HTTP entry point.
+ *
+ * @returns A new Fastify adapter.
+ */
+export function createApplicationAdapter(): FastifyAdapter {
+    return new FastifyAdapter({ trustProxy: resolveTrustProxy() });
+}
 
 /**
  * Applies HTTP hooks, routing, logging, shutdown hooks and API documentation before initialization.
@@ -31,7 +47,7 @@ export function configureApplication(app: NestFastifyApplication) {
         .addHook('onSend', createHttpCacheHook(app.get<IHashingPort>(TOKEN_HASHING_PORT)));
 
     app.enableShutdownHooks()
-        .enableVersioning({ type: VersioningType.URI, defaultVersion: VERSION_1, prefix: VERSION_PREFIX })
+        .enableVersioning({ type: VersioningType.URI, defaultVersion: DEFAULT_API_VERSION, prefix: VERSION_PREFIX })
         .setGlobalPrefix(GLOBAL_PREFIX)
         .useLogger(app.get(Logger));
 
@@ -58,6 +74,7 @@ function setupDocumentation(app: NestFastifyApplication) {
             ) => {
                 if (typeof res.send !== 'function') {
                     res.send = (body: unknown) => {
+                        res.setHeader('Content-Type', 'text/html; charset=utf-8');
                         res.end(body as string);
 
                         return res;

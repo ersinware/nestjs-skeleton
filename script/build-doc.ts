@@ -10,8 +10,8 @@ import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify
 import * as fs from 'fs';
 import * as path from 'path';
 import { AppModule } from 'src/app.module';
-import { ACTIVE_VERSIONS, GLOBAL_PREFIX, VERSION_1 } from 'src/core/config';
-import { createSwaggerDocument, generateStaticScalarHtml, VERSION_CONFIG } from 'src/core/doc';
+import { ACTIVE_VERSIONS, DEFAULT_API_VERSION, GLOBAL_PREFIX } from 'src/core/config';
+import { createSwaggerDocument, generateStaticScalarHtml, getSwaggerJsonFilename, VERSION_CONFIG } from 'src/core/doc';
 import type { LogPayload } from 'src/core/observability/logger';
 
 /**
@@ -30,7 +30,9 @@ async function bootstrap() {
 
         const logger = new NestLogger('BuildSwagger');
 
-        app.enableVersioning({ type: VersioningType.URI, defaultVersion: VERSION_1 }).setGlobalPrefix(GLOBAL_PREFIX);
+        app.enableVersioning({ type: VersioningType.URI, defaultVersion: DEFAULT_API_VERSION }).setGlobalPrefix(
+            GLOBAL_PREFIX,
+        );
 
         const docsDir = path.join(process.cwd(), 'dist', 'docs');
         if (!fs.existsSync(docsDir)) {
@@ -38,7 +40,7 @@ async function bootstrap() {
         }
 
         ACTIVE_VERSIONS.forEach((version) => {
-            const jsonFilename = `swagger-v${version}.json`,
+            const jsonFilename = getSwaggerJsonFilename(version),
                 htmlFilename = `docs-v${version}.html`,
                 specJson = JSON.stringify(createSwaggerDocument(app!, version), null, 2);
 

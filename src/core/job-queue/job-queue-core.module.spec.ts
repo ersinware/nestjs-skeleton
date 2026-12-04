@@ -143,8 +143,8 @@ describe('JobQueueCoreModule', () => {
     });
 
     it('reports unexpected client errors and suppresses recognized connection failures', async () => {
-        const fixture = await createModule(Environment.TEST),
-            client = fixture.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT),
+        const module = await createModule(Environment.TEST),
+            client = module.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT),
             unexpected = new Error('Unexpected queue failure.');
 
         client.emit('error', Object.assign(new Error('Connection lost.'), { code: 'ECONNRESET' }));
@@ -206,14 +206,14 @@ describe('JobQueueCoreModule', () => {
     });
 
     it('closes the pool even when graceful shutdown fails', async () => {
-        const fixture = await createModule(Environment.TEST),
+        const moduleToClose = await createModule(Environment.TEST),
             error = new Error('Worker shutdown failed.');
 
         stop.mockRejectedValueOnce(error);
 
         // Exercise the real Nest shutdown hook installed by the module.
         module = undefined;
-        await expect(fixture.close()).rejects.toBe(error);
+        await expect(moduleToClose.close()).rejects.toBe(error);
 
         expect(stop).toHaveBeenCalledExactlyOnceWith({ graceful: true, timeout: 30_000 });
         expect(close).toHaveBeenCalledTimes(1);

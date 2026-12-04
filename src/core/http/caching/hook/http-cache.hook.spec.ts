@@ -33,18 +33,6 @@ describe('createHttpCacheHook', () => {
          */
         hook: onSendHookHandler;
 
-    beforeEach(() => {
-        hmacSha256 = vi.fn<IHashingPort['hmacSha256']>().mockReturnValue(digest);
-        done = vi.fn<(error?: Error | null, payload?: unknown) => void>();
-        hook = createHttpCacheHook({
-            hmacSha256,
-            hashPassword: vi.fn<IHashingPort['hashPassword']>(),
-            verifyPassword: vi.fn<IHashingPort['verifyPassword']>(),
-            simulatePasswordVerify: vi.fn<IHashingPort['simulatePasswordVerify']>(),
-            verifyHmacSha256: vi.fn<IHashingPort['verifyHmacSha256']>(),
-        });
-    });
-
     /**
      * Runs the production hook against the inputs and reply operations it uses.
      *
@@ -104,6 +92,18 @@ describe('createHttpCacheHook', () => {
         return { statusCode: reply.statusCode, headers };
     }
 
+    beforeEach(() => {
+        hmacSha256 = vi.fn<IHashingPort['hmacSha256']>().mockReturnValue(digest);
+        done = vi.fn<(error?: Error | null, payload?: unknown) => void>();
+        hook = createHttpCacheHook({
+            hmacSha256,
+            hashPassword: vi.fn<IHashingPort['hashPassword']>(),
+            verifyPassword: vi.fn<IHashingPort['verifyPassword']>(),
+            simulatePasswordVerify: vi.fn<IHashingPort['simulatePasswordVerify']>(),
+            verifyHmacSha256: vi.fn<IHashingPort['verifyHmacSha256']>(),
+        });
+    });
+
     it.each([
         { statusCode: HttpStatus.OK },
         { statusCode: HttpStatus.FORBIDDEN, policy: HttpCachePolicy.PRIVATE_REVALIDATE },
@@ -159,6 +159,18 @@ describe('createHttpCacheHook', () => {
             expect(done).toHaveBeenCalledExactlyOnceWith(null, null);
         },
     );
+
+    it('leaves the payload with Fastify when a HEAD validator matches', () => {
+        const { headers, statusCode } = runHook({
+            method: 'HEAD',
+            policy: HttpCachePolicy.PRIVATE_REVALIDATE,
+            ifNoneMatch: etag,
+        });
+
+        expect(statusCode).toBe(HttpStatus.NOT_MODIFIED);
+        expect(headers.get('etag')).toBe(etag);
+        expect(done).toHaveBeenCalledExactlyOnceWith();
+    });
 
     it('sends the representation when the client has no validator', () => {
         const { headers, statusCode } = runHook({ policy: HttpCachePolicy.PRIVATE_REVALIDATE });
