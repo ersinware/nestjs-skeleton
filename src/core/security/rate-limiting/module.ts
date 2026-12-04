@@ -7,7 +7,7 @@ import { Inject, Module, OnApplicationBootstrap, OnApplicationShutdown } from '@
 import { ConfigService } from '@nestjs/config';
 import { DiscoveryModule } from '@nestjs/core';
 import type { RedisClientType } from 'redis';
-import { LoggerModule, TOKEN_LOGGER_PORT } from 'src/core/observability/logger';
+import { LoggerModule } from 'src/core/observability/logger';
 import { HashingModule } from 'src/core/security/hashing';
 import { IpTrackerResolverAdapter } from 'src/core/security/rate-limiting/adapter/ip-tracker-resolver.adapter';
 import { PrincipalTrackerResolverAdapter } from 'src/core/security/rate-limiting/adapter/principal-tracker-resolver.adapter';
@@ -37,7 +37,7 @@ import { RateLimitTrackerSource } from 'src/core/security/rate-limiting/rate-lim
     providers: [
         {
             provide: TOKEN_RATE_LIMIT_CONNECTION,
-            inject: [ConfigService, TOKEN_LOGGER_PORT],
+            inject: [ConfigService],
             useFactory: createRateLimitRedisClient,
         },
         { provide: TOKEN_RATE_LIMIT_COUNTER_PORT, useClass: RateLimitCounterAdapter },
@@ -77,7 +77,6 @@ export class RateLimitingModule implements OnApplicationBootstrap, OnApplication
      * Starts background connection/reconnection without blocking startup on dependency availability.
      */
     onApplicationBootstrap() {
-        // node-redis emits connection errors to the factory's episode logger; reconnect remains active.
         void this.redis.connect().catch(() => {});
     }
 

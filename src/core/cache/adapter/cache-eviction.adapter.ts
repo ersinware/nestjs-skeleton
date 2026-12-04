@@ -7,6 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import Redis from 'ioredis';
 import { TOKEN_CACHE_CONNECTION } from 'src/core/cache/cache-connection.token';
 import type { ICacheEvictionPort } from 'src/core/cache/port/cache-eviction.port';
+import { translateRedisFailure } from 'src/core/redis';
 import { SystemException } from 'src/shared/exception';
 
 /**
@@ -33,6 +34,10 @@ export class CacheEvictionAdapter implements ICacheEvictionPort {
             });
         }
 
-        await this.redis.del(key);
+        try {
+            await this.redis.del(key);
+        } catch (error) {
+            throw translateRedisFailure(error);
+        }
     }
 }

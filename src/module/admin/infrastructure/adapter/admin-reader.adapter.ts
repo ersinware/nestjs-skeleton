@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, gt, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { TOKEN_DATABASE_CLIENT, translateConnectionFailure } from 'src/core/database';
+import { TOKEN_DATABASE_CLIENT, translateDatabaseFailure } from 'src/core/database';
 import { type IGetAdminCredentialsByEmailPort } from 'src/module/admin/application/query/get-admin-credentials-by-email/port';
 import { type GetAdminCredentialsByEmailResult } from 'src/module/admin/application/query/get-admin-credentials-by-email/query';
 import type { IGetAdminEmailChangeNotificationRecipientPort } from 'src/module/admin/application/query/get-admin-email-change-notification-recipient/port';
@@ -54,7 +54,7 @@ export class AdminReaderAdapter
      * @returns The admin projection, or null when no non-deleted admin exists
      */
     async getById(id: string): Promise<GetFreshAdminByIdResult | null> {
-        try {
+        return this.run(async () => {
             return (
                 (
                     await this.database
@@ -72,9 +72,7 @@ export class AdminReaderAdapter
                         .limit(1)
                 )[0] ?? null
             );
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -84,7 +82,7 @@ export class AdminReaderAdapter
      * @returns The credentials, or null when no non-deleted admin exists
      */
     async getCredentialsByEmail(email: string): Promise<GetAdminCredentialsByEmailResult | null> {
-        try {
+        return this.run(async () => {
             return (
                 (
                     await this.database
@@ -100,9 +98,7 @@ export class AdminReaderAdapter
                         .limit(1)
                 )[0] ?? null
             );
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -113,7 +109,7 @@ export class AdminReaderAdapter
      * @returns The invitation details, or null when delivery is no longer allowed
      */
     async getInviteRecipient(id: string, inviteId: string): Promise<GetAdminInviteRecipientResult | null> {
-        try {
+        return this.run(async () => {
             return ((
                 await this.database
                     .select({
@@ -140,9 +136,7 @@ export class AdminReaderAdapter
                     )
                     .limit(1)
             )[0] ?? null) as GetAdminInviteRecipientResult | null;
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -153,7 +147,7 @@ export class AdminReaderAdapter
      * @returns The session version, or null when no row exists
      */
     async getSessionVersion(id: string): Promise<GetAdminSessionVersionResult | null> {
-        try {
+        return this.run(async () => {
             return (
                 (
                     await this.database
@@ -163,9 +157,7 @@ export class AdminReaderAdapter
                         .limit(1)
                 )[0] ?? null
             );
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -176,7 +168,7 @@ export class AdminReaderAdapter
      * @returns Current token claims, or null when refresh is not allowed
      */
     async getRefreshState(id: string, tokenSessionVersion: number): Promise<GetAdminRefreshStateResult | null> {
-        try {
+        return this.run(async () => {
             return (
                 (
                     await this.database
@@ -196,9 +188,7 @@ export class AdminReaderAdapter
                         .limit(1)
                 )[0] ?? null
             );
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -208,15 +198,13 @@ export class AdminReaderAdapter
      * @returns Result indicating whether the address is already held
      */
     async isEmailInUse(email: string): Promise<IsAdminEmailInUseResult> {
-        try {
+        return this.run(async () => {
             return {
                 isInUse:
                     (await this.database.select({ id: admin.id }).from(admin).where(eq(admin.email, email)).limit(1))
                         .length > 0,
             };
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -230,7 +218,7 @@ export class AdminReaderAdapter
         id: string,
         deliveryId: string,
     ): Promise<GetAdminEmailConfirmationRecipientResult | null> {
-        try {
+        return this.run(async () => {
             return ((
                 await this.database
                     .select({
@@ -258,9 +246,7 @@ export class AdminReaderAdapter
                     )
                     .limit(1)
             )[0] ?? null) as GetAdminEmailConfirmationRecipientResult | null;
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -272,7 +258,7 @@ export class AdminReaderAdapter
     async getEmailChangeNotificationRecipient(
         id: string,
     ): Promise<GetAdminEmailChangeNotificationRecipientResult | null> {
-        try {
+        return this.run(async () => {
             return (
                 (
                     await this.database
@@ -285,8 +271,20 @@ export class AdminReaderAdapter
                         .limit(1)
                 )[0] ?? null
             );
+        });
+    }
+
+    /**
+     * Translates database availability failures for this adapter's operations.
+     *
+     * @param operation Database work to await.
+     * @returns The result of the operation.
+     */
+    private async run<T>(operation: () => Promise<T>): Promise<T> {
+        try {
+            return await operation();
         } catch (error) {
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
     }
 }

@@ -13,9 +13,10 @@ export const HealthIndicatorDescription = {
     memory_rss: 'Resident set size memory usage.',
     database: 'Primary database connectivity.',
     database_replica: 'Read-replica connectivity; uses the primary when no replica is configured.',
-    cache: 'Cache connectivity.',
     session: 'Session store connectivity.',
     rate_limit: 'Rate-limit store connectivity.',
+    cache: 'Cache connectivity.',
+    storage: 'Object storage bucket access.',
 } as const satisfies Record<HealthIndicatorKey, string>;
 
 /**
@@ -31,9 +32,10 @@ export function createHealthyIndicatorProperties(): Readonly<
         memory_rss: createHealthyIndicator(HealthIndicatorDescription.memory_rss),
         database: createHealthyIndicator(HealthIndicatorDescription.database),
         database_replica: createHealthyIndicator(HealthIndicatorDescription.database_replica),
-        cache: createHealthyIndicator(HealthIndicatorDescription.cache),
         session: createHealthyIndicator(HealthIndicatorDescription.session),
         rate_limit: createHealthyIndicator(HealthIndicatorDescription.rate_limit),
+        cache: createHealthyIndicator(HealthIndicatorDescription.cache),
+        storage: createHealthyIndicator(HealthIndicatorDescription.storage),
     };
 }
 

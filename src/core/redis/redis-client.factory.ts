@@ -1,18 +1,15 @@
 /**
  * @file redis-client.factory.ts
- * @description Factory building configured Redis clients with per-episode connection-transition logging.
- * Shared by concerns using ioredis, including cache and session state.
+ * @description Creates configured ioredis clients for the cache and session store.
  */
 
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
-import { ConnectionLogMessage, type ILoggerPort } from 'src/core/observability/logger';
 
 /**
  * Creates a configured Redis client instance.
  *
  * @param configService The config service instance.
- * @param logger The logger service instance.
  * @param env.host Configuration key for the Redis hostname or IP address.
  * @param env.port Configuration key for the Redis TCP port.
  * @param env.password Configuration key for the Redis password; an empty value disables authentication.
@@ -22,12 +19,10 @@ import { ConnectionLogMessage, type ILoggerPort } from 'src/core/observability/l
  * @param env.commandTimeout Configuration key for the command response timeout in seconds.
  * @param options.enableOfflineQueue Whether commands may queue before the connection is ready.
  * @param options.autoResendUnfulfilledCommands Whether unanswered commands may be replayed after reconnect.
- * @param token The injection token the client is provided under; its description names the client in logs.
  * @returns The initialized Redis client instance.
  */
 export function createRedisClient(
     configService: ConfigService,
-    logger: ILoggerPort,
     env: {
         readonly host: string;
         readonly port: string;
@@ -37,14 +32,12 @@ export function createRedisClient(
         readonly maxRetriesPerRequest: string;
         readonly commandTimeout: string;
     },
-    token: symbol,
     options: {
         readonly enableOfflineQueue?: boolean;
         readonly autoResendUnfulfilledCommands?: boolean;
     } = {},
 ): Redis {
-    const clientName = token.description ?? token.toString(),
-        password = configService.getOrThrow<string>(env.password),
+    const password = configService.getOrThrow<string>(env.password),
         redis = new Redis({
             ...options,
             host: configService.getOrThrow<string>(env.host),
@@ -57,38 +50,8 @@ export function createRedisClient(
             commandTimeout: configService.getOrThrow<number>(env.commandTimeout) * 1000,
         });
 
-    // One log per outage episode, gated on a per-client transition flag: ioredis re-emits 'error' on
-    // every reconnect attempt while the server is unreachable, so logging each one floods during an
-    // outage. No Sentry here — dependency availability alarms are the pager;
-    // this pair of transition logs is only the forensic breadcrumb that names the cause and the recovery.
-    let isDown = false;
-
-    redis.on('error', (error: Error) => {
-        if (isDown) {
-            return;
-        }
-
-        isDown = true;
-        logger.warn({
-            class: createRedisClient.name,
-            method: `${clientName}.on(error)`,
-            message: ConnectionLogMessage.LOST,
-            error,
-        });
-    });
-
-    redis.on('ready', () => {
-        if (!isDown) {
-            return;
-        }
-
-        isDown = false;
-        logger.info({
-            class: createRedisClient.name,
-            method: `${clientName}.on(ready)`,
-            message: ConnectionLogMessage.RESTORED,
-        });
-    });
+    // ioredis writes unhandled error events directly to stderr.
+    redis.on('error', () => {});
 
     return redis;
 }

@@ -22,7 +22,7 @@ import { TOKEN_S3_CLIENT } from 'src/core/storage/storage-client.token';
 import { ExceptionKind } from 'src/shared/exception';
 import { putAndDropResponse, runWithDroppedS3Responses } from 'test/core/storage/adapter/storage-response-loss.fixture';
 import { TestCleaner } from 'test/shared/cleanup/test.cleaner';
-import { createTestModule } from 'test/shared/test-module';
+import { createTestConfigModule, createTestModule } from 'test/shared/test-module';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 describe('S3StorageAdapter through the storage port', { timeout: 30_000 }, () => {
@@ -93,7 +93,7 @@ describe('S3StorageAdapter through the storage port', { timeout: 30_000 }, () =>
     }
 
     beforeEach(async () => {
-        module = await createTestModule({ imports: [StorageModule], init: false });
+        module = await createTestModule({ imports: [createTestConfigModule(), StorageModule], init: false });
         storagePort = module.get<IStoragePort>(TOKEN_STORAGE_PORT);
     });
 

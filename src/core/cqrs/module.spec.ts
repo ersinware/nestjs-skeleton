@@ -5,7 +5,7 @@
 
 import { Module } from '@nestjs/common';
 import { Command, CommandHandler, Query, QueryHandler, type ICommandHandler, type IQueryHandler } from '@nestjs/cqrs';
-import { Test, type TestingModule } from '@nestjs/testing';
+import type { TestingModule } from '@nestjs/testing';
 import { context, trace, type SpanContext } from '@opentelemetry/api';
 import { node, tracing } from '@opentelemetry/sdk-node';
 import { CacheModule, TOKEN_CACHE_PORT, type ICachePort } from 'src/core/cache';
@@ -19,7 +19,19 @@ import {
     TOKEN_ERROR_REPORTER_PORT,
     type IErrorReporterPort,
 } from 'src/core/observability/error-reporter';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
+import { createTestModule } from 'test/shared/test-module';
+import {
+    afterAll,
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+    type Mock,
+    type MockInstance,
+} from 'vitest';
 
 describe('CqrsPipelineModule', () => {
     /**
@@ -118,7 +130,7 @@ describe('CqrsPipelineModule', () => {
          */
         get: MockInstance<ICachePort['get']>,
         /**
-         * Hosts the production pipeline registrations and the fixture handlers.
+         * Owns the current scenario's Nest providers.
          */
         module: TestingModule;
 
@@ -132,7 +144,7 @@ describe('CqrsPipelineModule', () => {
         await tracerProvider.shutdown();
     });
 
-    beforeEach(async ({ onTestFinished }) => {
+    beforeEach(async () => {
         evict = vi.fn<ICachePort['delete']>().mockResolvedValue(undefined);
 
         const cachePort: ICachePort = {
@@ -141,38 +153,48 @@ describe('CqrsPipelineModule', () => {
             delete: evict,
         };
 
-        module = await Test.createTestingModule({
+        module = await createTestModule({
             imports: [CqrsPipelineModule],
             providers: [ProfileQueryHandler, UpdateProfileHandler],
-        })
-            .overrideModule(CacheModule)
-            .useModule({
-                module: CacheFixtureModule,
-                providers: [{ provide: TOKEN_CACHE_PORT, useValue: cachePort }],
-                exports: [TOKEN_CACHE_PORT],
-            })
-            .overrideModule(ErrorReporterModule)
-            .useModule({
-                module: ErrorReporterFixtureModule,
-                providers: [
-                    {
-                        provide: TOKEN_ERROR_REPORTER_PORT,
-                        useValue: { report: vi.fn<IErrorReporterPort['report']>() } satisfies IErrorReporterPort,
+            moduleOverrides: [
+                {
+                    module: CacheModule,
+                    useModule: {
+                        module: CacheFixtureModule,
+                        providers: [{ provide: TOKEN_CACHE_PORT, useValue: cachePort }],
+                        exports: [TOKEN_CACHE_PORT],
                     },
-                ],
-                exports: [TOKEN_ERROR_REPORTER_PORT],
-            })
-            .compile();
-
+                },
+                {
+                    module: ErrorReporterModule,
+                    useModule: {
+                        module: ErrorReporterFixtureModule,
+                        providers: [
+                            {
+                                provide: TOKEN_ERROR_REPORTER_PORT,
+                                useValue: {
+                                    report: vi.fn<IErrorReporterPort['report']>(),
+                                } satisfies IErrorReporterPort,
+                            },
+                        ],
+                        exports: [TOKEN_ERROR_REPORTER_PORT],
+                    },
+                },
+            ],
+            init: false,
+        });
         get = vi.spyOn(cachePort, 'get');
-        onTestFinished(() => module.close());
         await module.init();
     });
 
-    it('finishes a query span on a cache hit without executing the handler', async () => {
-        get.mockResolvedValueOnce('cached profile');
+    afterEach(async () => {
+        await module?.close();
+    });
 
+    it('finishes a query span on a cache hit without executing the handler', async () => {
         const execute = vi.spyOn(module.get(ProfileQueryHandler), 'execute');
+
+        get.mockResolvedValueOnce('cached profile');
 
         await expect(module.get(QueryPipeline).execute(new ProfileQuery())).resolves.toBe('cached profile');
         expect(execute).not.toHaveBeenCalled();

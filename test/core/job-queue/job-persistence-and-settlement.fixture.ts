@@ -9,7 +9,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { TOKEN_DATABASE_CLIENT, TOKEN_TRANSACTION_PORT, type ITransactionPort } from 'src/core/database';
 import { JobQueueWorkerProfile, type IJobConsumer, type Job } from 'src/core/job-queue';
 import { TOKEN_JOB_QUEUE_WRITER_PORT, type IJobQueueWriterPort } from 'src/core/job-queue/port/job-queue-writer.port';
-import { SystemException, TerminalJobException } from 'src/shared/exception';
+import { DependencyUnavailableException, SystemException, TerminalJobException } from 'src/shared/exception';
 
 /**
  * Queue consumed inside the pg-boss transaction.
@@ -25,6 +25,11 @@ export const CHILD_QUEUE = 'test.transactional-consumer.child.queue.v1';
  * Aggregate identifier that triggers probe rollback.
  */
 export const FAILURE_AGGREGATE_ID = 'fail-after-inner-transaction';
+
+/**
+ * Non-transactional queue used to verify real retry and terminal settlement.
+ */
+export const SETTLEMENT_QUEUE = 'test.consumer.settlement.queue.v1';
 
 /**
  * Exercises application writes and child jobs inside a transactional worker.
@@ -97,11 +102,6 @@ export class TransactionalProbeConsumer implements IJobConsumer {
 }
 
 /**
- * Non-transactional queue used to verify real retry and terminal settlement.
- */
-export const SETTLEMENT_QUEUE = 'test.consumer.settlement.queue.v1';
-
-/**
  * Emits explicit failure kinds through the production worker boundary.
  */
 @Injectable()
@@ -133,6 +133,10 @@ export class SettlementProbeConsumer implements IJobConsumer {
 
         if (job.aggregateId === 'terminal') {
             return Promise.reject(new TerminalJobException('Intentional terminal failure.'));
+        }
+
+        if (job.aggregateId === 'dependency-unavailable') {
+            return Promise.reject(new DependencyUnavailableException());
         }
 
         return Promise.reject(new SystemException('Intentional retryable failure.'));

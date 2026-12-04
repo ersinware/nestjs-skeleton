@@ -51,7 +51,6 @@ describe('translateStorageError', () => {
         { name: 'RequestTimeout' },
         { name: 'SlowDown' },
         { name: 'Throttling' },
-        { name: 'AbortError' },
     ])('classifies %j as dependency unavailability', (error) => {
         const translated = translateStorageError(error, context);
 
@@ -61,6 +60,28 @@ describe('translateStorageError', () => {
 
     it('returns an unrecognized error unchanged', () => {
         const error = new TypeError('Unexpected SDK failure');
+
+        expect(translateStorageError(error, context)).toBe(error);
+    });
+
+    it('maps a wrapped transport failure and retains the original rejection', () => {
+        const error = new Error('SDK operation failed', {
+            cause: Object.assign(new Error('Connection reset'), { code: 'ECONNRESET' }),
+        });
+
+        expect(translateStorageError(error, context)).toMatchObject({
+            kind: ExceptionKind.DEPENDENCY_UNAVAILABLE,
+            cause: error,
+        });
+    });
+
+    it('propagates caller cancellation unchanged', () => {
+        const error = Object.assign(
+            new Error('Request aborted', {
+                cause: Object.assign(new Error('Connection reset'), { code: 'ECONNRESET' }),
+            }),
+            { name: 'AbortError' },
+        );
 
         expect(translateStorageError(error, context)).toBe(error);
     });

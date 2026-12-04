@@ -119,8 +119,8 @@ describe('CacheAdapter', () => {
             expect(set).toHaveBeenCalledExactlyOnceWith('profile:42', 'Ada', 'EX', 60);
         });
 
-        it('completes without a cached value on a Redis availability failure', async () => {
-            set.mockRejectedValue(new Error('Connection is closed.'));
+        it('completes without caching when Redis rejects the write at capacity', async () => {
+            set.mockRejectedValue(Object.assign(new Error('OOM command not allowed'), { name: 'ReplyError' }));
 
             await expect(adapter.set('profile:42', 'Ada', 60)).resolves.toBeUndefined();
             expect(set).toHaveBeenCalledExactlyOnceWith('profile:42', 'Ada', 'EX', 60);

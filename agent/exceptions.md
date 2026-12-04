@@ -3,9 +3,12 @@
 ## Taxonomy & Translation
 
 - Project-thrown failures use the transport-neutral taxonomy in `src/shared/exception`, never Nest HTTP exceptions. Framework-raised HTTP errors remain supported; health passthrough follows [Health Probes](http.md#health-probes).
-- Catch only cases defined by the dependency contract; rethrow everything else unchanged. Translate only at the owning boundary and preserve the caught value in `cause`, including 4xx and helper-created translations ([Adapters](data-and-state.md#adapters)).
+- Use shared PostgreSQL, Redis, and S3 error translators at adapter boundaries. Required operations surface recognized outages as `DependencyUnavailableException`. Preserve the original `cause` and let unexpected errors propagate. Health probes use raw failures. Request-path cache follows its [degradation policy](data-and-state.md#adapters).
+- Handle calls with the same failure policy in one catch per operation. Reuse a local wrapper for identical translation across operations in the same adapter. Keep operation-specific handling explicit and preserve the original failure if best-effort cleanup also fails.
 - Classify taxonomy failures structurally: use `isExceptionOfKind` for a category and `isAppException` for the taxonomy; never use `instanceof`. Native/framework/driver errors without `kind` may use `instanceof`.
-- Dependency-availability classifiers walk `cause` chains and match only known availability failures; authentication, configuration, protocol, programming, and unknown failures must not become dependency outages.
+- Dependency-availability classifiers walk `cause` chains and match only known availability failures. Keep caller cancellation, authentication, configuration, protocol, programming, and unknown failures outside outage classification.
+- Both Redis drivers share one classifier. Classify Redis server replies using explicit availability signals. Reserve transport-message matching for driver errors.
+- Treat S3 provider throttling, including HTTP 429, as dependency unavailability. The HTTP boundary maps it to 503 so it remains distinct from application rate limiting.
 - Expected business refusals use the appropriate taxonomy kind; broken/impossible internal paths use diagnostic `SystemException`. Business-rule ownership: [Data & State](data-and-state.md#data--state).
 - Keep generic message enums beside their exception classes and free of module-specific vocabulary. Inline single-use messages; shared use-case messages belong in `command.ts`/`query.ts`; other messages follow [Placement & Naming](architecture.md#placement--naming).
 

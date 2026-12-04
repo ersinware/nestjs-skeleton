@@ -36,6 +36,11 @@ const CONNECTION_FAILURE_CODES: ReadonlySet<string> = new Set([
  */
 type StorageProviderError = {
     /**
+     * Underlying transport or provider failure.
+     */
+    readonly cause?: unknown;
+
+    /**
      * Provider error name.
      */
     readonly name?: unknown;
@@ -57,6 +62,49 @@ type StorageProviderError = {
 };
 
 /**
+ * Recognizes storage availability failures in the SDK error or its cause chain.
+ *
+ * @param error SDK or transport rejection.
+ * @returns Whether the operation failed due to storage unavailability.
+ */
+export function isStorageUnavailable(error: unknown): boolean {
+    for (let current = error; typeof current === 'object' && current !== null; ) {
+        const providerError = current as StorageProviderError;
+
+        if (
+            typeof providerError.name === 'string' &&
+            ['CredentialsProviderError', 'NoSuchBucket', 'AbortError'].includes(providerError.name)
+        ) {
+            return false;
+        }
+
+        const status = providerError.$metadata?.httpStatusCode;
+
+        if (status === 429 || (typeof status === 'number' && status >= 500)) {
+            return true;
+        }
+
+        const { code } = providerError;
+
+        if (
+            (typeof code === 'string' && CONNECTION_FAILURE_CODES.has(code)) ||
+            (typeof providerError.name === 'string' &&
+                ['TimeoutError', 'RequestTimeout', 'SlowDown', 'Throttling'].includes(providerError.name))
+        ) {
+            return true;
+        }
+
+        if (typeof status === 'number') {
+            return false;
+        }
+
+        current = providerError.cause;
+    }
+
+    return false;
+}
+
+/**
  * Converts known provider failures for the adapter to throw; unknown errors keep their identity.
  *
  * @param error SDK or transport rejection.
@@ -64,46 +112,44 @@ type StorageProviderError = {
  * @returns A mapped application exception or the normalized original error.
  */
 export function translateStorageError(error: unknown, context: ExceptionContext): Error {
-    if (typeof error !== 'object' || error === null) {
+    if (error === null || typeof error !== 'object') {
         return toError(error);
     }
 
-    const _error = error as StorageProviderError,
-        name = typeof _error.name === 'string' ? _error.name : '';
+    const providerError = error as StorageProviderError,
+        name = typeof providerError.name === 'string' ? providerError.name : '';
 
-    if (name === 'NoSuchBucket' || name === 'CredentialsProviderError') {
-        return new SystemException(`Storage provider configuration failed (${name}).`, { cause: _error, context });
-    }
-
-    const status = _error.$metadata?.httpStatusCode;
-
-    if (status === 404 || name === 'NotFound' || name === 'NoSuchKey' || name === 'NoSuchUpload') {
-        return new ResourceNotFoundException(ResourceNotFoundMessage.DEFAULT, { cause: _error });
-    }
-
-    if (['InvalidPart', 'InvalidPartOrder', 'EntityTooSmall'].includes(name)) {
-        return new InvalidInputException(InvalidInputMessage.DEFAULT, { cause: _error });
-    }
-
-    if (status === 409 || status === 412 || name === 'ConditionalRequestConflict' || name === 'PreconditionFailed') {
-        return new ResourceConflictException(ResourceConflictMessage.DEFAULT, { cause: _error });
-    }
-
-    if (
-        status === 429 ||
-        (typeof status === 'number' && status >= 500) ||
-        CONNECTION_FAILURE_CODES.has(typeof _error.code === 'string' ? _error.code : '') ||
-        ['TimeoutError', 'RequestTimeout', 'SlowDown', 'Throttling', 'AbortError'].includes(name)
-    ) {
-        return new DependencyUnavailableException(DependencyUnavailableMessage.DEFAULT, { cause: _error });
-    }
-
-    if (typeof status === 'number' && status >= 400 && status < 500) {
-        return new SystemException(`Storage provider rejected the request (${status}, ${name || 'unknown'}).`, {
-            cause: _error,
+    if (['NoSuchBucket', 'CredentialsProviderError'].includes(name)) {
+        return new SystemException(`Storage provider configuration failed (${name}).`, {
+            cause: providerError,
             context,
         });
     }
 
-    return toError(_error);
+    const status = providerError.$metadata?.httpStatusCode;
+
+    if (status === 404 || ['NotFound', 'NoSuchKey', 'NoSuchUpload'].includes(name)) {
+        return new ResourceNotFoundException(ResourceNotFoundMessage.DEFAULT, { cause: providerError });
+    }
+
+    if (['InvalidPart', 'InvalidPartOrder', 'EntityTooSmall'].includes(name)) {
+        return new InvalidInputException(InvalidInputMessage.DEFAULT, { cause: providerError });
+    }
+
+    if (status === 409 || status === 412 || ['ConditionalRequestConflict', 'PreconditionFailed'].includes(name)) {
+        return new ResourceConflictException(ResourceConflictMessage.DEFAULT, { cause: providerError });
+    }
+
+    if (isStorageUnavailable(error)) {
+        return new DependencyUnavailableException(DependencyUnavailableMessage.DEFAULT, { cause: providerError });
+    }
+
+    if (typeof status === 'number' && status >= 400 && status < 500) {
+        return new SystemException(`Storage provider rejected the request (${status}, ${name || 'unknown'}).`, {
+            cause: providerError,
+            context,
+        });
+    }
+
+    return toError(providerError);
 }

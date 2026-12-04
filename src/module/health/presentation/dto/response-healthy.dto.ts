@@ -81,9 +81,10 @@ function createHealthyDetailsSchema(description: string): Readonly<Record<string
             memory_rss: { status: 'up' },
             database: { status: 'up' },
             database_replica: { status: 'up' },
-            cache: { status: 'up' },
             session: { status: 'up' },
             rate_limit: { status: 'up' },
+            cache: { status: 'up' },
+            storage: { status: 'up' },
         } satisfies Record<HealthIndicatorKey, HealthyIndicatorState>,
     };
 }

@@ -20,6 +20,7 @@ import { TOKEN_DATABASE_HEALTH_PORT, TOKEN_DATABASE_REPLICA_HEALTH_PORT } from '
 import { TOKEN_RATE_LIMIT_HEALTH_PORT, type IRateLimitHealthPort } from 'src/core/security/rate-limiting';
 import type { ISessionHealthPort } from 'src/core/security/session';
 import { TOKEN_SESSION_HEALTH_PORT } from 'src/core/security/session';
+import { TOKEN_STORAGE_HEALTH_PORT, type IStorageHealthPort } from 'src/core/storage';
 import type { ICheckReadinessPort } from 'src/module/health/application/query/check-readiness/port';
 import type { IGetHealthStatusPort } from 'src/module/health/application/query/get-health-status/port';
 import {
@@ -35,6 +36,16 @@ import { SystemException } from 'src/shared/exception';
 @Injectable()
 export class HealthReaderAdapter implements IGetHealthStatusPort, ICheckReadinessPort {
     /**
+     * Maximum heap size before the memory_heap indicator fails, in bytes.
+     */
+    private readonly heapLimitBytes: number;
+
+    /**
+     * Maximum resident set size before the memory_rss indicator fails, in bytes.
+     */
+    private readonly rssLimitBytes: number;
+
+    /**
      * Creates the adapter.
      *
      * @param health Terminus check runner.
@@ -43,76 +54,62 @@ export class HealthReaderAdapter implements IGetHealthStatusPort, ICheckReadines
      * @param configService Source of the memory limits.
      * @param databaseHealthIndicatorPort Primary database ping.
      * @param databaseReplicaHealthIndicatorPort Replica database ping.
-     * @param cacheHealthIndicatorPort Cache ping.
      * @param sessionHealthIndicatorPort Session store ping.
      * @param rateLimitHealthIndicatorPort Rate-limit store ping.
+     * @param cacheHealthIndicatorPort Cache ping.
+     * @param storageHealthIndicatorPort Storage bucket ping.
      */
     constructor(
         private readonly health: HealthCheckService,
         private readonly memory: MemoryHealthIndicator,
         private readonly healthIndicatorService: HealthIndicatorService,
-        private readonly configService: ConfigService,
+        configService: ConfigService,
         @Inject(TOKEN_DATABASE_HEALTH_PORT)
         private readonly databaseHealthIndicatorPort: IDatabaseHealthPort,
         @Inject(TOKEN_DATABASE_REPLICA_HEALTH_PORT)
         private readonly databaseReplicaHealthIndicatorPort: IDatabaseHealthPort,
-        @Inject(TOKEN_CACHE_HEALTH_PORT) private readonly cacheHealthIndicatorPort: ICacheHealthPort,
         @Inject(TOKEN_SESSION_HEALTH_PORT) private readonly sessionHealthIndicatorPort: ISessionHealthPort,
         @Inject(TOKEN_RATE_LIMIT_HEALTH_PORT) private readonly rateLimitHealthIndicatorPort: IRateLimitHealthPort,
-    ) {}
+        @Inject(TOKEN_CACHE_HEALTH_PORT) private readonly cacheHealthIndicatorPort: ICacheHealthPort,
+        @Inject(TOKEN_STORAGE_HEALTH_PORT) private readonly storageHealthIndicatorPort: IStorageHealthPort,
+    ) {
+        this.heapLimitBytes = configService.getOrThrow<number>(ENV.HEALTH_HEAP_LIMIT_MB) * 1024 * 1024;
+        this.rssLimitBytes = configService.getOrThrow<number>(ENV.HEALTH_RSS_LIMIT_MB) * 1024 * 1024;
+    }
 
     /**
      * Runs every indicator through one Terminus check.
      *
-     * On failure Terminus throws its raw `ServiceUnavailableException` — deliberately untranslated,
-     * the sole exemption to "infrastructure translates". The global filter keys on
-     * `instanceof HttpException` to decide what each health path discloses; translating here would
-     * put a normalized error body back onto the anonymous readiness probe.
+     * The global filter handles the original Terminus exception for a failed diagnostic report.
      *
      * @returns The complete healthy indicator report
      */
     async getStatus(): Promise<GetHealthStatusResult> {
         return this.toHealthyReadModel(
             await this.health.check([
-                () =>
-                    this.memory.checkHeap(
-                        'memory_heap',
-                        this.configService.getOrThrow<number>(ENV.HEALTH_HEAP_LIMIT_MB) * 1024 * 1024,
-                    ),
-                () =>
-                    this.memory.checkRSS(
-                        'memory_rss',
-                        this.configService.getOrThrow<number>(ENV.HEALTH_RSS_LIMIT_MB) * 1024 * 1024,
-                    ),
+                () => this.memory.checkHeap('memory_heap', this.heapLimitBytes),
+                () => this.memory.checkRSS('memory_rss', this.rssLimitBytes),
                 () => this.checkDependency('database', this.databaseHealthIndicatorPort),
                 () => this.checkDependency('database_replica', this.databaseReplicaHealthIndicatorPort),
-                () => this.checkDependency('cache', this.cacheHealthIndicatorPort),
                 () => this.checkDependency('session', this.sessionHealthIndicatorPort),
                 () => this.checkDependency('rate_limit', this.rateLimitHealthIndicatorPort),
+                () => this.checkDependency('cache', this.cacheHealthIndicatorPort),
+                () => this.checkDependency('storage', this.storageHealthIndicatorPort),
             ]),
         );
     }
 
     /**
-     * Runs readiness checks only; cache is intentionally excluded.
+     * Checks the memory limits and dependencies required for general API traffic.
      *
      * @remarks If any dependency is not ready, `HealthCheckService` throws and the caller
      * can map the result to readiness semantics.
      */
     async checkReadiness(): Promise<void> {
         await this.health.check([
-            () =>
-                this.memory.checkHeap(
-                    'memory_heap',
-                    this.configService.getOrThrow<number>(ENV.HEALTH_HEAP_LIMIT_MB) * 1024 * 1024,
-                ),
-            () =>
-                this.memory.checkRSS(
-                    'memory_rss',
-                    this.configService.getOrThrow<number>(ENV.HEALTH_RSS_LIMIT_MB) * 1024 * 1024,
-                ),
+            () => this.memory.checkHeap('memory_heap', this.heapLimitBytes),
+            () => this.memory.checkRSS('memory_rss', this.rssLimitBytes),
             () => this.checkDependency('database', this.databaseHealthIndicatorPort),
-            () => this.checkDependency('database_replica', this.databaseReplicaHealthIndicatorPort),
             () => this.checkDependency('session', this.sessionHealthIndicatorPort),
             () => this.checkDependency('rate_limit', this.rateLimitHealthIndicatorPort),
         ]);
@@ -161,9 +158,10 @@ export class HealthReaderAdapter implements IGetHealthStatusPort, ICheckReadines
             memory_rss: this.assertHealthy(result, 'memory_rss'),
             database: this.assertHealthy(result, 'database'),
             database_replica: this.assertHealthy(result, 'database_replica'),
-            cache: this.assertHealthy(result, 'cache'),
             session: this.assertHealthy(result, 'session'),
             rate_limit: this.assertHealthy(result, 'rate_limit'),
+            cache: this.assertHealthy(result, 'cache'),
+            storage: this.assertHealthy(result, 'storage'),
         } as const;
 
         return {

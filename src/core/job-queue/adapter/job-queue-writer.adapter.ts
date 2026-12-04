@@ -7,7 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { fromDrizzle, type PgBoss } from 'pg-boss';
-import { TOKEN_DATABASE_CLIENT, translateConnectionFailure } from 'src/core/database';
+import { TOKEN_DATABASE_CLIENT, translateDatabaseFailure } from 'src/core/database';
 import { TOKEN_JOB_QUEUE_CLIENT } from 'src/core/job-queue/job-queue-client.token';
 import { captureJobTraceparent, runInJobProducerSpan } from 'src/core/job-queue/job-trace-context';
 import { Job } from 'src/core/job-queue/job.type';
@@ -72,7 +72,7 @@ export class JobQueueWriterAdapter implements IJobQueueWriterPort {
                 });
             }
         } catch (error) {
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
     }
 }

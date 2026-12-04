@@ -18,7 +18,7 @@ import {
 import { TOKEN_RATE_LIMIT_CONNECTION } from 'src/core/security/rate-limiting/rate-limit-connection.token';
 import { ExceptionKind } from 'src/shared/exception';
 import { TestCleaner } from 'test/shared/cleanup/test.cleaner';
-import { createTestModule } from 'test/shared/test-module';
+import { createTestConfigModule, createTestModule } from 'test/shared/test-module';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 describe('Redis rate-limit counter', () => {
@@ -38,31 +38,21 @@ describe('Redis rate-limit counter', () => {
         counterPort: IRateLimitCounterPort;
 
     /**
-     * Starts the production rate-limiting module and waits for its Redis connection.
+     * Waits for the production Redis connection to accept commands.
      *
-     * @returns Initialized module whose caller owns shutdown.
-     * @throws {Error} If module initialization or Redis connection readiness fails.
+     * @param client Connection owned by the scenario's module.
      */
-    async function startRateLimitingModule(): Promise<TestingModule> {
-        const module = await createTestModule({ imports: [RateLimitingModule] });
-
-        try {
-            const connection = module.get<RedisClientType>(TOKEN_RATE_LIMIT_CONNECTION);
-            if (!connection.isReady) {
-                await once(connection, 'ready');
-            }
-
-            return module;
-        } catch (error) {
-            await module.close();
-
-            throw error;
+    async function waitForRateLimitingRedis(client: RedisClientType) {
+        if (!client.isReady) {
+            await once(client, 'ready', { signal: AbortSignal.timeout(5000) });
         }
     }
 
     beforeEach(async () => {
-        module = await startRateLimitingModule();
+        module = await createTestModule({ imports: [createTestConfigModule(), RateLimitingModule] });
+
         rateLimitingRedisClient = module.get(TOKEN_RATE_LIMIT_CONNECTION);
+        await waitForRateLimitingRedis(rateLimitingRedisClient);
         counterPort = module.get(TOKEN_RATE_LIMIT_COUNTER_PORT);
     });
 
@@ -71,9 +61,11 @@ describe('Redis rate-limit counter', () => {
     });
 
     it('enforces one atomic budget across independent Redis connections', async () => {
-        const secondModule = await startRateLimitingModule();
+        const secondModule = await createTestModule({ imports: [createTestConfigModule(), RateLimitingModule] });
 
         try {
+            await waitForRateLimitingRedis(secondModule.get<RedisClientType>(TOKEN_RATE_LIMIT_CONNECTION));
+
             const [seconds] = await rateLimitingRedisClient.time(),
                 // Leave room before the next fixed-window boundary so carry-over cannot alter the assertion.
                 windowSeconds = [60, 127, 241].find((window) => Number(seconds) % window < window - 5) ?? 86_400,

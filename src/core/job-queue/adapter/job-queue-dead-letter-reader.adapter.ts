@@ -8,7 +8,7 @@ import { isUUID } from 'class-validator';
 import { sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { type JobWithMetadata, type PgBoss } from 'pg-boss';
-import { TOKEN_DATABASE_CLIENT, translateConnectionFailure } from 'src/core/database';
+import { TOKEN_DATABASE_CLIENT, translateDatabaseFailure } from 'src/core/database';
 import { JOB_QUEUE_DEAD_LETTER, JOB_QUEUE_DEAD_LETTER_REDRIVE } from 'src/core/job-queue/dead-letter-queue.constant';
 import { TOKEN_JOB_QUEUE_CLIENT } from 'src/core/job-queue/job-queue-client.token';
 import { type IJobQueueDeadLetterMetricsPort } from 'src/core/job-queue/port/job-queue-dead-letter-metrics.port';
@@ -44,7 +44,7 @@ export class JobQueueDeadLetterReaderAdapter implements IJobQueueDeadLetterReade
      * @returns Number of dead-letter jobs ready for operator action
      */
     async getDeadLetterReadyCount(): Promise<number> {
-        try {
+        return this.run(async () => {
             const row = (await this.boss.getQueueStats(JOB_QUEUE_DEAD_LETTER, { force: true }))[0];
 
             if (!row) {
@@ -54,9 +54,7 @@ export class JobQueueDeadLetterReaderAdapter implements IJobQueueDeadLetterReade
             }
 
             return row.readyCount;
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -65,7 +63,7 @@ export class JobQueueDeadLetterReaderAdapter implements IJobQueueDeadLetterReade
      * @returns Number of terminally failed redrive operations still retained
      */
     async getDeadLetterRedriveFailedCount(): Promise<number> {
-        try {
+        return this.run(async () => {
             const row = (await this.boss.getQueueStats(JOB_QUEUE_DEAD_LETTER_REDRIVE, { force: true }))[0];
 
             if (!row) {
@@ -78,9 +76,7 @@ export class JobQueueDeadLetterReaderAdapter implements IJobQueueDeadLetterReade
             }
 
             return row.failedCount;
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -90,7 +86,7 @@ export class JobQueueDeadLetterReaderAdapter implements IJobQueueDeadLetterReade
      * @returns Sanitized page and count
      */
     async listDeadLetterJobs(params: PaginationParams): Promise<DeadLetterJobPage> {
-        try {
+        return this.run(async () => {
             const [data, count] = await Promise.all([
                 this.database.execute<{
                     readonly id: string;
@@ -128,9 +124,7 @@ export class JobQueueDeadLetterReaderAdapter implements IJobQueueDeadLetterReade
                 ),
                 total: Number(count.rows[0]?.total ?? 0),
             };
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -140,7 +134,7 @@ export class JobQueueDeadLetterReaderAdapter implements IJobQueueDeadLetterReade
      * @returns Sanitized page and count
      */
     async listDeadLetterRedrives(params: PaginationParams): Promise<DeadLetterRedrivePage> {
-        try {
+        return this.run(async () => {
             const [data, count] = await Promise.all([
                 this.database.execute<{
                     readonly id: string;
@@ -163,8 +157,20 @@ export class JobQueueDeadLetterReaderAdapter implements IJobQueueDeadLetterReade
                 data: data.rows.map((row) => this.toDeadLetterRedrive(row)),
                 total: Number(count.rows[0]?.total ?? 0),
             };
+        });
+    }
+
+    /**
+     * Translates database availability failures for this adapter's operations.
+     *
+     * @param operation Database work to await.
+     * @returns The result of the operation.
+     */
+    private async run<T>(operation: () => Promise<T>): Promise<T> {
+        try {
+            return await operation();
         } catch (error) {
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
     }
 

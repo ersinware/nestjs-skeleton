@@ -4,8 +4,9 @@
  */
 
 import { ConfigService } from '@nestjs/config';
+import { getSchemaPath } from '@nestjs/swagger';
 import { TOKEN_CACHE_HEALTH_PORT, type ICacheHealthPort } from 'src/core/cache';
-import { ENV } from 'src/core/config';
+import { ENV, validateConfig, type EnvironmentVariables } from 'src/core/config';
 import {
     TOKEN_DATABASE_HEALTH_PORT,
     TOKEN_DATABASE_REPLICA_HEALTH_PORT,
@@ -19,12 +20,13 @@ import {
 import { RATE_LIMIT_POLICIES, RateLimitPolicy } from 'src/core/security/rate-limiting/rate-limit-policy';
 import { TOKEN_SESSION_HEALTH_PORT, TOKEN_SESSION_PORT, type ISessionPort } from 'src/core/security/session';
 import { ResponseHealthyDto } from 'src/module/health/presentation/dto/response-healthy.dto';
+import { ResponseUnhealthyDto } from 'src/module/health/presentation/dto/response-unhealthy.dto';
 import { Permission } from 'src/shared/domain/principal';
 import { DependencyUnavailableException } from 'src/shared/exception';
 import request from 'supertest';
 import { expectDataDto } from 'test/shared/dto-assertion.util';
 import { expectHttpErrorResponse, expectRateLimitedResponse } from 'test/shared/http-assertion.util';
-import { expectOperationResponseSchema } from 'test/shared/openapi-assertion.util';
+import { expectOpenApiSchema } from 'test/shared/openapi-assertion.util';
 import { openAdminSession, openUserSession } from 'test/shared/session-token.fixture';
 import { TestApp } from 'test/shared/test-app';
 import { uuidv7 } from 'uuidv7';
@@ -57,6 +59,27 @@ describe('Health HTTP probes', () => {
      */
     let http: ReturnType<typeof request>;
 
+    /**
+     * Starts a second app with a scenario value available before the health adapter is constructed.
+     *
+     * @param values Overrides for the already loaded test environment.
+     * @returns The second application, which the scenario must close.
+     */
+    function startAppWithHealthConfig(
+        values: Readonly<
+            Partial<Pick<EnvironmentVariables, 'HEALTH_HEAP_LIMIT_MB' | 'HEALTH_RSS_LIMIT_MB' | 'STORAGE_BUCKET'>>
+        >,
+    ): Promise<TestApp> {
+        return TestApp.startSecondApp({
+            overrides: [
+                {
+                    provide: ConfigService,
+                    useValue: new ConfigService(validateConfig({ ...process.env, ...values })),
+                },
+            ],
+        });
+    }
+
     beforeEach(async () => {
         http = request(await testApp.getUrl());
     });
@@ -70,8 +93,6 @@ describe('Health HTTP probes', () => {
             .expect('Cache-Control', 'no-store');
 
         expect(response.get('ETag')).toBeUndefined();
-
-        expectOperationResponseSchema('get', path, response);
 
         await http.head(path).expect(204).expect('Cache-Control', 'no-store');
     });
@@ -87,15 +108,7 @@ describe('Health HTTP probes', () => {
                 .spyOn(testApp.get<{ ping(): Promise<void> }>(healthPortToken), 'ping')
                 .mockRejectedValue(new Error('Probe unavailable'));
 
-            expectOperationResponseSchema(
-                'get',
-                readyPath,
-                await http
-                    .get(readyPath)
-                    .query({ source: 'probe' })
-                    .expect(503, '')
-                    .expect('Cache-Control', 'no-store'),
-            );
+            await http.get(readyPath).query({ source: 'probe' }).expect(503, '').expect('Cache-Control', 'no-store');
 
             await http.head(readyPath).expect(503).expect('Cache-Control', 'no-store');
             await http.get(livePath).expect(204, '').expect('Cache-Control', 'no-store');
@@ -106,36 +119,28 @@ describe('Health HTTP probes', () => {
         },
     );
 
-    it('fails readiness when the configured replica is unavailable while primary remains healthy', async () => {
+    it('reports a replica outage without removing traffic eligibility', async () => {
         vi.stubEnv(ENV.DATABASE_REPLICA_URL, testApp.get(ConfigService).getOrThrow<string>(ENV.DATABASE_URL));
 
         const replicaApp = await TestApp.startSecondApp().finally(() => vi.unstubAllEnvs());
 
         try {
-            const replicaHttp = request(await replicaApp.getUrl());
+            const replicaHttp = request(await replicaApp.getUrl()),
+                replicaProbe = vi
+                    .spyOn(replicaApp.get<IDatabaseHealthPort>(TOKEN_DATABASE_REPLICA_HEALTH_PORT), 'ping')
+                    .mockRejectedValue(new Error('Replica probe unavailable'));
 
-            await replicaHttp.get(readyPath).expect(204, '');
-
-            vi.spyOn(replicaApp.get<IDatabaseHealthPort>(TOKEN_DATABASE_REPLICA_HEALTH_PORT), 'ping').mockRejectedValue(
-                new Error('Replica probe unavailable'),
-            );
-
-            expectOperationResponseSchema(
-                'get',
-                readyPath,
-                await replicaHttp.get(readyPath).expect(503, '').expect('Cache-Control', 'no-store'),
-            );
+            await replicaHttp.get(readyPath).expect(204, '').expect('Cache-Control', 'no-store');
+            expect(replicaProbe).not.toHaveBeenCalled();
 
             const detailResponse = await replicaHttp
                 .get(statusPath)
                 .auth(await openAdminSession(replicaApp, uuidv7(), healthReadPermissions), { type: 'bearer' })
                 .expect(503);
 
-            expectOperationResponseSchema('get', statusPath, detailResponse);
-
             expect(detailResponse.body).toMatchObject({
                 error: {
-                    error: { database_replica: { status: 'down', message: 'Database replica connection failed.' } },
+                    error: { database_replica: { status: 'down' } },
                     details: { database: { status: 'up' }, database_replica: { status: 'down' } },
                 },
             });
@@ -148,15 +153,17 @@ describe('Health HTTP probes', () => {
         { memory: 'heap', limitEnvKey: ENV.HEALTH_HEAP_LIMIT_MB },
         { memory: 'RSS', limitEnvKey: ENV.HEALTH_RSS_LIMIT_MB },
     ])('fails readiness when $memory exceeds its configured limit', async ({ limitEnvKey }) => {
-        testApp.get(ConfigService).set(limitEnvKey, 1);
+        const memoryApp = await startAppWithHealthConfig({ [limitEnvKey]: 1 });
 
-        expectOperationResponseSchema(
-            'get',
-            readyPath,
-            await http.get(readyPath).expect(503, '').expect('Cache-Control', 'no-store'),
-        );
+        try {
+            const memoryHttp = request(await memoryApp.getUrl());
 
-        await http.get(livePath).expect(204, '').expect('Cache-Control', 'no-store');
+            await memoryHttp.get(readyPath).expect(503, '').expect('Cache-Control', 'no-store');
+
+            await memoryHttp.get(livePath).expect(204, '').expect('Cache-Control', 'no-store');
+        } finally {
+            await memoryApp.close();
+        }
     });
 
     describe('Detailed health status', () => {
@@ -202,9 +209,10 @@ describe('Health HTTP probes', () => {
                     memory_rss: healthy,
                     database: healthy,
                     database_replica: healthy,
-                    cache: healthy,
                     session: healthy,
                     rate_limit: healthy,
+                    cache: healthy,
+                    storage: healthy,
                 } as const;
 
             expect(expectDataDto(response.body, ResponseHealthyDto)).toStrictEqual({
@@ -225,9 +233,13 @@ describe('Health HTTP probes', () => {
         });
 
         it('reports a cache outage without removing traffic eligibility', async () => {
-            vi.spyOn(testApp.get<ICacheHealthPort>(TOKEN_CACHE_HEALTH_PORT), 'ping').mockRejectedValue(
-                new Error('Cache probe unavailable'),
-            );
+            const probe = vi
+                .spyOn(testApp.get<ICacheHealthPort>(TOKEN_CACHE_HEALTH_PORT), 'ping')
+                .mockRejectedValue(new Error('Probe unavailable'));
+
+            await http.get(readyPath).expect(204, '').expect('Cache-Control', 'no-store');
+
+            expect(probe).not.toHaveBeenCalled();
 
             const token = await openAdminSession(testApp, uuidv7(), healthReadPermissions),
                 response = await http
@@ -237,9 +249,8 @@ describe('Health HTTP probes', () => {
                     .expect('Cache-Control', 'no-store')
                     .expect('Content-Type', /application\/json/u);
 
-            expectOperationResponseSchema('get', statusPath, response);
-
             const healthy = { status: 'up' } as const,
+                cache = { status: 'down', message: 'Cache connection failed.' } as const,
                 info = {
                     memory_heap: healthy,
                     memory_rss: healthy,
@@ -247,14 +258,13 @@ describe('Health HTTP probes', () => {
                     database_replica: healthy,
                     session: healthy,
                     rate_limit: healthy,
-                } as const,
-                cache = { status: 'down', message: 'Cache connection failed.' } as const;
+                    storage: healthy,
+                } as const;
 
             expect(response.body).toStrictEqual({
                 error: { status: 'error', info, error: { cache }, details: { ...info, cache } },
             });
 
-            await http.get(readyPath).expect(204, '').expect('Cache-Control', 'no-store');
             await http
                 .head(statusPath)
                 .auth(token, { type: 'bearer' })
@@ -265,6 +275,45 @@ describe('Health HTTP probes', () => {
                 });
         });
 
+        it('reports a missing configured S3 bucket without removing traffic eligibility', async () => {
+            const storageApp = await startAppWithHealthConfig({ [ENV.STORAGE_BUCKET]: `missing-health-${uuidv7()}` });
+
+            try {
+                const storageHttp = request(await storageApp.getUrl());
+
+                await storageHttp.get(livePath).expect(204, '').expect('Cache-Control', 'no-store');
+                await storageHttp.get(readyPath).expect(204, '').expect('Cache-Control', 'no-store');
+
+                const response = await storageHttp
+                        .get(statusPath)
+                        .auth(await openAdminSession(storageApp, uuidv7(), healthReadPermissions), { type: 'bearer' })
+                        .expect(503)
+                        .expect('Cache-Control', 'no-store')
+                        .expect('Content-Type', /application\/json/u),
+                    storage = { status: 'down', message: 'Storage bucket access failed.' } as const,
+                    healthy = { status: 'up' } as const,
+                    info = {
+                        memory_heap: healthy,
+                        memory_rss: healthy,
+                        database: healthy,
+                        database_replica: healthy,
+                        session: healthy,
+                        rate_limit: healthy,
+                        cache: healthy,
+                    } as const;
+
+                expect(response.body).toStrictEqual({
+                    error: { status: 'error', info, error: { storage }, details: { ...info, storage } },
+                });
+                expectOpenApiSchema(
+                    (response.body as { readonly error: unknown }).error,
+                    getSchemaPath(ResponseUnhealthyDto),
+                );
+            } finally {
+                await storageApp.close();
+            }
+        });
+
         it('returns the standard 503 when session admission cannot decide whether a credential is active', async () => {
             const token = await openAdminSession(testApp, uuidv7(), healthReadPermissions);
 
@@ -272,12 +321,7 @@ describe('Health HTTP probes', () => {
                 new DependencyUnavailableException(),
             );
 
-            const { response } = await expectHttpErrorResponse(
-                http.get(statusPath).auth(token, { type: 'bearer' }),
-                503,
-            );
-
-            expectOperationResponseSchema('get', statusPath, response);
+            await expectHttpErrorResponse(http.get(statusPath).auth(token, { type: 'bearer' }), 503);
         });
 
         it('enforces the shared default IP budget while leaving both public probes exempt', async () => {

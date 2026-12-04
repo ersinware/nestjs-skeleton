@@ -1,10 +1,10 @@
 /**
- * @file driver-error.util.spec.ts
+ * @file postgres-error.util.spec.ts
  * @description Verifies classification of unique violations and database connection failures.
  */
 
 import { DatabaseError } from 'pg';
-import { isUniqueViolation, translateConnectionFailure } from 'src/core/database/driver-error.util';
+import { isUniqueViolation, translateDatabaseFailure } from 'src/core/database/postgres-error.util';
 import { DependencyUnavailableException, DependencyUnavailableMessage, ExceptionKind } from 'src/shared/exception';
 import { describe, expect, it } from 'vitest';
 
@@ -61,7 +61,7 @@ describe('isUniqueViolation', () => {
     });
 });
 
-describe('translateConnectionFailure', () => {
+describe('translateDatabaseFailure', () => {
     it.each(['ECONNRESET', '08006', '57P01', '53300'])(
         'translates a wrapped connection failure with code %s',
         (code) => {
@@ -69,7 +69,7 @@ describe('translateConnectionFailure', () => {
                 cause: Object.assign(new Error('Connection failed'), { code }),
             });
 
-            expect(translateConnectionFailure(error)).toMatchObject({
+            expect(translateDatabaseFailure(error)).toMatchObject({
                 kind: ExceptionKind.DEPENDENCY_UNAVAILABLE,
                 message: DependencyUnavailableMessage.DEFAULT,
                 cause: error,
@@ -87,7 +87,7 @@ describe('translateConnectionFailure', () => {
     ])('translates a driver failure recognized by its message (%s)', (message) => {
         const error = new Error(message);
 
-        expect(translateConnectionFailure(error)).toMatchObject({
+        expect(translateDatabaseFailure(error)).toMatchObject({
             kind: ExceptionKind.DEPENDENCY_UNAVAILABLE,
             cause: error,
         });
@@ -102,7 +102,7 @@ describe('translateConnectionFailure', () => {
     ])('preserves failures outside the connection allowlist ($code)', ({ code, message }) => {
         const error = Object.assign(new DatabaseError(message, 0, 'error'), { code });
 
-        expect(translateConnectionFailure(error)).toBe(error);
+        expect(translateDatabaseFailure(error)).toBe(error);
     });
 
     it.each(['Query read timeout', 'Client was closed and is not queryable', 'Unexpected query error'])(
@@ -110,7 +110,7 @@ describe('translateConnectionFailure', () => {
         (message) => {
             const error = new Error(message);
 
-            expect(translateConnectionFailure(error)).toBe(error);
+            expect(translateDatabaseFailure(error)).toBe(error);
         },
     );
 
@@ -119,10 +119,10 @@ describe('translateConnectionFailure', () => {
             cause: new Error('Connection terminated'),
         });
 
-        expect(translateConnectionFailure(error)).toBe(error);
+        expect(translateDatabaseFailure(error)).toBe(error);
     });
 
     it('preserves non-Error thrown values', () => {
-        expect(translateConnectionFailure('Connection terminated')).toBe('Connection terminated');
+        expect(translateDatabaseFailure('Connection terminated')).toBe('Connection terminated');
     });
 });

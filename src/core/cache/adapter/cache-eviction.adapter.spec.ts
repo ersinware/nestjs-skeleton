@@ -34,11 +34,14 @@ describe('CacheEvictionAdapter', () => {
         expect(del).toHaveBeenCalledExactlyOnceWith('profile:42');
     });
 
-    it('propagates the original Redis availability failure so eviction can be retried', async () => {
+    it('rejects a Redis outage with the original cause so eviction can be retried', async () => {
         const exception = new Error('Connection is closed.');
         del.mockRejectedValue(exception);
 
-        await expect(adapter.delete('profile:42')).rejects.toBe(exception);
+        await expect(adapter.delete('profile:42')).rejects.toMatchObject({
+            kind: ExceptionKind.DEPENDENCY_UNAVAILABLE,
+            cause: exception,
+        });
     });
 
     it('propagates a synchronous driver failure unchanged', async () => {

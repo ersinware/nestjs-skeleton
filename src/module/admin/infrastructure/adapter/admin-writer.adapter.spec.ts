@@ -36,6 +36,10 @@ describe('AdminWriterAdapter', () => {
         invitationId = '01960000-0000-4000-8000-000000000012';
 
     let /**
+         * Owns the PostgreSQL driver used for the current test.
+         */
+        pool: Pool,
+        /**
          * Controls the PostgreSQL result while Drizzle builds and executes the write.
          */
         query: Mock<Query>,
@@ -52,14 +56,14 @@ describe('AdminWriterAdapter', () => {
          */
         admin: Admin;
 
-    beforeEach(({ onTestFinished }) => {
+    beforeEach(() => {
         const database = drizzle({ client: new Pool() });
+        pool = database.$client;
 
-        onTestFinished(() => database.$client.end());
         vi.useFakeTimers({ toFake: ['Date'] });
         vi.setSystemTime(new Date('2026-10-07T08:00:00Z'));
         vi.mocked(randomUUID).mockReturnValueOnce(invitationId);
-        query = vi.spyOn<{ query: Query }, 'query'>(database.$client, 'query').mockResolvedValue(writeResult);
+        query = vi.spyOn<{ query: Query }, 'query'>(pool, 'query').mockResolvedValue(writeResult);
         enqueue = vi.fn<IJobQueueWriterPort['enqueue']>().mockResolvedValue(undefined);
         adapter = new AdminWriterAdapter(database, { enqueue });
         admin = Admin.create({
@@ -69,8 +73,10 @@ describe('AdminWriterAdapter', () => {
         });
     });
 
-    afterEach(() => {
+    afterEach(async () => {
         vi.useRealTimers();
+
+        await pool?.end();
     });
 
     describe('save', () => {
@@ -143,9 +149,16 @@ describe('AdminWriterAdapter', () => {
             expect(enqueue).not.toHaveBeenCalled();
         });
 
-        it('leaves unexpected database failures unclassified and hands off no jobs', async () => {
-            const error = new Error('Unexpected database failure.');
-
+        it.each([
+            { failure: 'unexpected database error', error: new Error('Unexpected database failure.') },
+            {
+                failure: 'root uniqueness violation',
+                error: Object.assign(new DatabaseError('Duplicate root account.', 0, 'error'), {
+                    code: '23505',
+                    constraint: 'admin_root_unique_idx',
+                }),
+            },
+        ])('leaves $failure unclassified and hands off no jobs', async ({ error }) => {
             query.mockRejectedValueOnce(error);
 
             const pending = adapter.save(admin);

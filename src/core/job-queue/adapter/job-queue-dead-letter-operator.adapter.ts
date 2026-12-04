@@ -7,7 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { fromDrizzle, type PgBoss } from 'pg-boss';
-import { TOKEN_DATABASE_CLIENT, translateConnectionFailure } from 'src/core/database';
+import { TOKEN_DATABASE_CLIENT, translateDatabaseFailure } from 'src/core/database';
 import { JOB_QUEUE_DEAD_LETTER, JOB_QUEUE_DEAD_LETTER_REDRIVE } from 'src/core/job-queue/dead-letter-queue.constant';
 import { TOKEN_JOB_QUEUE_CLIENT } from 'src/core/job-queue/job-queue-client.token';
 import { captureJobTraceparent, runInJobProducerSpan } from 'src/core/job-queue/job-trace-context';
@@ -40,7 +40,7 @@ export class JobQueueDeadLetterOperatorAdapter implements IJobQueueDeadLetterOpe
      * @returns Number of rows deleted
      */
     async discardDeadLetterJobs(ids: readonly string[]): Promise<number> {
-        try {
+        return this.run(async () => {
             const result: unknown = await this.boss.deleteJob(JOB_QUEUE_DEAD_LETTER, [...ids], {
                 db: fromDrizzle(this.database, sql),
             });
@@ -52,9 +52,7 @@ export class JobQueueDeadLetterOperatorAdapter implements IJobQueueDeadLetterOpe
             }
 
             return result.affected;
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -64,8 +62,8 @@ export class JobQueueDeadLetterOperatorAdapter implements IJobQueueDeadLetterOpe
      * @returns Whether pg-boss accepted the operation
      */
     async enqueueDeadLetterRedrive(id: string): Promise<boolean> {
-        try {
-            return await runInJobProducerSpan(JOB_QUEUE_DEAD_LETTER_REDRIVE, async () => {
+        return this.run(() =>
+            runInJobProducerSpan(JOB_QUEUE_DEAD_LETTER_REDRIVE, async () => {
                 const traceparent = captureJobTraceparent(),
                     acceptedId = await this.boss.send(
                         JOB_QUEUE_DEAD_LETTER_REDRIVE,
@@ -77,10 +75,8 @@ export class JobQueueDeadLetterOperatorAdapter implements IJobQueueDeadLetterOpe
                     );
 
                 return acceptedId !== null;
-            });
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+            }),
+        );
     }
 
     /**
@@ -90,11 +86,7 @@ export class JobQueueDeadLetterOperatorAdapter implements IJobQueueDeadLetterOpe
      * @returns Number of jobs moved
      */
     async redriveDeadLetterJobs(limit: number): Promise<number> {
-        try {
-            return await this.boss.redrive(JOB_QUEUE_DEAD_LETTER, { limit });
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        return this.run(() => this.boss.redrive(JOB_QUEUE_DEAD_LETTER, { limit }));
     }
 
     /**
@@ -104,7 +96,7 @@ export class JobQueueDeadLetterOperatorAdapter implements IJobQueueDeadLetterOpe
      * @returns Outcome indicating deletion, absence, or a non-failed state
      */
     async discardFailedDeadLetterRedrives(ids: readonly string[]): Promise<RedriveDiscardOutcome> {
-        try {
+        return this.run(async () => {
             const data = await this.database.execute<{ readonly id: string; readonly state: string }>(sql`
                     SELECT id, state FROM pgboss.job
                     WHERE name = ${JOB_QUEUE_DEAD_LETTER_REDRIVE}
@@ -149,8 +141,20 @@ export class JobQueueDeadLetterOperatorAdapter implements IJobQueueDeadLetterOpe
             }
 
             return RedriveDiscardOutcome.DISCARDED;
+        });
+    }
+
+    /**
+     * Translates database availability failures for this adapter's operations.
+     *
+     * @param operation Database work to await.
+     * @returns The result of the operation.
+     */
+    private async run<T>(operation: () => Promise<T>): Promise<T> {
+        try {
+            return await operation();
         } catch (error) {
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
     }
 

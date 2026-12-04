@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { randomBytes } from 'node:crypto';
 import { ENV, parseTtlToSeconds } from 'src/core/config';
-import { isRedisUnavailable } from 'src/core/redis';
+import { translateRedisFailure } from 'src/core/redis';
 import {
     OpenSessionOutcome,
     ReplaySessionOutcome,
@@ -22,7 +22,7 @@ import {
 } from 'src/core/security/session/port/session.port';
 import { TOKEN_SESSION_CONNECTION } from 'src/core/security/session/session-connection.token';
 import { PrincipalType } from 'src/shared/domain/principal';
-import { DependencyUnavailableException, DependencyUnavailableMessage, SystemException } from 'src/shared/exception';
+import { SystemException } from 'src/shared/exception';
 
 /**
  * Short Redis key prefixes for each principal context.
@@ -580,11 +580,7 @@ export class SessionAdapter implements ISessionPort {
         try {
             return await operation();
         } catch (error) {
-            if (isRedisUnavailable(error)) {
-                throw new DependencyUnavailableException(DependencyUnavailableMessage.DEFAULT, { cause: error });
-            }
-
-            throw error;
+            throw translateRedisFailure(error);
         }
     }
 }

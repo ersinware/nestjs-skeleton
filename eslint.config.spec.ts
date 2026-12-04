@@ -229,6 +229,34 @@ describe('eslint.config.mjs', () => {
 
         describe('test-only imports', () => {
             it.each([
+                'src/core/http/probe.spec.ts',
+                'src/core/cqrs/probe.spec.ts',
+                'src/module/health/presentation/controller/probe.spec.ts',
+            ])('allows %s to use the shared Nest setup helper', async (filePath) => {
+                expect(await lintSource(filePath, "import 'test/shared/test-module';")).toEqual([]);
+            });
+
+            it('rejects the shared Nest setup helper from production code', async () => {
+                expect(await lintSource('src/core/http/probe.ts', "import 'test/shared/test-module';")).toEqual([
+                    'boundaries/dependencies',
+                    'no-restricted-imports',
+                ]);
+            });
+
+            it('rejects other test support from a co-located spec', async () => {
+                expect(await lintSource('src/core/http/probe.spec.ts', "import 'test/shared/test-app';")).toEqual([
+                    'boundaries/dependencies',
+                    'no-restricted-imports',
+                ]);
+            });
+
+            it('rejects the shared Nest setup helper from a domain spec', async () => {
+                expect(
+                    await lintSource('src/module/admin/domain/probe.spec.ts', "import 'test/shared/test-module';"),
+                ).toEqual(['boundaries/dependencies']);
+            });
+
+            it.each([
                 'src/shared/domain/principal/probe',
                 'src/module/admin/domain/aggregate/probe',
                 'src/module/admin/shared/nested/probe',

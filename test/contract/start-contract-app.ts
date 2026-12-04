@@ -10,7 +10,6 @@ import 'src/tracing';
 
 import { ConfigService } from '@nestjs/config';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { Test } from '@nestjs/testing';
 import { AppModule } from 'src/app.module';
 import { configureApplication, createApplicationAdapter } from 'src/core/bootstrap';
 import { ENV } from 'src/core/config';
@@ -18,22 +17,26 @@ import {
     TOKEN_RATE_LIMIT_COUNTER_PORT,
     type IRateLimitCounterPort,
 } from 'src/core/security/rate-limiting/port/rate-limit-counter.port';
+import { createTestModule } from 'test/shared/test-module';
 
 /**
  * Keeps fuzz requests reaching application logic while preserving production guards and readiness.
- * Application imports resolve to dist through the contract-start command's TS_NODE_BASEURL.
+ * The contract startup command resolves application imports to the compiled build.
  */
 async function bootstrap() {
-    const app = (
-        await Test.createTestingModule({ imports: [AppModule] })
-            .overrideProvider(TOKEN_RATE_LIMIT_COUNTER_PORT)
-            .useValue({
-                consume: () => Promise.resolve({ allowed: true }),
-            } satisfies IRateLimitCounterPort)
-            .compile()
-    ).createNestApplication<NestFastifyApplication>(createApplicationAdapter(), {
-        bufferLogs: true,
-    });
+    const module = await createTestModule({
+            imports: [AppModule],
+            providerOverrides: [
+                {
+                    provide: TOKEN_RATE_LIMIT_COUNTER_PORT,
+                    useValue: { consume: () => Promise.resolve({ allowed: true }) } satisfies IRateLimitCounterPort,
+                },
+            ],
+            init: false,
+        }),
+        app = module.createNestApplication<NestFastifyApplication>(createApplicationAdapter(), {
+            bufferLogs: true,
+        });
 
     configureApplication(app);
 

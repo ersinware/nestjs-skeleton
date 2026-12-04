@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, count, desc, eq, gte, lte } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { TOKEN_DATABASE_REPLICA_CLIENT, translateConnectionFailure } from 'src/core/database';
+import { TOKEN_DATABASE_REPLICA_CLIENT, translateDatabaseFailure } from 'src/core/database';
 import { audit } from 'src/core/observability/audit';
 import type { IGetAuditTrailRecordByIdPort } from 'src/module/audit-trail/application/query/get-audit-trail-record-by-id/port';
 import type { GetAuditTrailRecordByIdResult } from 'src/module/audit-trail/application/query/get-audit-trail-record-by-id/query';
@@ -46,7 +46,7 @@ export class AuditTrailReplicaReaderAdapter implements IListAuditTrailRecordsPor
             ...(params.to ? [lte(audit.occurredAt, params.to)] : []),
         );
 
-        try {
+        return this.run(async () => {
             const [data, countResult] = await Promise.all([
                 this.database
                     .select({
@@ -66,9 +66,7 @@ export class AuditTrailReplicaReaderAdapter implements IListAuditTrailRecordsPor
             ]);
 
             return { data, total: countResult[0]?.total ?? 0 };
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -78,10 +76,22 @@ export class AuditTrailReplicaReaderAdapter implements IListAuditTrailRecordsPor
      * @returns The record, or null when none exists
      */
     async getById(id: string): Promise<GetAuditTrailRecordByIdResult | null> {
-        try {
+        return this.run(async () => {
             return (await this.database.select().from(audit).where(eq(audit.id, id)).limit(1))[0] ?? null;
+        });
+    }
+
+    /**
+     * Translates database availability failures for this adapter's operations.
+     *
+     * @param operation Database work to await.
+     * @returns The result of the operation.
+     */
+    private async run<T>(operation: () => Promise<T>): Promise<T> {
+        try {
+            return await operation();
         } catch (error) {
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
     }
 }

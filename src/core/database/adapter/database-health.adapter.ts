@@ -5,9 +5,10 @@
  */
 
 import { sql } from 'drizzle-orm';
-import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { DatabaseRole } from 'src/core/database/database-role.enum';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type { DatabaseRole } from 'src/core/database/database-role.enum';
 import type { IDatabaseHealthPort } from 'src/core/database/port/database-health.port';
+import { isDatabaseUnavailable } from 'src/core/database/postgres-error.util';
 import { ConnectionLogMessage, type ILoggerPort } from 'src/core/observability/logger';
 
 /**
@@ -17,9 +18,7 @@ import { ConnectionLogMessage, type ILoggerPort } from 'src/core/observability/l
  */
 export class DatabaseHealthAdapter implements IDatabaseHealthPort {
     /**
-     * Outage-transition flag. The driver's pool reports only dropped idle clients, never a state, so
-     * this periodic probe is the one place a database outage's root cause is recorded — once per
-     * episode, never per failing request.
+     * Whether the probe has logged an outage that is still open.
      */
     private isDown = false;
 
@@ -37,36 +36,38 @@ export class DatabaseHealthAdapter implements IDatabaseHealthPort {
     ) {}
 
     /**
-     * Verifies connectivity with a `SELECT 1` query. On failure the driver error is logged once per
-     * outage episode — the health alarm brings the operator in, this warn names the cause — and then
-     * rethrown so the health indicator reports the connection as down.
+     * Verifies connectivity with a `SELECT 1` query and records outage transitions.
      */
     async ping() {
         try {
             await this.database.execute(sql`SELECT 1`);
         } catch (error) {
-            if (!this.isDown) {
-                this.isDown = true;
-                this.loggerPort.warn({
-                    class: this.constructor.name,
-                    method: this.ping.name,
-                    message: ConnectionLogMessage.LOST,
-                    error,
-                    data: { role: this.role },
-                });
+            if (this.isDown || !isDatabaseUnavailable(error)) {
+                throw error;
             }
+
+            this.isDown = true;
+            this.loggerPort.warn({
+                class: this.constructor.name,
+                method: this.ping.name,
+                message: ConnectionLogMessage.LOST,
+                error,
+                data: { role: this.role },
+            });
 
             throw error;
         }
 
-        if (this.isDown) {
-            this.isDown = false;
-            this.loggerPort.info({
-                class: this.constructor.name,
-                method: this.ping.name,
-                message: ConnectionLogMessage.RESTORED,
-                data: { role: this.role },
-            });
+        if (!this.isDown) {
+            return;
         }
+
+        this.isDown = false;
+        this.loggerPort.info({
+            class: this.constructor.name,
+            method: this.ping.name,
+            message: ConnectionLogMessage.RESTORED,
+            data: { role: this.role },
+        });
     }
 }

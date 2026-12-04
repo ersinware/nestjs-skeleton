@@ -15,7 +15,7 @@ import { createCacheRedisClient } from 'src/core/cache/cache-redis-client.factor
 import { TOKEN_CACHE_EVICTION_PORT } from 'src/core/cache/port/cache-eviction.port';
 import { TOKEN_CACHE_HEALTH_PORT } from 'src/core/cache/port/cache-health.port';
 import { TOKEN_CACHE_PORT } from 'src/core/cache/port/cache.port';
-import { LoggerModule, TOKEN_LOGGER_PORT } from 'src/core/observability/logger';
+import { LoggerModule } from 'src/core/observability/logger';
 
 /**
  * Module providing the cache client singleton and the cache ports to the modules that import it.
@@ -24,7 +24,7 @@ import { LoggerModule, TOKEN_LOGGER_PORT } from 'src/core/observability/logger';
     imports: [LoggerModule],
     providers: [
         {
-            inject: [ConfigService, TOKEN_LOGGER_PORT],
+            inject: [ConfigService],
             provide: TOKEN_CACHE_CONNECTION,
             useFactory: createCacheRedisClient,
         },

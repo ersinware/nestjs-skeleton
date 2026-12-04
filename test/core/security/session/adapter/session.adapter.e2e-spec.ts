@@ -23,7 +23,7 @@ import { TOKEN_SESSION_CONNECTION } from 'src/core/security/session/session-conn
 import { PrincipalType } from 'src/shared/domain/principal';
 import { ExceptionKind } from 'src/shared/exception';
 import { TestCleaner } from 'test/shared/cleanup/test.cleaner';
-import { createTestModule } from 'test/shared/test-module';
+import { createTestConfigModule, createTestModule } from 'test/shared/test-module';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('Redis session lifecycle', () => {
@@ -43,26 +43,13 @@ describe('Redis session lifecycle', () => {
         sessionRedisClient: Redis;
 
     /**
-     * Opens the production session module and waits for its own Redis client.
+     * Waits for the production Redis connection to accept commands.
      *
-     * @returns The initialized module, owned by the caller.
-     * @throws {Error} If module initialization or Redis readiness fails.
+     * @param client Connection owned by the scenario's module.
      */
-    async function startSessionModule(): Promise<TestingModule> {
-        const module = await createTestModule({ imports: [SessionModule] });
-
-        try {
-            const client = module.get<Redis>(TOKEN_SESSION_CONNECTION);
-
-            if (client.status !== 'ready') {
-                await once(client, 'ready', { signal: AbortSignal.timeout(5000) });
-            }
-
-            return module;
-        } catch (error) {
-            await module.close();
-
-            throw error;
+    async function waitForSessionRedis(client: Redis) {
+        if (client.status !== 'ready') {
+            await once(client, 'ready', { signal: AbortSignal.timeout(5000) });
         }
     }
 
@@ -83,9 +70,7 @@ describe('Redis session lifecycle', () => {
      * @returns Request identity for one independent fixture mutation.
      */
     function request(): SessionRequestIdentity {
-        const key = randomUUID();
-
-        return { key, fingerprint: 'session-fixture' };
+        return { key: randomUUID(), fingerprint: 'session-fixture' };
     }
 
     /**
@@ -109,6 +94,18 @@ describe('Redis session lifecycle', () => {
 
         return session;
     }
+
+    beforeEach(async () => {
+        module = await createTestModule({ imports: [createTestConfigModule(), SessionModule] });
+
+        sessionRedisClient = module.get(TOKEN_SESSION_CONNECTION);
+        await waitForSessionRedis(sessionRedisClient);
+        sessionPort = module.get(TOKEN_SESSION_PORT);
+    });
+
+    afterEach(async () => {
+        await module?.close();
+    });
 
     it.each([
         [PrincipalType.USER, PrincipalType.ADMIN],
@@ -141,16 +138,6 @@ describe('Redis session lifecycle', () => {
         expect(await sessionPort.rotateSession(request(), id, other.refreshCredentialId, other)).toMatchObject({
             outcome: RotateSessionOutcome.ROTATED,
         });
-    });
-
-    beforeEach(async () => {
-        module = await startSessionModule();
-        sessionPort = module.get(TOKEN_SESSION_PORT);
-        sessionRedisClient = module.get(TOKEN_SESSION_CONNECTION);
-    });
-
-    afterEach(async () => {
-        await module?.close();
     });
 
     it.each([
@@ -265,9 +252,11 @@ describe('Redis session lifecycle', () => {
     });
 
     it('rotates a refresh credential only once across independent clients with different request keys', async () => {
-        const secondSessionModule = await startSessionModule();
+        const secondSessionModule = await createTestModule({ imports: [createTestConfigModule(), SessionModule] });
 
         try {
+            await waitForSessionRedis(secondSessionModule.get<Redis>(TOKEN_SESSION_CONNECTION));
+
             const secondSessionPort = secondSessionModule.get<ISessionPort>(TOKEN_SESSION_PORT),
                 id = randomUUID(),
                 type = PrincipalType.USER,

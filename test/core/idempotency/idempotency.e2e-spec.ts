@@ -21,12 +21,11 @@ import { JobQueueModule } from 'src/core/job-queue';
 import { TOKEN_JOB_QUEUE_CLIENT } from 'src/core/job-queue/job-queue-client.token';
 import { TOKEN_JOB_QUEUE_WRITER_PORT, type IJobQueueWriterPort } from 'src/core/job-queue/port/job-queue-writer.port';
 import { audit, AuditModule, TOKEN_AUDIT_PORT, type IAuditPort } from 'src/core/observability/audit';
-import { TOKEN_ERROR_REPORTER_PORT } from 'src/core/observability/error-reporter';
 import { TOKEN_HASHING_PORT, type IHashingPort } from 'src/core/security/hashing';
 import { defineAuditAction } from 'src/shared/domain/audit';
 import { ExceptionKind, ResourceConflictMessage } from 'src/shared/exception';
 import { TestCleaner } from 'test/shared/cleanup/test.cleaner';
-import { createTestModule } from 'test/shared/test-module';
+import { createTestConfigModule, createTestModule } from 'test/shared/test-module';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('PostgreSQL request idempotency', () => {
@@ -118,8 +117,7 @@ describe('PostgreSQL request idempotency', () => {
 
     beforeEach(async () => {
         module = await createTestModule({
-            imports: [IdempotencyModule, JobQueueModule, AuditModule],
-            overrides: [{ provide: TOKEN_ERROR_REPORTER_PORT, useValue: { report: vi.fn() } }],
+            imports: [createTestConfigModule(), IdempotencyModule, JobQueueModule, AuditModule],
         });
 
         database = module.get(TOKEN_DATABASE_CLIENT);

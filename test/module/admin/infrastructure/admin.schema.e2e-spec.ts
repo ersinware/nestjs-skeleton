@@ -10,7 +10,7 @@ import { DatabaseModule, isUniqueViolation, TOKEN_DATABASE_CLIENT } from 'src/co
 import { admin } from 'src/module/admin/infrastructure/admin.schema';
 import { Permission } from 'src/shared/domain/principal';
 import { TestCleaner } from 'test/shared/cleanup/test.cleaner';
-import { createTestModule } from 'test/shared/test-module';
+import { createTestConfigModule, createTestModule } from 'test/shared/test-module';
 import { uuidv7 } from 'uuidv7';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -23,7 +23,7 @@ describe('Admin root account uniqueness', () => {
     let module: TestingModule;
 
     beforeEach(async () => {
-        module = await createTestModule({ imports: [DatabaseModule], init: false });
+        module = await createTestModule({ imports: [createTestConfigModule(), DatabaseModule], init: false });
     });
 
     afterEach(async () => {

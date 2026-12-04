@@ -7,7 +7,7 @@ import { BeforeApplicationShutdown, Inject, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PgBoss } from 'pg-boss';
 import { ENV, Environment } from 'src/core/config';
-import { createDatabasePool, translateConnectionFailure } from 'src/core/database';
+import { createDatabasePool, isDatabaseUnavailable } from 'src/core/database';
 import { JobQueueDatabaseAdapter } from 'src/core/job-queue/adapter/job-queue-database.adapter';
 import {
     JOB_QUEUE_DEAD_LETTER,
@@ -59,7 +59,10 @@ import { ExceptionKind, isExceptionOfKind } from 'src/shared/exception';
                 });
 
                 boss.on('error', (error) => {
-                    if (!isExceptionOfKind(translateConnectionFailure(error), ExceptionKind.DEPENDENCY_UNAVAILABLE)) {
+                    if (
+                        !isExceptionOfKind(error, ExceptionKind.DEPENDENCY_UNAVAILABLE) &&
+                        !isDatabaseUnavailable(error)
+                    ) {
                         errorReporterPort.report(error, { class: JobQueueCoreModule.name, method: 'boss.on' });
                     }
                 });

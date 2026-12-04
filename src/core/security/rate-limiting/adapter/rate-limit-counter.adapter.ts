@@ -9,14 +9,14 @@ import { ConfigService } from '@nestjs/config';
 import type { ThrottlerStorage } from '@nestjs/throttler';
 import { TimeoutError, type RedisClientType } from 'redis';
 import { ENV } from 'src/core/config';
-import { isNodeRedisUnavailable } from 'src/core/redis';
+import { isRedisUnavailable, translateRedisFailure } from 'src/core/redis';
 import type {
     IRateLimitCounterPort,
     RateLimitCounterAttempt,
     RateLimitCounterResult,
 } from 'src/core/security/rate-limiting/port/rate-limit-counter.port';
 import { TOKEN_RATE_LIMIT_CONNECTION } from 'src/core/security/rate-limiting/rate-limit-connection.token';
-import { DependencyUnavailableException, DependencyUnavailableMessage } from 'src/shared/exception';
+import { DependencyUnavailableException } from 'src/shared/exception';
 
 /**
  * Retains the package's script cache and bounds each counter admission attempt.
@@ -54,7 +54,7 @@ export class RateLimitCounterAdapter implements IRateLimitCounterPort {
         });
 
         redis.on('error', (error: Error) => {
-            this.connectionFault = isNodeRedisUnavailable(error) ? undefined : error;
+            this.connectionFault = isRedisUnavailable(error) ? undefined : error;
         });
 
         this.timeoutMs = configService.getOrThrow<number>(ENV.REDIS_RATE_LIMIT_COMMAND_TIMEOUT) * 1000;
@@ -94,11 +94,7 @@ export class RateLimitCounterAdapter implements IRateLimitCounterPort {
             // PTTL can be zero at the expiry boundary; the package represents non-positive TTL as -1.
             return { allowed: false, retryAfterSeconds: Math.max(1, timeToBlockExpire) };
         } catch (error) {
-            if (isNodeRedisUnavailable(error)) {
-                throw new DependencyUnavailableException(DependencyUnavailableMessage.DEFAULT, { cause: error });
-            }
-
-            throw error;
+            throw translateRedisFailure(error);
         } finally {
             clearTimeout(timer);
         }

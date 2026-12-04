@@ -67,7 +67,7 @@ describe('S3StorageAdapter', () => {
     });
 
     afterEach(() => {
-        client.destroy();
+        client?.destroy();
     });
 
     describe('initiateUpload', () => {
@@ -214,6 +214,18 @@ describe('S3StorageAdapter', () => {
                 expect(send).toHaveBeenCalledExactlyOnceWith(expect.any(CreateMultipartUploadCommand));
             });
 
+            it('attributes provider denial to the multipart creation command', async () => {
+                const cause = Object.assign(new Error('Access denied'), { $metadata: { httpStatusCode: 403 } });
+                send.mockRejectedValueOnce(cause);
+
+                await expect(adapter.initiateUpload(request)).rejects.toMatchObject({
+                    kind: ExceptionKind.SYSTEM,
+                    cause,
+                    context: { stage: 'CreateMultipartUploadCommand' },
+                });
+                expect(send).toHaveBeenCalledExactlyOnceWith(expect.any(CreateMultipartUploadCommand));
+            });
+
             it('treats a missing upload ID as a system failure', async () => {
                 send.mockResolvedValueOnce({});
 
@@ -236,7 +248,7 @@ describe('S3StorageAdapter', () => {
                 await expect(adapter.initiateUpload(request)).rejects.toMatchObject({
                     kind: ExceptionKind.SYSTEM,
                     cause,
-                    context: { stage: 'sign-multipart-parts' },
+                    context: { stage: 'getSignedUrl' },
                 });
                 expect(send.mock.calls).toStrictEqual([
                     [expect.any(CreateMultipartUploadCommand)],
@@ -355,6 +367,17 @@ describe('S3StorageAdapter', () => {
             send.mockRejectedValueOnce(cause);
 
             await expect(adapter.headObject('pending/avatar.png')).rejects.toBe(cause);
+        });
+
+        it('preserves the operation context and cause when S3 denies access', async () => {
+            const cause = { name: 'AccessDenied', $metadata: { httpStatusCode: 403 } } as const;
+            send.mockRejectedValueOnce(cause);
+
+            await expect(adapter.headObject('pending/avatar.png')).rejects.toMatchObject({
+                kind: ExceptionKind.SYSTEM,
+                context: { class: S3StorageAdapter.name, method: 'headObject' },
+                cause,
+            });
         });
     });
 

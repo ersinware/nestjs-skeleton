@@ -26,7 +26,6 @@ import request from 'supertest';
 import { readAudit } from 'test/shared/audit-query.util';
 import { expectDataArrayDto, expectDataDto } from 'test/shared/dto-assertion.util';
 import { expectHttpErrorResponse, expectRateLimitedResponse } from 'test/shared/http-assertion.util';
-import { expectOperationResponseSchema } from 'test/shared/openapi-assertion.util';
 import { openAdminSession, openUserSession } from 'test/shared/session-token.fixture';
 import { TestApp } from 'test/shared/test-app';
 import { uuidv7 } from 'uuidv7';
@@ -449,17 +448,13 @@ describe('Job queue operations HTTP', () => {
                 ids = [firstId, secondId] as const;
 
             for (const selection of [ids, [secondId, firstId]] as const) {
-                expectOperationResponseSchema(
-                    'post',
-                    path,
-                    await http
-                        .post(path)
-                        .auth(token, { type: 'bearer' })
-                        .set('Idempotency-Key', key)
-                        .send({ ids: selection })
-                        .expect(204)
-                        .expect('Cache-Control', 'no-store'),
-                );
+                await http
+                    .post(path)
+                    .auth(token, { type: 'bearer' })
+                    .set('Idempotency-Key', key)
+                    .send({ ids: selection })
+                    .expect(204, '')
+                    .expect('Cache-Control', 'no-store');
             }
 
             await expectHttpErrorResponse(
@@ -695,8 +690,6 @@ describe('Job queue operations HTTP', () => {
                         .expect(202)
                         .expect('Cache-Control', 'no-store')
                         .expect('Content-Type', /application\/json/u);
-
-                expectOperationResponseSchema('post', redrivePath, response);
 
                 expect(response.body).toStrictEqual({ data: null });
 

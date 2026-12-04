@@ -19,9 +19,10 @@ export const HEALTH_INDICATOR_KEYS = [
     'memory_rss',
     'database',
     'database_replica',
-    'cache',
     'session',
     'rate_limit',
+    'cache',
+    'storage',
 ] as const;
 
 /**
@@ -38,9 +39,10 @@ export const UnhealthyIndicatorMessage = {
     memory_rss: 'RSS memory usage exceeded the limit.',
     database: 'Database connection failed.',
     database_replica: 'Database replica connection failed.',
-    cache: 'Cache connection failed.',
     session: 'Session store connection failed.',
     rate_limit: 'Rate-limit store connection failed.',
+    cache: 'Cache connection failed.',
+    storage: 'Storage bucket access failed.',
 } as const satisfies Record<HealthIndicatorKey, string>;
 
 /**

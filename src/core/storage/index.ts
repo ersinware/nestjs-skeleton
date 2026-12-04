@@ -4,6 +4,7 @@
  */
 
 export { StorageModule } from 'src/core/storage/module';
+export { TOKEN_STORAGE_HEALTH_PORT, type IStorageHealthPort } from 'src/core/storage/port/storage-health.port';
 export {
     TOKEN_STORAGE_PORT,
     type IStoragePort,

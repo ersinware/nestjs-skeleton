@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, count, desc, ilike, isNull, or, type SQL } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { TOKEN_DATABASE_REPLICA_CLIENT, translateConnectionFailure } from 'src/core/database';
+import { TOKEN_DATABASE_REPLICA_CLIENT, translateDatabaseFailure } from 'src/core/database';
 import { type IListUsersPort } from 'src/module/user/application/query/list-users/port';
 import { type ListUsersResult } from 'src/module/user/application/query/list-users/query';
 import { user } from 'src/module/user/infrastructure/user.schema';
@@ -65,7 +65,7 @@ export class UserReplicaReaderAdapter implements IListUsersPort {
 
             return { data, total: countResult[0]?.total ?? 0 };
         } catch (error) {
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
     }
 }

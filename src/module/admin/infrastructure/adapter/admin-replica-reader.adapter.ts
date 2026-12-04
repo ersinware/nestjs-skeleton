@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, count, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { TOKEN_DATABASE_REPLICA_CLIENT, translateConnectionFailure } from 'src/core/database';
+import { TOKEN_DATABASE_REPLICA_CLIENT, translateDatabaseFailure } from 'src/core/database';
 import { type IGetAdminByIdPort } from 'src/module/admin/application/query/get-admin-by-id/port';
 import { type GetAdminByIdResult } from 'src/module/admin/application/query/get-admin-by-id/query';
 import { type IListAdminsPort } from 'src/module/admin/application/query/list-admins/port';
@@ -36,7 +36,7 @@ export class AdminReplicaReaderAdapter implements IGetAdminByIdPort, IListAdmins
      * @returns The admin projection, or null when no non-deleted admin exists
      */
     async getById(id: string): Promise<GetAdminByIdResult | null> {
-        try {
+        return this.run(async () => {
             return (
                 (
                     await this.database
@@ -54,9 +54,7 @@ export class AdminReplicaReaderAdapter implements IGetAdminByIdPort, IListAdmins
                         .limit(1)
                 )[0] ?? null
             );
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -75,7 +73,7 @@ export class AdminReplicaReaderAdapter implements IGetAdminByIdPort, IListAdmins
 
         const conditions = and(isNull(admin.deletedAt), searchFilter);
 
-        try {
+        return this.run(async () => {
             const [data, countResult] = await Promise.all([
                 this.database
                     .select({
@@ -96,8 +94,20 @@ export class AdminReplicaReaderAdapter implements IGetAdminByIdPort, IListAdmins
             ]);
 
             return { data, total: countResult[0]?.total ?? 0 };
+        });
+    }
+
+    /**
+     * Translates database availability failures for this adapter's operations.
+     *
+     * @param operation Database work to await.
+     * @returns The result of the operation.
+     */
+    private async run<T>(operation: () => Promise<T>): Promise<T> {
+        try {
+            return await operation();
         } catch (error) {
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
     }
 }

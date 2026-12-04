@@ -1,52 +1,74 @@
 /**
  * @file health.controller.spec.ts
- * @description Unit tests for the HealthController. Verifies that health endpoints correctly invoke the underlying service and handle the returned results or exceptions appropriately.
+ * @description Verifies how the detailed health endpoint handles health query results and failures.
  */
 
-import { Test, TestingModule } from '@nestjs/testing';
+import type { TestingModule } from '@nestjs/testing';
 import { QueryPipeline } from 'src/core/cqrs';
-import { GetHealthStatusQuery } from 'src/module/health/application/query/get-health-status/query';
+import {
+    GetHealthStatusQuery,
+    type GetHealthStatusResult,
+} from 'src/module/health/application/query/get-health-status/query';
 import { HealthController } from 'src/module/health/presentation/controller/health.controller';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ResponseHealthyDto } from 'src/module/health/presentation/dto/response-healthy.dto';
+import { createTestModule } from 'test/shared/test-module';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('HealthController', () => {
-    /**
-     * Replaces the query pipeline so tests can control and inspect health query execution.
-     */
-    const mockQueryPipeline = {
-        execute: vi.fn(),
-    } as const;
-
-    /**
-     * Controller resolved from a fresh testing module for each test.
-     */
-    let controller: HealthController;
+    let /**
+         * Hosts the controller and query pipeline mock for the current test.
+         */
+        module: TestingModule,
+        /**
+         * Replaces the query pipeline so tests can control and inspect health query execution.
+         */
+        execute: Mock<(query: GetHealthStatusQuery) => Promise<GetHealthStatusResult>>;
 
     beforeEach(async () => {
-        const module: TestingModule = await Test.createTestingModule({
+        execute = vi.fn<(query: GetHealthStatusQuery) => Promise<GetHealthStatusResult>>();
+
+        module = await createTestModule({
             controllers: [HealthController],
-            providers: [{ provide: QueryPipeline, useValue: mockQueryPipeline }],
-        }).compile();
-
-        controller = module.get<HealthController>(HealthController);
+            providers: [
+                {
+                    provide: QueryPipeline,
+                    useValue: { execute },
+                },
+            ],
+            init: false,
+        });
     });
 
-    it('should be defined', () => {
-        expect(controller).toBeDefined();
+    afterEach(async () => {
+        await module?.close();
     });
 
-    it('should return the result of QueryPipeline.execute', async () => {
-        mockQueryPipeline.execute.mockResolvedValueOnce('mocked-result');
+    it('converts the healthy query result into a response DTO with the storage indicator', async () => {
+        const indicators = {
+                memory_heap: { status: 'up' },
+                memory_rss: { status: 'up' },
+                database: { status: 'up' },
+                database_replica: { status: 'up' },
+                session: { status: 'up' },
+                rate_limit: { status: 'up' },
+                cache: { status: 'up' },
+                storage: { status: 'up' },
+            } as const,
+            result = { status: 'ok', info: indicators, error: {}, details: indicators } as const;
 
-        await expect(controller.getStatus()).resolves.toBe('mocked-result');
-        expect(mockQueryPipeline.execute).toHaveBeenCalledTimes(1);
-        expect(mockQueryPipeline.execute).toHaveBeenCalledWith(new GetHealthStatusQuery());
+        execute.mockResolvedValueOnce(result);
+
+        const response = await module.get(HealthController).getStatus();
+
+        expect(response).toBeInstanceOf(ResponseHealthyDto);
+        expect(response).toEqual(result);
+        expect(execute).toHaveBeenCalledExactlyOnceWith(new GetHealthStatusQuery());
     });
 
-    it('should propagate service exception if query pipeline throws an error', async () => {
-        mockQueryPipeline.execute.mockRejectedValueOnce(new Error());
+    it('preserves a query failure for the HTTP exception filter', async () => {
+        const error = new Error('Health query failed.');
+        execute.mockRejectedValueOnce(error);
 
-        await expect(controller.getStatus()).rejects.toThrow(Error);
-        expect(mockQueryPipeline.execute).toHaveBeenCalledTimes(1);
+        await expect(module.get(HealthController).getStatus()).rejects.toBe(error);
     });
 });

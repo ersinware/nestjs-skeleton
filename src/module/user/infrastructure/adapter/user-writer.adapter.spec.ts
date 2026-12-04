@@ -37,6 +37,10 @@ describe('UserWriterAdapter', () => {
         activationId = '01960000-0000-4000-8000-000000000012';
 
     let /**
+         * Owns the PostgreSQL driver used for the current test.
+         */
+        pool: Pool,
+        /**
          * Controls PostgreSQL results while Drizzle builds the production queries.
          */
         query: Mock<Query>,
@@ -63,17 +67,18 @@ describe('UserWriterAdapter', () => {
         return Object.assign(new DatabaseError('Duplicate key', 0, 'error'), { code: '23505', constraint });
     }
 
-    beforeEach(({ onTestFinished }) => {
-        const database = drizzle({ client: new Pool() }),
-            id = '01960000-0000-7000-8000-000000000011';
+    beforeEach(() => {
+        const database = drizzle({ client: new Pool() });
+        pool = database.$client;
 
-        onTestFinished(() => database.$client.end());
         vi.useFakeTimers({ toFake: ['Date'] });
         vi.setSystemTime(new Date('2026-10-07T08:00:00Z'));
         vi.mocked(randomUUID).mockReturnValueOnce(activationId);
-        query = vi.spyOn<{ query: Query }, 'query'>(database.$client, 'query').mockResolvedValue(writtenRow);
+        query = vi.spyOn<{ query: Query }, 'query'>(pool, 'query').mockResolvedValue(writtenRow);
         enqueue = vi.fn<IJobQueueWriterPort['enqueue']>().mockResolvedValue(undefined);
         adapter = new UserWriterAdapter(database, { enqueue });
+
+        const id = '01960000-0000-7000-8000-000000000011';
         user = User.create({
             id,
             email: 'user@example.test',
@@ -83,8 +88,32 @@ describe('UserWriterAdapter', () => {
         });
     });
 
-    afterEach(() => {
+    afterEach(async () => {
         vi.useRealTimers();
+
+        await pool?.end();
+    });
+
+    describe('load', () => {
+        it('reports a database outage with its cause', async () => {
+            const error = Object.assign(new Error('Connection refused'), { code: 'ECONNREFUSED' });
+            query.mockRejectedValueOnce(error);
+
+            await expect(adapter.load(user.id)).rejects.toMatchObject({
+                kind: ExceptionKind.DEPENDENCY_UNAVAILABLE,
+                cause: { cause: error },
+            });
+        });
+
+        it('preserves an unexpected database failure', async () => {
+            const error = new Error('Unexpected database failure');
+            query.mockRejectedValueOnce(error);
+
+            const pending = adapter.load(user.id);
+
+            await expect(pending).rejects.not.toHaveProperty('kind');
+            await expect(pending).rejects.toHaveProperty('cause', error);
+        });
     });
 
     describe('save', () => {

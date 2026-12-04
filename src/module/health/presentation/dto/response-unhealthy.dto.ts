@@ -111,13 +111,17 @@ function createUnhealthyErrorSchema(description: string): Readonly<Record<string
                 status: 'down',
                 message: UnhealthyIndicatorMessage.database_replica,
             },
+            rate_limit: {
+                status: 'down',
+                message: UnhealthyIndicatorMessage.rate_limit,
+            },
             cache: {
                 status: 'down',
                 message: UnhealthyIndicatorMessage.cache,
             },
-            rate_limit: {
+            storage: {
                 status: 'down',
-                message: UnhealthyIndicatorMessage.rate_limit,
+                message: UnhealthyIndicatorMessage.storage,
             },
         } satisfies Partial<Record<HealthIndicatorKey, UnhealthyIndicatorState>>,
     };
@@ -172,9 +176,10 @@ function createUnhealthyDetailsSchema(description: string): Readonly<Record<stri
             memory_rss: createHealthyOrUnhealthyIndicator('memory_rss', 'up'),
             database: createHealthyOrUnhealthyIndicator('database', 'down'),
             database_replica: createHealthyOrUnhealthyIndicator('database_replica', 'down'),
-            cache: createHealthyOrUnhealthyIndicator('cache', 'down'),
             session: createHealthyOrUnhealthyIndicator('session', 'up'),
             rate_limit: createHealthyOrUnhealthyIndicator('rate_limit', 'down'),
+            cache: createHealthyOrUnhealthyIndicator('cache', 'down'),
+            storage: createHealthyOrUnhealthyIndicator('storage', 'down'),
         },
         additionalProperties: false,
         minProperties: HEALTH_INDICATOR_KEYS.length,
@@ -183,7 +188,6 @@ function createUnhealthyDetailsSchema(description: string): Readonly<Record<stri
         example: {
             memory_heap: { status: 'up' },
             memory_rss: { status: 'up' },
-            session: { status: 'up' },
             database: {
                 status: 'down',
                 message: UnhealthyIndicatorMessage.database,
@@ -192,13 +196,18 @@ function createUnhealthyDetailsSchema(description: string): Readonly<Record<stri
                 status: 'down',
                 message: UnhealthyIndicatorMessage.database_replica,
             },
+            session: { status: 'up' },
+            rate_limit: {
+                status: 'down',
+                message: UnhealthyIndicatorMessage.rate_limit,
+            },
             cache: {
                 status: 'down',
                 message: UnhealthyIndicatorMessage.cache,
             },
-            rate_limit: {
+            storage: {
                 status: 'down',
-                message: UnhealthyIndicatorMessage.rate_limit,
+                message: UnhealthyIndicatorMessage.storage,
             },
         } satisfies Record<HealthIndicatorKey, HealthyOrUnhealthyIndicatorState>,
     };
@@ -238,6 +247,8 @@ function createHealthyOrUnhealthyIndicator(
         },
         additionalProperties: false,
         description: HealthIndicatorDescription[key],
-        example: { status: exampleStatus, message: exampleMessage } satisfies HealthyOrUnhealthyIndicatorState,
+        example: (exampleStatus === 'up'
+            ? { status: 'up' }
+            : { status: 'down', message: exampleMessage }) satisfies HealthyOrUnhealthyIndicatorState,
     };
 }

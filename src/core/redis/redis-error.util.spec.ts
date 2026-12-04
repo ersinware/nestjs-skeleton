@@ -1,9 +1,21 @@
 /**
  * @file redis-error.util.spec.ts
- * @description Verifies which ioredis failures qualify as Redis unavailability.
+ * @description Verifies which failures qualify as Redis unavailability across both drivers.
  */
 
-import { isRedisUnavailable } from 'src/core/redis/redis-error.util';
+import {
+    AbortError,
+    ClientClosedError,
+    ClientOfflineError,
+    ConnectionTimeoutError,
+    DisconnectsClientError,
+    ErrorReply,
+    SocketClosedUnexpectedlyError,
+    SocketTimeoutError,
+    TimeoutError,
+} from 'redis';
+import { isRedisUnavailable, translateRedisFailure } from 'src/core/redis/redis-error.util';
+import { ExceptionKind } from 'src/shared/exception';
 import { describe, expect, it } from 'vitest';
 
 describe('isRedisUnavailable', () => {
@@ -44,6 +56,26 @@ describe('isRedisUnavailable', () => {
         ).toBe(true);
     });
 
+    it('recognizes an ioredis command aborted by a connection close', () => {
+        expect(
+            isRedisUnavailable(
+                Object.assign(new Error('Command aborted due to connection close'), { name: 'AbortError' }),
+            ),
+        ).toBe(true);
+    });
+
+    it.each([
+        new ClientClosedError(),
+        new ClientOfflineError(),
+        new ConnectionTimeoutError(),
+        new DisconnectsClientError(),
+        new SocketClosedUnexpectedlyError(),
+        new SocketTimeoutError(100),
+        new TimeoutError(),
+    ])('recognizes the node-redis transport failure %s through its cause', (error) => {
+        expect(isRedisUnavailable(new Error('Redis command failed.', { cause: error }))).toBe(true);
+    });
+
     it.each([
         'LOADING Redis is loading the dataset in memory',
         'BUSY Redis is busy running a script',
@@ -51,8 +83,10 @@ describe('isRedisUnavailable', () => {
         'CLUSTERDOWN The cluster is down',
         'MASTERDOWN Link with master is down',
         'ERR max number of clients reached',
+        'OOM command not allowed',
     ])('recognizes the temporary server reply %s', (message) => {
         expect(isRedisUnavailable(Object.assign(new Error(message), { name: 'ReplyError' }))).toBe(true);
+        expect(isRedisUnavailable(new ErrorReply(message))).toBe(true);
     });
 
     it.each([
@@ -62,9 +96,7 @@ describe('isRedisUnavailable', () => {
         'NOSCRIPT No matching script',
         'ERR Error running script',
         'BUSYKEY Target key name already exists',
-        'OOM command not allowed',
         'ERR max number of clients reached with an unexpected suffix',
-        'Command timed out',
     ])('does not mask the non-outage reply %s', (message) => {
         expect(
             isRedisUnavailable(
@@ -73,6 +105,17 @@ describe('isRedisUnavailable', () => {
                 }),
             ),
         ).toBe(false);
+        expect(isRedisUnavailable(new ErrorReply(message))).toBe(false);
+    });
+
+    it('recognizes a transport failure beneath a server reply without an outage code', () => {
+        expect(
+            isRedisUnavailable(
+                Object.assign(new ErrorReply('ERR command failed'), {
+                    cause: new SocketClosedUnexpectedlyError(),
+                }),
+            ),
+        ).toBe(true);
     });
 
     it.each([
@@ -86,5 +129,29 @@ describe('isRedisUnavailable', () => {
         new Error('Redis command failed.', { cause: { code: 'ECONNRESET' } }),
     ])('does not mask an unknown error or non-Error value (%s)', (error) => {
         expect(isRedisUnavailable(error)).toBe(false);
+    });
+});
+
+describe('translateRedisFailure', () => {
+    it('maps a required operation failure and retains the original rejection', () => {
+        const error = new Error('Redis write failed.', { cause: new ErrorReply('OOM command not allowed') });
+
+        expect(translateRedisFailure(error)).toMatchObject({
+            kind: ExceptionKind.DEPENDENCY_UNAVAILABLE,
+            cause: error,
+        });
+    });
+
+    it('propagates caller cancellation unchanged', () => {
+        const error = new AbortError();
+
+        expect(translateRedisFailure(error)).toBe(error);
+    });
+
+    it('preserves a server reply whose message matches an ioredis timeout', () => {
+        const error = new ErrorReply('Command timed out');
+
+        expect(isRedisUnavailable(error)).toBe(false);
+        expect(translateRedisFailure(error)).toBe(error);
     });
 });

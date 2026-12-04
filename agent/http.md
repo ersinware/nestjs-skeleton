@@ -10,9 +10,9 @@
 ## Health Probes
 
 - `/health/live` is a public, bodyless liveness signal and checks no dependency. Dependency outages must not make liveness request process replacement.
-- `/health/ready` is a public, bodyless traffic-eligibility signal. Dependencies required for correct request handling must gate readiness; degradable cache failure does not. Readiness is neither cached nor rate-limited.
-- `/health/status` is the authorized detailed diagnostic view. It may expose dependency-level health that public probes must not disclose.
-- Keep liveness, readiness, and detailed diagnostics semantically separate. Health failure transport behavior follows [Exceptions](exceptions.md#exceptions), while dependency outage reporting follows [Observability](observability.md#dependency-outages).
+- `/health/ready` is a public, bodyless traffic-eligibility signal. Gate general API traffic on memory limits, the primary database, the session store, and the rate-limit store. Readiness is neither cached nor rate-limited.
+- `/health/status` is the authorized diagnostic view. Include the readiness indicators and report the read replica, cache, and object storage here only. Verify access to the configured bucket with a read-only request using the application's credentials. See [storage permissions](security-and-sessions.md#protected-object-access).
+- Health failure transport follows [Exceptions](exceptions.md#http-boundary).
 
 ## Client Address
 

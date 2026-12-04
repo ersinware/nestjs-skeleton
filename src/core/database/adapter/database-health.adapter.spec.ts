@@ -44,7 +44,11 @@ describe('DatabaseHealthAdapter', () => {
         );
     });
 
-    it('resolves a healthy probe without logging a transition', async () => {
+    it('propagates a non-outage failure without logging a transition', async () => {
+        const error = Object.assign(new Error('Password authentication failed'), { code: '28P01' });
+        execute.mockRejectedValueOnce(error);
+
+        await expect(adapter.ping()).rejects.toBe(error);
         await expect(adapter.ping()).resolves.toBeUndefined();
 
         expect(warn).not.toHaveBeenCalled();
@@ -52,33 +56,36 @@ describe('DatabaseHealthAdapter', () => {
     });
 
     it('logs the first failure once and propagates each original probe error', async () => {
-        const failure = new Error('Connection lost'),
-            repeatedFailure = new Error('Connection still unavailable');
+        const error = Object.assign(new Error('Connection lost'), { code: 'ECONNRESET' }),
+            secondError = Object.assign(new Error('Connection still unavailable'), { code: 'ECONNREFUSED' });
 
-        execute.mockRejectedValueOnce(failure).mockRejectedValueOnce(repeatedFailure);
+        execute.mockRejectedValueOnce(error).mockRejectedValueOnce(secondError);
 
-        await expect(adapter.ping()).rejects.toBe(failure);
-        await expect(adapter.ping()).rejects.toBe(repeatedFailure);
+        await expect(adapter.ping()).rejects.toBe(error);
+        await expect(adapter.ping()).rejects.toBe(secondError);
 
         expect(warn).toHaveBeenCalledExactlyOnceWith({
             class: DatabaseHealthAdapter.name,
             method: 'ping',
             message: ConnectionLogMessage.LOST,
-            error: failure,
+            error,
             data: { role: DatabaseRole.PRIMARY },
         });
         expect(info).not.toHaveBeenCalled();
     });
 
     it('logs recovery once and reports a later outage as a new episode', async () => {
-        const error = new Error('Connection lost');
+        const error = Object.assign(new Error('Connection lost'), { code: 'ECONNRESET' }),
+            secondError = Object.assign(new Error('Connection lost again'), { code: 'ECONNREFUSED' });
+
         execute.mockRejectedValueOnce(error);
+
         await expect(adapter.ping()).rejects.toBe(error);
         await expect(adapter.ping()).resolves.toBeUndefined();
         await expect(adapter.ping()).resolves.toBeUndefined();
 
-        const secondError = new Error('Connection lost again');
         execute.mockRejectedValueOnce(secondError);
+
         await expect(adapter.ping()).rejects.toBe(secondError);
 
         expect(info).toHaveBeenCalledExactlyOnceWith({
@@ -88,26 +95,43 @@ describe('DatabaseHealthAdapter', () => {
             data: { role: DatabaseRole.PRIMARY },
         });
         expect(warn).toHaveBeenCalledTimes(2);
-        expect(warn).toHaveBeenLastCalledWith(
-            expect.objectContaining({ message: ConnectionLogMessage.LOST, error: secondError }),
-        );
+        expect(warn).toHaveBeenLastCalledWith({
+            class: DatabaseHealthAdapter.name,
+            method: 'ping',
+            message: ConnectionLogMessage.LOST,
+            error: secondError,
+            data: { role: DatabaseRole.PRIMARY },
+        });
     });
 
-    it('tracks primary and replica outages independently', async () => {
-        const replica = new DatabaseHealthAdapter(
-            {
-                execute: vi.fn<NodePgDatabase['execute']>().mockRejectedValue(new Error('Replica unavailable')),
-            } as unknown as NodePgDatabase,
-            { warn, info, error: vi.fn<ILoggerPort['error']>() },
-            DatabaseRole.REPLICA,
-        );
+    it('keeps the replica outage open when the primary recovers', async () => {
+        const primaryFailure = Object.assign(new Error('Primary unavailable'), { code: 'ECONNRESET' }),
+            replicaFailure = Object.assign(new Error('Replica unavailable'), { code: 'ECONNREFUSED' }),
+            replica = new DatabaseHealthAdapter(
+                {
+                    execute: vi.fn<NodePgDatabase['execute']>().mockRejectedValue(replicaFailure),
+                } as unknown as NodePgDatabase,
+                { warn, info, error: vi.fn<ILoggerPort['error']>() },
+                DatabaseRole.REPLICA,
+            );
+        execute.mockRejectedValueOnce(primaryFailure);
 
-        await expect(replica.ping()).rejects.toThrow();
+        await expect(adapter.ping()).rejects.toBe(primaryFailure);
+        await expect(replica.ping()).rejects.toBe(replicaFailure);
         await expect(adapter.ping()).resolves.toBeUndefined();
-
-        expect(warn).toHaveBeenCalledExactlyOnceWith(
-            expect.objectContaining({ message: ConnectionLogMessage.LOST, data: { role: DatabaseRole.REPLICA } }),
+        await expect(replica.ping()).rejects.toBe(replicaFailure);
+        expect(warn).toHaveBeenCalledTimes(2);
+        expect(warn).toHaveBeenCalledWith(
+            expect.objectContaining({ error: primaryFailure, data: { role: DatabaseRole.PRIMARY } }),
         );
-        expect(info).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(
+            expect.objectContaining({ error: replicaFailure, data: { role: DatabaseRole.REPLICA } }),
+        );
+        expect(info).toHaveBeenCalledExactlyOnceWith({
+            class: DatabaseHealthAdapter.name,
+            method: 'ping',
+            message: ConnectionLogMessage.RESTORED,
+            data: { role: DatabaseRole.PRIMARY },
+        });
     });
 });

@@ -108,12 +108,15 @@ describe('RateLimitCounterAdapter', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
-    it('propagates a storage error outside the availability contract unchanged', async () => {
-        const error = new ErrorReply('NOPERM storage command denied');
-        increment.mockRejectedValue(error);
+    it.each(['NOPERM storage command denied', 'Command timed out'])(
+        'propagates the Redis server reply "%s" unchanged',
+        async (message) => {
+            const error = new ErrorReply(message);
+            increment.mockRejectedValue(error);
 
-        await expect(adapter.consume(attempt)).rejects.toBe(error);
-    });
+            await expect(adapter.consume(attempt)).rejects.toBe(error);
+        },
+    );
 
     it.each([
         ['ready', undefined],

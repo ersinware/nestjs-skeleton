@@ -1,35 +1,50 @@
 /**
  * @file test-module.ts
- * @description Creates and initializes isolated Nest testing modules with validated test configuration.
+ * @description Compiles Nest testing modules and provides shared test environment configuration.
  */
 
-import type { ModuleMetadata } from '@nestjs/common';
+import type { DynamicModule, ModuleMetadata, Provider, Type, ValueProvider } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { resolveEnvFilePath, validateConfig } from 'src/core/config';
+import { resolveEnvFilePath, validateConfig, type EnvironmentVariables } from 'src/core/config';
 
 /**
- * Options for compiling an isolated E2E testing module.
+ * Options for compiling an isolated Nest testing module.
  */
 type TestModuleOptions = {
     /**
-     * Nest modules to import alongside the global test configuration module.
+     * Nest modules imported by the test module.
      */
-    readonly imports?: ModuleMetadata['imports'];
+    readonly imports?: Readonly<NonNullable<ModuleMetadata['imports']>>;
 
     /**
-     * Provider replacements for external test doubles or targeted fault injection.
+     * Providers declared by the test module.
      */
-    readonly overrides?: readonly {
+    readonly providers?: readonly Provider<unknown>[];
+
+    /**
+     * Controllers declared by the test module.
+     */
+    readonly controllers?: readonly Type<unknown>[];
+
+    /**
+     * Value replacements for providers registered in the module graph.
+     */
+    readonly providerOverrides?: readonly Readonly<ValueProvider<unknown>>[];
+
+    /**
+     * Replacements for imported modules whose dependency trees the scenario needs to isolate.
+     */
+    readonly moduleOverrides?: readonly {
         /**
-         * Injection token for the provider to replace.
+         * Imported module to replace.
          */
-        readonly provide: string | symbol;
+        readonly module: Type<unknown> | DynamicModule;
 
         /**
-         * Replacement value for the provider.
+         * Module that supplies the dependencies required by the scenario.
          */
-        readonly useValue: unknown;
+        readonly useModule: Type<unknown> | DynamicModule;
     }[];
 
     /**
@@ -39,27 +54,55 @@ type TestModuleOptions = {
 };
 
 /**
- * Compiles (and optionally initializes) a testing module with the shared global test configuration.
+ * Loads the selected test environment for a module that needs application configuration.
  *
- * @param options.imports Modules to import alongside `ConfigModule`.
- * @param options.overrides Provider overrides to apply before compilation.
+ * @param options.values Scenario-specific values read through ConfigService.
+ * @returns Global configuration module to include in the testing module's imports.
+ */
+export function createTestConfigModule({
+    values,
+}: {
+    readonly values?: Readonly<Partial<EnvironmentVariables>>;
+} = {}): Promise<DynamicModule> {
+    return ConfigModule.forRoot({
+        isGlobal: true,
+        envFilePath: resolveEnvFilePath(),
+        validate: validateConfig,
+        ...(values === undefined ? {} : { load: [() => values] }),
+    });
+}
+
+/**
+ * Compiles a testing module and runs its lifecycle hooks by default.
+ *
+ * @param options.imports Modules to import.
+ * @param options.providers Providers declared in the test module.
+ * @param options.controllers Controllers declared in the test module.
+ * @param options.providerOverrides Provider replacements to apply before compilation.
+ * @param options.moduleOverrides Module replacements to apply before compilation.
  * @param options.init Whether to initialize lifecycle hooks immediately.
- * @returns Compiled (and initialized when `init` is true) testing module.
- * @throws {Error} If compilation or initialization fails; closes the module before rethrowing.
+ * @returns Compiled testing module.
+ * @throws {Error} If compilation or initialization fails. Closes the compiled module on initialization failure.
  */
 export async function createTestModule({
     imports = [],
-    overrides = [],
+    providers = [],
+    controllers = [],
+    providerOverrides = [],
+    moduleOverrides = [],
     init = true,
 }: TestModuleOptions = {}): Promise<TestingModule> {
     const builder = Test.createTestingModule({
-        imports: [
-            ConfigModule.forRoot({ isGlobal: true, envFilePath: resolveEnvFilePath(), validate: validateConfig }),
-            ...imports,
-        ],
+        imports: [...imports],
+        providers: [...providers],
+        controllers: [...controllers],
     });
 
-    for (const { provide, useValue } of overrides) {
+    for (const { module, useModule } of moduleOverrides) {
+        builder.overrideModule(module).useModule(useModule);
+    }
+
+    for (const { provide, useValue } of providerOverrides) {
         builder.overrideProvider(provide).useValue(useValue);
     }
 

@@ -6,4 +6,4 @@
 /**
  * Injection token representing the rate-limit {@link RedisClientType} connection.
  */
-export const TOKEN_RATE_LIMIT_CONNECTION = Symbol('TOKEN_RATE_LIMIT_CONNECTION');
+export const TOKEN_RATE_LIMIT_CONNECTION = Symbol();

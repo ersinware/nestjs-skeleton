@@ -13,6 +13,7 @@
 - Report a failure once at the boundary that owns handling it; lower layers throw or translate according to [Exceptions](exceptions.md#exceptions) rather than capturing the same failure repeatedly.
 - Unexpected or actionable failures use structured error reporting and exception tracking. Self-healing or recovery-relevant failures use `warn`; significant operational transitions use `info`.
 - Known dependency availability outages are handled by [Dependency Outages](#dependency-outages), not reported once per failed request or job.
+- Use the application exception kind to decide whether to report consumer errors. For queue error reporting, apply the PostgreSQL outage classifier only to errors from pg-boss infrastructure.
 - Preserve the original error for logging/tracking and attach only necessary, non-sensitive operational context. Do not duplicate exception payloads or diagnostic context into free-form log data.
 - Queue-boundary reports may include queue and delivery identities needed for correlation, but never include the full job payload.
 
@@ -38,6 +39,7 @@
 - Record one outage transition and one recovery transition per independently meaningful dependency connection or pool. Do not flood logs or exception tracking for every request/job that observes the same known outage.
 - Monitor independently meaningful connection paths separately. Health of one client, replica, pool, or queue connection does not prove another is healthy.
 - Suppressing duplicate outage logs or reports must not change application failure behavior; dependency failures must still propagate to callers with their intended exception or return semantics.
+- Health adapters log outages using the same availability classifier as exception translation. Log recovery after a successful probe on the affected path. Any probe failure marks its indicator down.
 - Health-check behavior remains owned by [Health Probes](http.md#health-probes).
 
 ## Dead-letter Monitoring

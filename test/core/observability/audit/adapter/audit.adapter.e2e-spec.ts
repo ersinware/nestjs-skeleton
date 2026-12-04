@@ -3,8 +3,8 @@
  * @description Verifies transaction ownership and durability of audit evidence in PostgreSQL.
  */
 
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { Test, type TestingModule } from '@nestjs/testing';
+import { ConfigService } from '@nestjs/config';
+import type { TestingModule } from '@nestjs/testing';
 import { eq } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Pool } from 'pg';
@@ -15,6 +15,7 @@ import { isExceptionAudited, runWithAuditContext } from 'src/core/observability/
 import { defineAuditAction } from 'src/shared/domain/audit';
 import { AccessDeniedException } from 'src/shared/exception';
 import { TestCleaner } from 'test/shared/cleanup/test.cleaner';
+import { createTestConfigModule, createTestModule } from 'test/shared/test-module';
 import { uuidv7 } from 'uuidv7';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -54,14 +55,7 @@ describe('Audit evidence in PostgreSQL', () => {
     });
 
     beforeEach(async () => {
-        module = await Test.createTestingModule({
-            imports: [
-                ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, validate: validateConfig }),
-                DatabaseModule,
-                AuditModule,
-            ],
-        }).compile();
-        await module.init();
+        module = await createTestModule({ imports: [createTestConfigModule(), DatabaseModule, AuditModule] });
     });
 
     afterEach(async () => {

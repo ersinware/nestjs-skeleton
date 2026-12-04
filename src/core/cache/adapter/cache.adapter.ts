@@ -17,8 +17,7 @@ const EMPTY_KEY_ERROR_MESSAGE = 'Cache key must be a non-empty string.';
  *
  * Only dependency-unavailable failures are fail-open; any other cache backend error is rethrown to
  * avoid masking non-transient bugs, while still allowing transparent fallbacks for expected outages.
- * No logging or capture here — detection is the cache availability alarm's job and the transition log in
- * `redis-client.factory.ts` names the cause; a per-call record would only flood during an outage.
+ * The cache health adapter reports outage transitions.
  * Empty keys throw `SystemException`; JSON serialization errors propagate before the Redis call.
  */
 @Injectable()

@@ -3,8 +3,7 @@
  * @description Verifies queue startup policy, error reporting, and resource cleanup.
  */
 
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { Test, type TestingModule } from '@nestjs/testing';
+import type { TestingModule } from '@nestjs/testing';
 import { EventEmitter } from 'node:events';
 import { PgBoss, type PgBossEventMap } from 'pg-boss';
 import { ENV, Environment } from 'src/core/config';
@@ -13,6 +12,7 @@ import { JOB_QUEUE_DEAD_LETTER, JOB_QUEUE_DEAD_LETTER_REDRIVE } from 'src/core/j
 import { TOKEN_JOB_QUEUE_CLIENT } from 'src/core/job-queue/job-queue-client.token';
 import { JobQueueCoreModule } from 'src/core/job-queue/job-queue-core.module';
 import { TOKEN_ERROR_REPORTER_PORT, type IErrorReporterPort } from 'src/core/observability/error-reporter';
+import { createTestConfigModule, createTestModule } from 'test/shared/test-module';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 // The production factory constructs its client directly. Replace that boundary to keep Nest startup offline.
@@ -42,34 +42,26 @@ describe('JobQueueCoreModule', () => {
         /**
          * Records unexpected queue failures.
          */
-        report: Mock<IErrorReporterPort['report']>,
-        /**
-         * Nest fixture owning the queue provider and lifecycle.
-         */
-        module: TestingModule | undefined;
+        report: Mock<IErrorReporterPort['report']>;
 
     /**
      * Instantiates the production module with isolated client and pool boundaries.
      *
-     * @param environment Runtime environment used to select migration behavior
+     * @param nodeEnv Overrides the runtime environment for migration-policy scenarios.
      * @returns Nest fixture for exercising the queue provider
      */
-    async function createModule(environment: Environment): Promise<TestingModule> {
-        module = await Test.createTestingModule({
-            imports: [
-                ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, skipProcessEnv: true }),
-                JobQueueCoreModule,
+    function createModule(nodeEnv?: Environment): Promise<TestingModule> {
+        return createTestModule({
+            imports: [createTestConfigModule(nodeEnv && { values: { [ENV.NODE_ENV]: nodeEnv } }), JobQueueCoreModule],
+            providerOverrides: [
+                {
+                    provide: JobQueueDatabaseAdapter,
+                    useValue: { close } satisfies Pick<JobQueueDatabaseAdapter, 'close'>,
+                },
+                { provide: TOKEN_ERROR_REPORTER_PORT, useValue: { report } satisfies IErrorReporterPort },
             ],
-        })
-            .overrideProvider(ConfigService)
-            .useValue(new ConfigService({ [ENV.NODE_ENV]: environment }))
-            .overrideProvider(JobQueueDatabaseAdapter)
-            .useValue({ close })
-            .overrideProvider(TOKEN_ERROR_REPORTER_PORT)
-            .useValue({ report } satisfies IErrorReporterPort)
-            .compile();
-
-        return module;
+            init: false,
+        });
     }
 
     beforeEach(() => {
@@ -99,7 +91,6 @@ describe('JobQueueCoreModule', () => {
         );
         close = vi.fn<JobQueueDatabaseAdapter['close']>().mockResolvedValue(undefined);
         report = vi.fn<IErrorReporterPort['report']>();
-        module = undefined;
 
         vi.mocked(PgBoss).mockImplementation(function () {
             const client = Object.assign(new EventEmitter<PgBossEventMap>(), {
@@ -115,44 +106,65 @@ describe('JobQueueCoreModule', () => {
         });
     });
 
-    afterEach(async () => {
-        await module?.close();
-    });
+    describe.each([
+        { label: 'production', nodeEnv: Environment.PRODUCTION, migrate: false },
+        { label: 'the test environment', migrate: true },
+    ])('$label migration policy', ({ nodeEnv, migrate }) => {
+        /**
+         * Owns the queue client configured for the selected environment.
+         */
+        let module: TestingModule;
 
-    it.each([
-        { environment: Environment.PRODUCTION, migrate: false },
-        { environment: Environment.TEST, migrate: true },
-    ])('sets migrate to $migrate in $environment', async ({ environment, migrate }) => {
-        await createModule(environment);
+        beforeEach(async () => {
+            module = await createModule(nodeEnv);
+        });
 
-        expect(PgBoss).toHaveBeenCalledExactlyOnceWith({
-            db: { close },
-            migrate,
-            schedule: false,
-            useListenNotify: true,
+        afterEach(async () => {
+            await module?.close();
+        });
+
+        it('sets migrate to the expected value', () => {
+            expect(PgBoss).toHaveBeenCalledExactlyOnceWith({
+                db: { close },
+                migrate,
+                schedule: false,
+                useListenNotify: true,
+            });
         });
     });
 
-    it('provisions the shared DLQ before the exclusive redrive queue', async () => {
-        await createModule(Environment.TEST);
+    describe('initialized provider', () => {
+        /**
+         * Owns the production queue provider until scenario teardown.
+         */
+        let module: TestingModule;
 
-        expect(createQueue.mock.calls.map(([name, options]) => [name, options?.policy, options?.notify])).toEqual([
-            [JOB_QUEUE_DEAD_LETTER, 'standard', false],
-            [JOB_QUEUE_DEAD_LETTER_REDRIVE, 'exclusive', true],
-        ]);
-    });
+        beforeEach(async () => {
+            module = await createModule();
+        });
 
-    it('reports unexpected client errors and suppresses recognized connection failures', async () => {
-        const module = await createModule(Environment.TEST),
-            client = module.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT),
-            unexpected = new Error('Unexpected queue failure.');
+        afterEach(async () => {
+            await module?.close();
+        });
 
-        client.emit('error', Object.assign(new Error('Connection lost.'), { code: 'ECONNRESET' }));
-        client.emit('error', unexpected);
+        it('provisions the shared DLQ before the exclusive redrive queue', () => {
+            expect(createQueue.mock.calls.map(([name, options]) => [name, options?.policy, options?.notify])).toEqual([
+                [JOB_QUEUE_DEAD_LETTER, 'standard', false],
+                [JOB_QUEUE_DEAD_LETTER_REDRIVE, 'exclusive', true],
+            ]);
+        });
 
-        expect(report).toHaveBeenCalledExactlyOnceWith(unexpected, {
-            class: JobQueueCoreModule.name,
-            method: 'boss.on',
+        it('reports unexpected client errors and suppresses recognized connection failures', () => {
+            const client = module.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT),
+                unexpected = new Error('Unexpected queue failure.');
+
+            client.emit('error', Object.assign(new Error('Connection lost.'), { code: 'ECONNRESET' }));
+            client.emit('error', unexpected);
+
+            expect(report).toHaveBeenCalledExactlyOnceWith(unexpected, {
+                class: JobQueueCoreModule.name,
+                method: 'boss.on',
+            });
         });
     });
 
@@ -160,10 +172,16 @@ describe('JobQueueCoreModule', () => {
         const error = new Error('Queue provisioning failed.');
         createQueue.mockRejectedValueOnce(error);
 
-        await expect(createModule(Environment.TEST)).rejects.toBe(error);
-        expect(stop).toHaveBeenCalledExactlyOnceWith({ graceful: false });
-        expect(close).toHaveBeenCalledTimes(1);
-        expect(stop).toHaveBeenCalledBefore(close);
+        const modulePromise = createModule();
+
+        try {
+            await expect(modulePromise).rejects.toBe(error);
+            expect(stop).toHaveBeenCalledExactlyOnceWith({ graceful: false });
+            expect(close).toHaveBeenCalledTimes(1);
+            expect(stop).toHaveBeenCalledBefore(close);
+        } finally {
+            await (await modulePromise.catch(() => undefined))?.close();
+        }
     });
 
     it('closes the pool and preserves the startup error when stopping the client fails', async () => {
@@ -173,16 +191,22 @@ describe('JobQueueCoreModule', () => {
         start.mockRejectedValueOnce(startupError);
         stop.mockRejectedValueOnce(stopError);
 
-        await expect(createModule(Environment.TEST)).rejects.toBe(startupError);
+        const modulePromise = createModule();
 
-        expect(createQueue).not.toHaveBeenCalled();
-        expect(stop).toHaveBeenCalledExactlyOnceWith({ graceful: false });
-        expect(close).toHaveBeenCalledTimes(1);
-        expect(stop).toHaveBeenCalledBefore(close);
-        expect(report).toHaveBeenCalledExactlyOnceWith(stopError, {
-            class: JobQueueCoreModule.name,
-            method: 'boss.stop',
-        });
+        try {
+            await expect(modulePromise).rejects.toBe(startupError);
+
+            expect(createQueue).not.toHaveBeenCalled();
+            expect(stop).toHaveBeenCalledExactlyOnceWith({ graceful: false });
+            expect(close).toHaveBeenCalledTimes(1);
+            expect(stop).toHaveBeenCalledBefore(close);
+            expect(report).toHaveBeenCalledExactlyOnceWith(stopError, {
+                class: JobQueueCoreModule.name,
+                method: 'boss.stop',
+            });
+        } finally {
+            await (await modulePromise.catch(() => undefined))?.close();
+        }
     });
 
     it('preserves the startup error when cleanup and reporting fail', async () => {
@@ -197,23 +221,28 @@ describe('JobQueueCoreModule', () => {
             throw new Error('Error reporter unavailable.');
         });
 
-        await expect(createModule(Environment.TEST)).rejects.toBe(startupError);
+        const modulePromise = createModule();
 
-        expect(report.mock.calls).toEqual([
-            [stopError, { class: JobQueueCoreModule.name, method: 'boss.stop' }],
-            [closeError, { class: JobQueueCoreModule.name, method: 'jobQueueDatabaseAdapter.close' }],
-        ]);
+        try {
+            await expect(modulePromise).rejects.toBe(startupError);
+
+            expect(report.mock.calls).toEqual([
+                [stopError, { class: JobQueueCoreModule.name, method: 'boss.stop' }],
+                [closeError, { class: JobQueueCoreModule.name, method: 'jobQueueDatabaseAdapter.close' }],
+            ]);
+        } finally {
+            await (await modulePromise.catch(() => undefined))?.close();
+        }
     });
 
     it('closes the pool even when graceful shutdown fails', async () => {
-        const moduleToClose = await createModule(Environment.TEST),
+        const module = await createModule(),
             error = new Error('Worker shutdown failed.');
 
         stop.mockRejectedValueOnce(error);
 
         // Exercise the real Nest shutdown hook installed by the module.
-        module = undefined;
-        await expect(moduleToClose.close()).rejects.toBe(error);
+        await expect(module.close()).rejects.toBe(error);
 
         expect(stop).toHaveBeenCalledExactlyOnceWith({ graceful: true, timeout: 30_000 });
         expect(close).toHaveBeenCalledTimes(1);

@@ -13,8 +13,8 @@ import { ENV } from 'src/core/config';
 import { createDatabasePool } from 'src/core/database';
 import { JobQueueDatabaseAdapter } from 'src/core/job-queue/adapter/job-queue-database.adapter';
 import { TestCleaner } from 'test/shared/cleanup/test.cleaner';
-import { createTestModule } from 'test/shared/test-module';
-import { afterAll, afterEach, beforeAll, describe, expect, it, type Mock, vi } from 'vitest';
+import { createTestConfigModule, createTestModule } from 'test/shared/test-module';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 describe('Worker notifications and polling', { timeout: 15_000 }, () => {
     TestCleaner.registerForSuite();
@@ -68,14 +68,10 @@ describe('Worker notifications and polling', { timeout: 15_000 }, () => {
          */
         fallbackPollingOptions = { pollingIntervalSeconds: 0.5, notifyPollingIntervalSeconds: 0.5 } as const;
 
-    let /**
-         * Shared Nest module that loads and validates the test database configuration.
-         */
-        module: TestingModule,
-        /**
-         * Validated database configuration shared by the scenario nodes.
-         */
-        config: ConfigService;
+    /**
+     * Owns the test database configuration for the scenario.
+     */
+    let module: TestingModule;
 
     /**
      * Starts an independent node using the production database adapter.
@@ -87,7 +83,8 @@ describe('Worker notifications and polling', { timeout: 15_000 }, () => {
         let dropNotifications = false,
             dropRecoveryWakeUps = false;
 
-        const pool = createDatabasePool(config, config.getOrThrow<string>(ENV.DATABASE_URL), 5),
+        const config = module.get(ConfigService),
+            pool = createDatabasePool(config, config.getOrThrow<string>(ENV.DATABASE_URL), 5),
             adapter = new JobQueueDatabaseAdapter(pool, { info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
             listen = adapter.listen.bind(adapter),
             notifications = vi.fn<(queue: string) => void>(),
@@ -161,9 +158,8 @@ describe('Worker notifications and polling', { timeout: 15_000 }, () => {
             .toBeTypeOf('number');
     }
 
-    beforeAll(async () => {
-        module = await createTestModule({ init: false });
-        config = module.get(ConfigService);
+    beforeEach(async () => {
+        module = await createTestModule({ imports: [createTestConfigModule()], init: false });
     });
 
     afterEach(async () => {
@@ -172,13 +168,13 @@ describe('Worker notifications and polling', { timeout: 15_000 }, () => {
                 await node.boss.stop();
             }
         } finally {
-            await Promise.all(nodes.map((node) => node.adapter.close()));
-            nodes.length = 0;
+            try {
+                await Promise.all(nodes.map((node) => node.adapter.close()));
+            } finally {
+                nodes.length = 0;
+                await module?.close();
+            }
         }
-    });
-
-    afterAll(async () => {
-        await module?.close();
     });
 
     it('wakes an idle worker immediately instead of waiting for a long backstop', async () => {

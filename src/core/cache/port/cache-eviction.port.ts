@@ -17,7 +17,7 @@ export interface ICacheEvictionPort {
      *
      * @param key Cache key.
      * @throws {SystemException} When the key is empty.
-     * @throws {Error} Redis failures propagate unchanged to the caller.
+     * @throws {DependencyUnavailableException} When Redis is temporarily unavailable.
      */
     delete(key: string): Promise<void>;
 }

@@ -4,11 +4,8 @@
  */
 
 import { Controller, Get, Scope, SetMetadata, type Type } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
 import { DiscoveryService, MetadataScanner, ModulesContainer, Reflector } from '@nestjs/core';
-import { Test } from '@nestjs/testing';
 import 'reflect-metadata';
-import { ENV } from 'src/core/config';
 import { AuthPolicyValidator } from 'src/core/security/auth/auth-policy.validator';
 import { Authenticated, KEY_DECORATOR_AUTHENTICATED } from 'src/core/security/auth/decorator/authenticated.decorator';
 import { KEY_DECORATOR_PERMISSIONS, Permissions } from 'src/core/security/auth/decorator/permissions.decorator';
@@ -17,33 +14,19 @@ import { KEY_DECORATOR_PUBLIC, Public } from 'src/core/security/auth/decorator/p
 import { AuthPolicyModule } from 'src/core/security/auth/module';
 import { Permission, PrincipalType } from 'src/shared/domain/principal';
 import { ExceptionKind } from 'src/shared/exception';
+import { createTestConfigModule, createTestModule } from 'test/shared/test-module';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Initializes the production policy module in a component-only Nest context.
  *
  * @param controllers Registered controllers to discover.
- * @returns Completion after bootstrap and resource cleanup.
  */
-async function bootstrap(controllers: readonly Type<unknown>[]): Promise<void> {
-    const module = await Test.createTestingModule({
-        imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }), AuthPolicyModule],
-        controllers: [...controllers],
-    })
-        .overrideProvider(ConfigService)
-        .useValue(
-            new ConfigService({
-                [ENV.JWT_ACCESS_TTL]: '15m',
-                [ENV.JWT_ACCESS_SECRET]: 'a'.repeat(32),
-                [ENV.JWT_REFRESH_SECRET]: 'r'.repeat(32),
-            }),
-        )
-        .compile();
-    try {
-        await module.init();
-    } finally {
-        await module.close();
-    }
+function bootstrap(controllers: readonly Type<unknown>[]): Promise<void> {
+    return createTestModule({
+        imports: [createTestConfigModule(), AuthPolicyModule],
+        controllers,
+    }).then((module) => module.close());
 }
 
 describe('AuthPolicyModule bootstrap', () => {

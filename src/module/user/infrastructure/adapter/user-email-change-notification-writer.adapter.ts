@@ -5,7 +5,7 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { TOKEN_DATABASE_CLIENT, translateConnectionFailure } from 'src/core/database';
+import { TOKEN_DATABASE_CLIENT, translateDatabaseFailure } from 'src/core/database';
 import type {
     IUserEmailChangeNotificationWriterPort,
     UserEmailChangeNotification,
@@ -33,7 +33,7 @@ export class UserEmailChangeNotificationWriterAdapter implements IUserEmailChang
         try {
             await this.database.insert(emailChangeNotification).values(notification);
         } catch (error) {
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
     }
 }

@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { trace } from '@opentelemetry/api';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { TOKEN_DATABASE_CLIENT, runOutsideDatabaseTransaction, translateConnectionFailure } from 'src/core/database';
+import { TOKEN_DATABASE_CLIENT, runOutsideDatabaseTransaction, translateDatabaseFailure } from 'src/core/database';
 import { getAuditContext, markExceptionAsAudited } from 'src/core/observability/audit/audit-context';
 import { audit } from 'src/core/observability/audit/audit.schema';
 import { AuditRecordInput, AuditRecordOptions, IAuditPort } from 'src/core/observability/audit/port/audit.port';
@@ -60,7 +60,7 @@ export class AuditAdapter implements IAuditPort {
                 id: uuidv7(),
             });
         } catch (error) {
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
     }
 }

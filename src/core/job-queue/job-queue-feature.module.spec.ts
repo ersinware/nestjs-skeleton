@@ -277,23 +277,23 @@ describe('JobQueueFeatureModule', () => {
             }
         });
 
-        it.each([
-            new DependencyUnavailableException(),
-            new InvalidInputException('Invalid input.'),
-            Object.assign(new Error('Connection lost.'), { code: 'ECONNRESET' }),
-        ])('returns a failed result without reporting an already handled error (%s)', async (error) => {
-            consume.mockRejectedValueOnce(error);
-            await createFeature().onApplicationBootstrap();
+        it.each([new DependencyUnavailableException(), new InvalidInputException('Invalid input.')])(
+            'returns a failed result without reporting an already handled error (%s)',
+            async (error) => {
+                consume.mockRejectedValueOnce(error);
+                await createFeature().onApplicationBootstrap();
 
-            await expect(getWorker()([createJob('first')])).resolves.toEqual([
-                { id: 'first', status: 'failed', output: error },
-            ]);
-            expect(report).not.toHaveBeenCalled();
-        });
+                await expect(getWorker()([createJob('first')])).resolves.toEqual([
+                    { id: 'first', status: 'failed', output: error },
+                ]);
+                expect(report).not.toHaveBeenCalled();
+            },
+        );
 
         it.each([
             { error: new SystemException('Unexpected system failure.'), status: 'failed' },
             { error: new Error('Unexpected runtime failure.'), status: 'failed' },
+            { error: Object.assign(new Error('Connection lost.'), { code: 'ECONNRESET' }), status: 'failed' },
             { error: new TerminalJobException('Permanent failure.'), status: 'deadletter' },
         ])('returns $status and reports $error with delivery correlation', async ({ error, status }) => {
             consume.mockRejectedValueOnce(error);

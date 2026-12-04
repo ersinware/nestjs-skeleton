@@ -21,6 +21,7 @@
 ## Protected Object Access
 
 - Cache metadata or delivery configuration never grants authorization. Protected objects require access control and caching/delivery semantics compatible with access revocation.
+- Scope the runtime role's `s3:ListBucket` permission for the health probe to the configured general-purpose bucket. [AWS HeadBucket permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadBucket.html)
 
 ## Administration
 

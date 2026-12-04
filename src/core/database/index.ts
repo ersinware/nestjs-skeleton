@@ -9,7 +9,6 @@ export {
     runInDatabaseTransactionContext,
     runOutsideDatabaseTransaction,
 } from 'src/core/database/database-transaction-context';
-export { isUniqueViolation, translateConnectionFailure } from 'src/core/database/driver-error.util';
 export { DatabaseModule } from 'src/core/database/module';
 export {
     TOKEN_DATABASE_HEALTH_PORT,
@@ -17,4 +16,9 @@ export {
     type IDatabaseHealthPort,
 } from 'src/core/database/port/database-health.port';
 export { TOKEN_TRANSACTION_PORT, type ITransactionPort } from 'src/core/database/port/transaction.port';
+export {
+    isDatabaseUnavailable,
+    isUniqueViolation,
+    translateDatabaseFailure,
+} from 'src/core/database/postgres-error.util';
 export { aggregateTimestamps, defaultTimestamps } from 'src/core/database/timestamp-column.util';

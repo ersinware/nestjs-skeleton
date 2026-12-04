@@ -35,7 +35,7 @@ describe('createDatabasePool', () => {
     });
 
     afterEach(async () => {
-        await pool.end();
+        await pool?.end();
     });
 
     it('applies the requested endpoint and limit, converts timeouts, and configures UTC sessions', () => {

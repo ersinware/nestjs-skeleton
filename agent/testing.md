@@ -11,12 +11,15 @@
 ### Production Fidelity
 
 - Use the actual production class or function. Never recreate production logic in tests or substitute a test-only application for the production application.
+- Contract tests load the compiled application. Ensure test support resolves application imports to that same build so provider and module identities match.
 - Any bootstrapped test application must preserve the shared production application configuration and the request-path behavior under test. Do not omit or change routing, versioning, hooks, middleware, guards, auth-policy validation, or health/readiness behavior when they can affect the result.
 - Do not weaken production security rules, limits, or invariants to make tests easier to pass. Resolve test collisions with test-owned data, identities, and isolated namespaces instead.
 
 ### Isolation & Determinism
 
 - Test outcomes must be independent of execution order. Isolate external state per test or run and clean up owned resources even when assertions fail.
+- Use `createTestModule` for Nest setup. Import `createTestConfigModule` when an isolated module needs application configuration. Reuse the validated test environment defaults and override only values the scenario needs to change.
+- When tests share module setup, create a fresh module in `beforeEach` and close it in `afterEach`, even if later setup fails. Use `finally` to close resources opened in a test body.
 - Never depend on development data, shared non-test infrastructure, or another test's leftovers. Tests that verify shared state across multiple application instances must intentionally use the same isolated test namespace; unrelated tests must use separate namespaces.
 - Use Vitest. Unit and E2E configs enable `restoreMocks` and `clearMocks`; do not duplicate automatic cleanup. `clearMocks` clears call history, not implementations; use targeted reset/restoration when needed. Do not enable blanket `resetMocks`.
 - Await asynchronous work explicitly; avoid arbitrary sleeps and real credentials. Restore environment changes, fake timers, spies, and other resources not covered by automatic cleanup, even on failure.
@@ -31,6 +34,7 @@
 
 - Use existing semantic constants and enums instead of unexplained magic values. Keep clear scenario-local literals inline; name reused values when they represent the same test concept. Do not introduce global constants merely to remove literals. Keep expected contract values independent of the implementation when sharing a production constant would conceal a regression.
 - Keep helpers and fixtures local until genuine reuse justifies shared test support. Factories must return fresh instances, with valid defaults and explicit overrides where useful. Do not duplicate production logic or hide important assertions in helpers.
+- Register test-owned Nest providers explicitly. Override only providers already registered in the module graph.
 
 ### Assertions
 
@@ -60,7 +64,7 @@
 
 ### Construction & Setup
 
-- Test behavior through public contracts. Test a private method directly only when meaningful behavior cannot be verified reasonably through the public contract and extracting it into a separate unit is not justified; document the reason without widening production visibility. Instantiate directly unless Nest DI or framework-managed behavior is relevant; use `TestingModule` when needed.
+- Test behavior through public contracts. Test a private method directly only when meaningful behavior cannot be verified reasonably through the public contract and extracting it into a separate unit is not justified. Document the reason without widening production visibility. Instantiate directly unless Nest DI or framework-managed behavior is relevant.
 - Create a fresh unit instance per test. Use `beforeEach` for shared setup and the test body for scenario-specific setup.
 - Use `beforeAll` only for immutable or safely managed shared setup. Unit tests must not use live databases, Redis, networks, or external services.
 
@@ -87,7 +91,7 @@
 
 - Call `TestApp.registerForSuite()` once per E2E file that starts the full application. It resets shared state before each scenario, opens a fresh app, and closes it after the scenario hooks even if the test fails.
 - Use the production `AppModule`, Fastify adapter, and shared application bootstrap for HTTP E2E tests.
-- Use `TestApp.startSecondApp()` only while the primary app is running. Await shutdown of any test module or second app you open in a `finally` block.
+- Use `TestApp.startSecondApp()` only while the primary app is running.
 - Prefer production endpoints. Test-only controllers may trigger technical/framework behavior that cannot reasonably be exercised through existing endpoints; keep them under `test/`, use applicable production policies, and never implement alternative business logic or expose test routes in production.
 
 ### HTTP & Validation
@@ -122,7 +126,7 @@ These rules also apply to contract tests that verify HTTP validation.
 
 ### Isolation & Cleanup
 
-- In suites that exercise production modules directly, call `TestCleaner.registerForSuite()` before registering module setup hooks. Open and close the module for each scenario.
+- In suites that exercise production modules directly, call `TestCleaner.registerForSuite()` before registering per-scenario module setup hooks.
 - Reset shared data while all scenario apps are closed. Reuse cleaner connections within each file and close them in `afterAll`. Each app or fixture owns and closes its clients. Let Nest's production shutdown hooks stop pg-boss.
 - Keep destructive cleaners in `test/shared/cleanup/`. Clear application rows, pg-boss jobs, Redis cache/session/rate-limit stores, and test-bucket objects and incomplete uploads. Preserve migration records, queue schemas and definitions, and required baseline configuration.
 - Fail the run if shutdown or reset fails or a write outcome remains uncertain.

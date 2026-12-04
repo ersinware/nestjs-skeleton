@@ -20,6 +20,7 @@ import { TOKEN_JOB_QUEUE_CLIENT } from 'src/core/job-queue/job-queue-client.toke
 import { provisionJobQueue } from 'src/core/job-queue/job-queue-provisioner';
 import { TOKEN_JOB_QUEUE_WRITER_PORT, type IJobQueueWriterPort } from 'src/core/job-queue/port/job-queue-writer.port';
 import { TOKEN_ERROR_REPORTER_PORT, type IErrorReporterPort } from 'src/core/observability/error-reporter';
+import { ExceptionKind } from 'src/shared/exception';
 import {
     CHILD_QUEUE,
     FAILURE_AGGREGATE_ID,
@@ -29,7 +30,7 @@ import {
     TransactionalProbeConsumer,
 } from 'test/core/job-queue/job-persistence-and-settlement.fixture';
 import { TestCleaner } from 'test/shared/cleanup/test.cleaner';
-import { createTestModule } from 'test/shared/test-module';
+import { createTestConfigModule, createTestModule } from 'test/shared/test-module';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('Job persistence and settlement', () => {
@@ -64,6 +65,7 @@ describe('Job persistence and settlement', () => {
         report = vi.fn<IErrorReporterPort['report']>();
         module = await createTestModule({
             imports: [
+                createTestConfigModule(),
                 DatabaseModule,
                 JobQueueModule,
                 JobQueueModule.forFeature(
@@ -71,7 +73,9 @@ describe('Job persistence and settlement', () => {
                     [DatabaseModule, JobQueueModule],
                 ),
             ],
-            overrides: [{ provide: TOKEN_ERROR_REPORTER_PORT, useValue: { report } satisfies IErrorReporterPort }],
+            providerOverrides: [
+                { provide: TOKEN_ERROR_REPORTER_PORT, useValue: { report } satisfies IErrorReporterPort },
+            ],
             init: false,
         });
         boss = module.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT);
@@ -172,7 +176,7 @@ describe('Job persistence and settlement', () => {
         },
     );
 
-    it('bypasses configured retries only for terminal non-transactional failures', async () => {
+    it('retries a dependency outage without reporting it while settling a terminal failure immediately', async () => {
         const terminalJobId = await boss.send(SETTLEMENT_QUEUE, {
             deliveryId: 'terminal-delivery',
             aggregateId: 'terminal',
@@ -181,7 +185,7 @@ describe('Job persistence and settlement', () => {
 
         const retryableJobId = await boss.send(SETTLEMENT_QUEUE, {
             deliveryId: 'retry-delivery',
-            aggregateId: 'retry',
+            aggregateId: 'dependency-unavailable',
         });
         assert(retryableJobId !== null);
 
@@ -210,6 +214,10 @@ describe('Job persistence and settlement', () => {
         });
         expect((await boss.findJobs<Job>(JOB_QUEUE_DEAD_LETTER)).some((job) => job.sourceId === retryableJobId)).toBe(
             false,
+        );
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ kind: ExceptionKind.TERMINAL_JOB }),
+            expect.anything(),
         );
     });
 

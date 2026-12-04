@@ -4,35 +4,25 @@
  */
 
 import { HttpStatus } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-import { Test } from '@nestjs/testing';
+import type { TestingModule } from '@nestjs/testing';
 import { PARAMS_PROVIDER_TOKEN, type Params } from 'nestjs-pino';
 import type { Options } from 'pino-http';
-import { ENV, Environment } from 'src/core/config';
 import { LoggerModule } from 'src/core/observability/logger/module';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { createTestConfigModule, createTestModule } from 'test/shared/test-module';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 describe('LoggerModule', () => {
-    /**
-     * The request and response serializers registered with Pino's Nest module.
-     */
-    let serializers: NonNullable<Options['serializers']>;
+    let /**
+         * Hosts the configured logger for the current test.
+         */
+        module: TestingModule,
+        /**
+         * The request and response serializers registered with Pino's Nest module.
+         */
+        serializers: NonNullable<Options['serializers']>;
 
-    beforeEach(async ({ onTestFinished }) => {
-        const module = await Test.createTestingModule({
-            imports: [
-                ConfigModule.forRoot({
-                    isGlobal: true,
-                    ignoreEnvFile: true,
-                    skipProcessEnv: true,
-                    validatePredefined: false,
-                    load: [() => ({ [ENV.NODE_ENV]: Environment.TEST })],
-                }),
-                LoggerModule,
-            ],
-        }).compile();
-
-        onTestFinished(() => module.close());
+    beforeEach(async () => {
+        module = await createTestModule({ imports: [createTestConfigModule(), LoggerModule], init: false });
 
         const { pinoHttp } = module.get<Params>(PARAMS_PROVIDER_TOKEN);
         if (!pinoHttp || !('serializers' in pinoHttp) || !pinoHttp.serializers) {
@@ -40,6 +30,10 @@ describe('LoggerModule', () => {
         }
 
         serializers = pinoHttp.serializers;
+    });
+
+    afterEach(async () => {
+        await module?.close();
     });
 
     it('keeps diagnostic request fields and omits query parameters, body and sensitive headers', () => {

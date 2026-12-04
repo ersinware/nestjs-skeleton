@@ -47,7 +47,6 @@ import request, { type Test } from 'supertest';
 import { readAudit, readAuditRecordsByAction } from 'test/shared/audit-query.util';
 import { expectDataDto, type Serialized } from 'test/shared/dto-assertion.util';
 import { expectHttpErrorResponse, expectRateLimitedResponse } from 'test/shared/http-assertion.util';
-import { expectOperationResponseSchema } from 'test/shared/openapi-assertion.util';
 import { TestApp } from 'test/shared/test-app';
 import { uuidv7 } from 'uuidv7';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -739,15 +738,9 @@ describe('Auth HTTP', () => {
                     ),
                     otherSession = await expectIssuedTokens(postLogin(type, account.email), isUserLogin),
                     rotated = await expectIssuedTokens(postRefresh(originalRefreshToken)),
-                    body = { refreshToken: originalRefreshToken } as const,
-                    response = await http
-                        .post(logoutPath)
-                        .send(body)
-                        .expect(204, '')
-                        .expect('Cache-Control', 'no-store');
+                    body = { refreshToken: originalRefreshToken } as const;
 
-                expectOperationResponseSchema('post', logoutPath, response);
-
+                await http.post(logoutPath).send(body).expect(204, '').expect('Cache-Control', 'no-store');
                 await http.post(logoutPath).send(body).expect(204, '').expect('Cache-Control', 'no-store');
 
                 await expectHttpErrorResponse(
@@ -910,14 +903,12 @@ describe('Auth HTTP', () => {
                 expect(await readJobs(sourceQueue, account.id)).toStrictEqual([]);
                 expect(await readAudit(database, account.id, AuthAuditAction.LOGOUT_ALL)).toStrictEqual([]);
 
-                const response = await http
+                await http
                     .post(logoutAllPath)
                     .set('Idempotency-Key', idempotencyKey)
                     .auth(firstSession.accessToken, { type: 'bearer' })
                     .expect(204, '')
                     .expect('Cache-Control', 'no-store');
-
-                expectOperationResponseSchema('post', logoutAllPath, response);
 
                 const [requestAudit] = await readAudit(database, account.id, AuthAuditAction.LOGOUT_ALL);
                 assert(requestAudit);

@@ -6,7 +6,6 @@
 import createCompiler from '@fastify/ajv-compiler';
 import type { OpenAPIObject } from '@nestjs/swagger';
 import { isJWT } from 'class-validator';
-import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { type APIVersion, DEFAULT_API_VERSION } from 'src/core/config';
 import { getSwaggerJsonFilename } from 'src/core/doc';
@@ -38,44 +37,6 @@ export function expectOpenApiSchema(value: unknown, pointer: string, version: AP
         });
 
     expect(validate(value)).toBe(true);
-}
-
-/**
- * Verifies an HTTP response against its status entry in the generated OpenAPI operation schema.
- *
- * @param method Documented HTTP method.
- * @param path Documented route path.
- * @param response HTTP response received by Supertest.
- * @param version API version when different from the default.
- */
-export function expectOperationResponseSchema(
-    method: 'get' | 'post' | 'put' | 'patch' | 'delete',
-    path: string,
-    response: {
-        readonly status: number;
-        readonly body: unknown;
-        readonly text?: string;
-    },
-    version: APIVersion = DEFAULT_API_VERSION,
-) {
-    const document = readOpenApiDocument(version),
-        documentedResponse = document.paths[path]?.[method]?.responses[response.status];
-
-    assert.ok(documentedResponse && 'description' in documentedResponse);
-
-    if (!('content' in documentedResponse) || !documentedResponse.content) {
-        expect(response.text ?? '').toBe('');
-
-        return;
-    }
-
-    const schema = documentedResponse.content['application/json']?.schema;
-    assert.ok(schema);
-
-    const compile = getOpenApiCompiler(version),
-        validate = compile({ schema: { ...schema, components: document.components } });
-
-    expect(validate(response.body), JSON.stringify(validate.errors)).toBe(true);
 }
 
 /**

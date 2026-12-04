@@ -7,8 +7,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { TOKEN_DATABASE_CLIENT } from 'src/core/database/database-client.token';
 import { transactionStorage } from 'src/core/database/database-transaction-context';
-import { translateConnectionFailure } from 'src/core/database/driver-error.util';
 import type { ITransactionPort } from 'src/core/database/port/transaction.port';
+import { translateDatabaseFailure } from 'src/core/database/postgres-error.util';
 import { SystemException } from 'src/shared/exception';
 
 /**
@@ -37,11 +37,7 @@ export class TransactionAdapter implements ITransactionPort {
             });
         }
 
-        try {
-            return await this.database.transaction((tx) => transactionStorage.run(tx, work));
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        return this.run(() => this.database.transaction((tx) => transactionStorage.run(tx, work)));
     }
 
     /**
@@ -58,10 +54,20 @@ export class TransactionAdapter implements ITransactionPort {
             });
         }
 
+        return this.run(work);
+    }
+
+    /**
+     * Translates availability failures across the transaction operation.
+     *
+     * @param operation Database work to await.
+     * @returns The result of the operation.
+     */
+    private async run<T>(operation: () => Promise<T>): Promise<T> {
         try {
-            return await work();
+            return await operation();
         } catch (error) {
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
     }
 }

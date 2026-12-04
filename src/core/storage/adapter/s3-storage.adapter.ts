@@ -116,10 +116,10 @@ export class S3StorageAdapter implements IStoragePort {
         }
 
         // A lost create response leaves no upload ID to abort; bucket lifecycle must reclaim it.
-        let uploadId: string;
+        let uploadId: string | undefined;
 
         try {
-            const command = await this.client.send(
+            const { UploadId } = await this.client.send(
                 new CreateMultipartUploadCommand({
                     Bucket: this.bucket,
                     Key: request.key,
@@ -128,7 +128,7 @@ export class S3StorageAdapter implements IStoragePort {
                 }),
             );
 
-            if (!command.UploadId) {
+            if (!UploadId) {
                 throw new SystemException('S3 did not return a multipart upload ID.', {
                     context: {
                         class: this.constructor.name,
@@ -138,19 +138,11 @@ export class S3StorageAdapter implements IStoragePort {
                 });
             }
 
-            uploadId = command.UploadId;
-        } catch (error) {
-            throw translateStorageError(error, {
-                class: this.constructor.name,
-                method: this.initiateUpload.name,
-                stage: 'create-multipart-upload',
-            });
-        }
+            uploadId = UploadId;
 
-        try {
             return {
                 mode: 'multipart',
-                uploadId,
+                uploadId: UploadId,
                 partSizeBytes: plan.partSizeBytes,
                 partCount: plan.partCount,
                 parts: await Promise.all(
@@ -165,7 +157,7 @@ export class S3StorageAdapter implements IStoragePort {
                                     new UploadPartCommand({
                                         Bucket: this.bucket,
                                         Key: request.key,
-                                        UploadId: uploadId,
+                                        UploadId: UploadId,
                                         PartNumber: partNumber,
                                         // Blob/File uploads supply this header automatically in browsers.
                                         ContentLength: Math.min(
@@ -183,22 +175,24 @@ export class S3StorageAdapter implements IStoragePort {
                 ),
             };
         } catch (error) {
-            try {
-                await this.client.send(
-                    new AbortMultipartUploadCommand({
-                        Bucket: this.bucket,
-                        Key: request.key,
-                        UploadId: uploadId,
-                    }),
-                );
-            } catch {
-                // Preserve the signing failure; failed cleanup needs bucket abort-incomplete lifecycle.
+            if (uploadId !== undefined) {
+                try {
+                    await this.client.send(
+                        new AbortMultipartUploadCommand({
+                            Bucket: this.bucket,
+                            Key: request.key,
+                            UploadId: uploadId,
+                        }),
+                    );
+                } catch {
+                    // Preserve the signing failure; failed cleanup needs bucket abort-incomplete lifecycle.
+                }
             }
 
             throw translateStorageError(error, {
                 class: this.constructor.name,
                 method: this.initiateUpload.name,
-                stage: 'sign-multipart-parts',
+                stage: uploadId === undefined ? 'CreateMultipartUploadCommand' : 'getSignedUrl',
             });
         }
     }
@@ -210,7 +204,7 @@ export class S3StorageAdapter implements IStoragePort {
      * @returns Object metadata.
      */
     async headObject(key: string): Promise<StorageObject> {
-        try {
+        return this.run(this.headObject.name, async () => {
             const head = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
 
             if (head.ContentLength === undefined || head.ETag === undefined) {
@@ -227,12 +221,7 @@ export class S3StorageAdapter implements IStoragePort {
                 etag: head.ETag,
                 ...(head.ContentType !== undefined && { contentType: head.ContentType }),
             };
-        } catch (error) {
-            throw translateStorageError(error, {
-                class: this.constructor.name,
-                method: this.headObject.name,
-            });
-        }
+        });
     }
 
     /**
@@ -251,7 +240,7 @@ export class S3StorageAdapter implements IStoragePort {
             throw new InvalidInputException('Multipart manifest does not match the upload plan.');
         }
 
-        try {
+        return this.run(this.completeMultipart.name, async () => {
             await this.client.send(
                 new CompleteMultipartUploadCommand({
                     Bucket: this.bucket,
@@ -263,12 +252,7 @@ export class S3StorageAdapter implements IStoragePort {
                     IfNoneMatch: '*',
                 }),
             );
-        } catch (error) {
-            throw translateStorageError(error, {
-                class: this.constructor.name,
-                method: this.completeMultipart.name,
-            });
-        }
+        });
     }
 
     /**
@@ -277,7 +261,7 @@ export class S3StorageAdapter implements IStoragePort {
      * @param request Authorized session identity.
      */
     async abortMultipart(request: StorageAbortMultipartRequest) {
-        try {
+        return this.run(this.abortMultipart.name, async () => {
             await this.client.send(
                 new AbortMultipartUploadCommand({
                     Bucket: this.bucket,
@@ -285,12 +269,7 @@ export class S3StorageAdapter implements IStoragePort {
                     UploadId: request.uploadId,
                 }),
             );
-        } catch (error) {
-            throw translateStorageError(error, {
-                class: this.constructor.name,
-                method: this.abortMultipart.name,
-            });
-        }
+        });
     }
 
     /**
@@ -299,13 +278,11 @@ export class S3StorageAdapter implements IStoragePort {
      * @param request Source, destination, content type, and cache policy.
      */
     async copyObject(request: StorageCopyRequest) {
-        const object = await this.headObject(request.sourceKey);
-
-        if (object.sizeBytes > MAX_SINGLE_COPY_BYTES) {
+        if ((await this.headObject(request.sourceKey)).sizeBytes > MAX_SINGLE_COPY_BYTES) {
             throw new InvalidInputException('Source exceeds the S3 single-copy limit.');
         }
 
-        try {
+        return this.run(this.copyObject.name, async () => {
             await this.client.send(
                 new CopyObjectCommand({
                     Bucket: this.bucket,
@@ -318,12 +295,7 @@ export class S3StorageAdapter implements IStoragePort {
                     CacheControl: buildCacheControlHeader(request.cache),
                 }),
             );
-        } catch (error) {
-            throw translateStorageError(error, {
-                class: this.constructor.name,
-                method: this.copyObject.name,
-            });
-        }
+        });
     }
 
     /**
@@ -332,13 +304,23 @@ export class S3StorageAdapter implements IStoragePort {
      * @param key Workflow-owned object key.
      */
     async deleteObject(key: string) {
-        try {
+        return this.run(this.deleteObject.name, async () => {
             await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+        });
+    }
+
+    /**
+     * Translates S3 failures with the port method's diagnostic context.
+     *
+     * @param method Port method that owns the operation.
+     * @param operation Storage work to await.
+     * @returns The result of the operation.
+     */
+    private async run<T>(method: string, operation: () => Promise<T>): Promise<T> {
+        try {
+            return await operation();
         } catch (error) {
-            throw translateStorageError(error, {
-                class: this.constructor.name,
-                method: this.deleteObject.name,
-            });
+            throw translateStorageError(error, { class: this.constructor.name, method });
         }
     }
 

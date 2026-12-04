@@ -9,7 +9,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import {
     TOKEN_DATABASE_CLIENT,
     TOKEN_TRANSACTION_PORT,
-    translateConnectionFailure,
+    translateDatabaseFailure,
     type ITransactionPort,
 } from 'src/core/database';
 import { idempotency } from 'src/core/idempotency/idempotency.schema';
@@ -66,7 +66,7 @@ export class IdempotencyAdapter implements IIdempotencyPort {
                 .from(idempotency)
                 .where(eq(idempotency.key, idempotencyRequest.key));
         } catch (error) {
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
 
         if (existing) {

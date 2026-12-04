@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, isNull } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { TOKEN_DATABASE_CLIENT, isUniqueViolation, translateConnectionFailure } from 'src/core/database';
+import { TOKEN_DATABASE_CLIENT, isUniqueViolation, translateDatabaseFailure } from 'src/core/database';
 import { TOKEN_JOB_QUEUE_WRITER_PORT, type IJobQueueWriterPort } from 'src/core/job-queue';
 import type { IUserWriterPort } from 'src/module/user/application/command/port/user-writer.port';
 import { User } from 'src/module/user/domain/aggregate/user.aggregate';
@@ -36,7 +36,7 @@ export class UserWriterAdapter implements IUserWriterPort {
      * @returns The user aggregate root, or null if no active user is found
      */
     async load(id: string): Promise<User | null> {
-        try {
+        return this.run(async () => {
             const row = (
                 await this.database
                     .select()
@@ -46,9 +46,7 @@ export class UserWriterAdapter implements IUserWriterPort {
             )[0];
 
             return row ? User.reconstitute(row) : null;
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -58,7 +56,7 @@ export class UserWriterAdapter implements IUserWriterPort {
      * @returns The user aggregate root, or null if no live user is found
      */
     async loadByEmail(email: string): Promise<User | null> {
-        try {
+        return this.run(async () => {
             const row = (
                 await this.database
                     .select()
@@ -68,9 +66,7 @@ export class UserWriterAdapter implements IUserWriterPort {
             )[0];
 
             return row ? User.reconstitute(row) : null;
-        } catch (error) {
-            throw translateConnectionFailure(error);
-        }
+        });
     }
 
     /**
@@ -103,13 +99,11 @@ export class UserWriterAdapter implements IUserWriterPort {
                     })
             ).rowCount;
         } catch (error) {
-            // The id conflict is absorbed by onConflictDoUpdate and email is this table's only other
-            // unique constraint, so a unique violation here can only mean the address is taken.
-            if (isUniqueViolation(error)) {
+            if (isUniqueViolation(error, 'user_email_unique')) {
                 throw new ResourceConflictException(ResourceConflictMessage.EMAIL_IN_USE, { cause: error });
             }
 
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
 
         // The optimistic lock refused: another request wrote the row between this handler's load
@@ -138,9 +132,23 @@ export class UserWriterAdapter implements IUserWriterPort {
                 throw new ResourceConflictException(ResourceConflictMessage.DEFAULT, { cause: error });
             }
 
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
 
         await this.jobQueueWriterPort.enqueue(user.pullJobs());
+    }
+
+    /**
+     * Translates database availability failures for this adapter's operations.
+     *
+     * @param operation Database work to await.
+     * @returns The result of the operation.
+     */
+    private async run<T>(operation: () => Promise<T>): Promise<T> {
+        try {
+            return await operation();
+        } catch (error) {
+            throw translateDatabaseFailure(error);
+        }
     }
 }

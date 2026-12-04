@@ -5,7 +5,7 @@
 
 import { Inject, Module, OnApplicationBootstrap } from '@nestjs/common';
 import { PgBoss, type JobResult, type Job as PgBossJob } from 'pg-boss';
-import { translateConnectionFailure } from 'src/core/database';
+import { isDatabaseUnavailable } from 'src/core/database';
 import { JobQueueDatabaseAdapter } from 'src/core/job-queue/adapter/job-queue-database.adapter';
 import { JOB_QUEUE_DEAD_LETTER } from 'src/core/job-queue/dead-letter-queue.constant';
 import type { IJobConsumer } from 'src/core/job-queue/job-consumer.interface';
@@ -15,7 +15,6 @@ import { JobQueueWorkerProfile } from 'src/core/job-queue/job-queue-worker-profi
 import { runInJobConsumerSpan } from 'src/core/job-queue/job-trace-context';
 import { Job } from 'src/core/job-queue/job.type';
 import { TOKEN_ERROR_REPORTER_PORT, type IErrorReporterPort } from 'src/core/observability/error-reporter';
-import { isRedisUnavailable } from 'src/core/redis';
 import { ExceptionKind, SystemException, isAppException, isExceptionOfKind, toError } from 'src/shared/exception';
 
 /**
@@ -90,7 +89,7 @@ export class JobQueueFeatureModule implements OnApplicationBootstrap {
                     notify: true,
                 });
             } catch (error) {
-                if (!isExceptionOfKind(translateConnectionFailure(error), ExceptionKind.DEPENDENCY_UNAVAILABLE)) {
+                if (!isExceptionOfKind(error, ExceptionKind.DEPENDENCY_UNAVAILABLE) && !isDatabaseUnavailable(error)) {
                     this.errorReporterPort.report(error, {
                         class: this.constructor.name,
                         method: this.onApplicationBootstrap.name,
@@ -179,11 +178,7 @@ export class JobQueueFeatureModule implements OnApplicationBootstrap {
                 try {
                     await consumer.consume(data);
                 } catch (error) {
-                    if (
-                        !isExceptionOfKind(translateConnectionFailure(error), ExceptionKind.DEPENDENCY_UNAVAILABLE) &&
-                        !isRedisUnavailable(error) &&
-                        (!isAppException(error) || REPORT_CONSUMER_FAILURE_BY_KIND[error.kind])
-                    ) {
+                    if (!isAppException(error) || REPORT_CONSUMER_FAILURE_BY_KIND[error.kind]) {
                         this.errorReporterPort.report(error, {
                             class: this.constructor.name,
                             method: this.consume.name,

@@ -6,7 +6,7 @@
 import { Inject, Module, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
-import { LoggerModule, TOKEN_LOGGER_PORT } from 'src/core/observability/logger';
+import { LoggerModule } from 'src/core/observability/logger';
 import { SessionHealthAdapter } from 'src/core/security/session/adapter/session-health.adapter';
 import { SessionAdapter } from 'src/core/security/session/adapter/session.adapter';
 import { TOKEN_SESSION_HEALTH_PORT } from 'src/core/security/session/port/session-health.port';
@@ -22,7 +22,7 @@ import { createSessionRedisClient } from 'src/core/security/session/session-redi
     imports: [LoggerModule],
     providers: [
         {
-            inject: [ConfigService, TOKEN_LOGGER_PORT],
+            inject: [ConfigService],
             provide: TOKEN_SESSION_CONNECTION,
             useFactory: createSessionRedisClient,
         },

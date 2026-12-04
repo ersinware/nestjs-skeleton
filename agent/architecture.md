@@ -21,7 +21,7 @@
 
 ## Dependency Injection
 
-- DI tokens use `Symbol()` without arguments; Redis connection tokens may use descriptions to distinguish connections in outage logs. Bind tokens with their owning contracts; consumers use `@Inject(TOKEN)`.
+- DI tokens use `Symbol()` without arguments. Bind tokens with their owning contracts; consumers use `@Inject(TOKEN)`.
 - Share one configured adapter across multiple ports with `useExisting`. Value-parameterized adapters are undecorated classes created with `useFactory`.
 - Register local providers locally and import modules for exported providers. Do not add project `@Global()` modules; global `ConfigModule` is the exception. ESLint validates imports, not DI wiring.
 

@@ -340,6 +340,10 @@ export default tseslint.config(
                                 'A core/shared concern may only be entered through its index.ts barrel (agent/architecture.md#barrels).',
                         },
                         {
+                            from: { type: ['core', 'coreCqrs', 'presentation'], internalPath: '**/*.spec.ts' },
+                            allow: [{ to: { type: 'testShared', path: 'test/shared/test-module.ts' } }],
+                        },
+                        {
                             // Test access to internals is limited by the purpose of the test (agent/testing.md).
                             from: { type: ['testCore', 'testModule', 'testShared'] },
                             allow: [
@@ -367,6 +371,7 @@ export default tseslint.config(
                             from: { type: 'testContract', path: 'test/contract/start-contract-app.ts' },
                             allow: [
                                 { to: { type: 'appModule' } },
+                                { to: { type: 'testShared', path: 'test/shared/test-module.ts' } },
                                 { to: { type: 'bootstrap', path: 'src/{instrument,tracing}.ts' } },
                                 {
                                     to: {
@@ -463,6 +468,23 @@ export default tseslint.config(
                         {
                             group: ['test', 'test/**'],
                             message: 'Source files must not import the E2E suite or test support.',
+                        },
+                    ],
+                },
+            ],
+        },
+    },
+    {
+        files: ['src/**/*.spec.ts'],
+        rules: {
+            'no-restricted-imports': [
+                'error',
+                {
+                    patterns: [
+                        RELATIVE_IMPORT_PATTERN,
+                        {
+                            regex: '^test(?:$|/(?!shared/test-module$))',
+                            message: 'Co-located specs may use test/shared/test-module for Nest test setup.',
                         },
                     ],
                 },

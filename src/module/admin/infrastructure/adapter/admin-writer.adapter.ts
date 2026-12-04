@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, isNull } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { TOKEN_DATABASE_CLIENT, isUniqueViolation, translateConnectionFailure } from 'src/core/database';
+import { TOKEN_DATABASE_CLIENT, isUniqueViolation, translateDatabaseFailure } from 'src/core/database';
 import { TOKEN_JOB_QUEUE_WRITER_PORT, type IJobQueueWriterPort } from 'src/core/job-queue';
 import type { IAdminWriterPort } from 'src/module/admin/application/command/port/admin-writer.port';
 import { Admin } from 'src/module/admin/domain/aggregate/admin.aggregate';
@@ -47,7 +47,7 @@ export class AdminWriterAdapter implements IAdminWriterPort {
 
             return row ? Admin.reconstitute(row) : null;
         } catch (error) {
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
     }
 
@@ -81,13 +81,11 @@ export class AdminWriterAdapter implements IAdminWriterPort {
                     })
             ).rowCount;
         } catch (error) {
-            // The id conflict is absorbed by onConflictDoUpdate and email is this table's only other
-            // unique constraint, so a unique violation here can only mean the address is taken.
-            if (isUniqueViolation(error)) {
+            if (isUniqueViolation(error, 'admin_email_unique')) {
                 throw new ResourceConflictException(ResourceConflictMessage.EMAIL_IN_USE, { cause: error });
             }
 
-            throw translateConnectionFailure(error);
+            throw translateDatabaseFailure(error);
         }
 
         // The optimistic lock refused: another request wrote the row between this handler's load

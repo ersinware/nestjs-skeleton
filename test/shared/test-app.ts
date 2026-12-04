@@ -3,9 +3,8 @@
  * @description Manages the Nest application and shared data cleanup for HTTP E2E tests.
  */
 
-import type { Type } from '@nestjs/common';
+import type { Type, ValueProvider } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { Test } from '@nestjs/testing';
 import { once } from 'node:events';
 import type { RedisClientType } from 'redis';
 import { AppModule } from 'src/app.module';
@@ -13,6 +12,7 @@ import { configureApplication, createApplicationAdapter } from 'src/core/bootstr
 import { TOKEN_EMAILER_PORT, type IEmailerPort } from 'src/core/email';
 import { TOKEN_RATE_LIMIT_CONNECTION } from 'src/core/security/rate-limiting/rate-limit-connection.token';
 import { TestCleaner } from 'test/shared/cleanup/test.cleaner';
+import { createTestModule } from 'test/shared/test-module';
 import { afterAll, aroundEach, beforeAll } from 'vitest';
 
 /**
@@ -27,17 +27,7 @@ type TestAppOptions = {
     /**
      * Provider replacements for external test doubles or targeted fault injection.
      */
-    readonly overrides?: readonly {
-        /**
-         * Injection token for the provider to replace.
-         */
-        readonly provide: string | symbol;
-
-        /**
-         * Replacement value for the provider.
-         */
-        readonly useValue: unknown;
-    }[];
+    readonly overrides?: readonly Readonly<ValueProvider<unknown>>[];
 };
 
 /**
@@ -127,20 +117,21 @@ export class TestApp {
      * @throws {AggregateError} If startup and the subsequent cleanup both fail.
      */
     private async open({ extraControllers = [], overrides = [] }: TestAppOptions) {
-        const builder = Test.createTestingModule({
+        const module = await createTestModule({
             imports: [AppModule],
-            controllers: [...extraControllers],
+            controllers: extraControllers,
+            providerOverrides: [
+                {
+                    provide: TOKEN_EMAILER_PORT,
+                    useValue: {
+                        sendEmail: () => Promise.reject(new Error('No email delivery test double was configured.')),
+                    } satisfies IEmailerPort,
+                },
+                ...overrides,
+            ],
+            init: false,
         });
 
-        builder.overrideProvider(TOKEN_EMAILER_PORT).useValue({
-            sendEmail: () => Promise.reject(new Error('No email delivery test double was configured.')),
-        } satisfies IEmailerPort);
-
-        for (const { provide, useValue } of overrides) {
-            builder.overrideProvider(provide).useValue(useValue);
-        }
-
-        const module = await builder.compile();
         try {
             const app = module.createNestApplication<NestFastifyApplication>(createApplicationAdapter(), {
                 bufferLogs: true,

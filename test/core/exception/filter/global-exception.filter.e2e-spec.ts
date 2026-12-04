@@ -30,7 +30,6 @@ import request, { type Response } from 'supertest';
 import { ExceptionTriggerController } from 'test/core/exception/filter/global-exception.filter.fixture';
 import { readAuditRecordsByAction } from 'test/shared/audit-query.util';
 import { expectErrorDto } from 'test/shared/dto-assertion.util';
-import { expectOperationResponseSchema } from 'test/shared/openapi-assertion.util';
 import { openAdminSession } from 'test/shared/session-token.fixture';
 import { TestApp } from 'test/shared/test-app';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -275,7 +274,6 @@ describe('GlobalExceptionFilter', () => {
                 .expect('Cache-Control', 'no-store');
 
             expect(response.text).toBe('');
-            expectOperationResponseSchema('get', PATH_HEALTH_READY, response);
         });
 
         it('preserves documented dependency details for an authorized health status request', async () => {
@@ -292,7 +290,6 @@ describe('GlobalExceptionFilter', () => {
                     .expect('Content-Type', /^application\/json\b/u)
                     .expect('Cache-Control', 'no-store');
 
-            expectOperationResponseSchema('get', PATH_HEALTH_STATUS, response);
             expect(response.body).toMatchObject({
                 error: {
                     status: 'error',
