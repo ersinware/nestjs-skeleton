@@ -350,7 +350,7 @@ Mevcut Grafana Cloud stack, plan (free-tier hedefi), retention, sampling ve diğ
 
 Production için ayrı Grafana Cloud Access Policy token'larını ilgili stack ile sınırlandır; SSM `SecureString` üzerinden yalnız ilgili container'a aktar. Okuma veya configuration yönetim yetkisi verme; one-off Fluent Bit aynı log token'ını kullanır. Email provider, sender domain/DNS, email bağlantıları ve Sentry ayarlarında yeni değişiklik yoktur.
 
-- NestJS stdout/stderr logları ECS `awsfirelens` üzerinden aynı task içindeki Fluent Bit'e üretildikçe aktarılır (push); Fluent Bit mevcut Loki output ile Grafana'ya gönderir. `Flush` varsayılan 1s olarak kalır.
+- NestJS ve Collector stdout/stderr logları ECS `awsfirelens` üzerinden aynı task içindeki Fluent Bit'e aktarılır. Loki output'u `docker/fluent-bit/firelens.conf` dosyasından yükle. `Flush` varsayılan 1s olarak kalır.
 - NestJS metrics ve traces, aynı task içindeki Collector'a OTLP/HTTP ile push edilir. `src/tracing.ts` içindeki `exportIntervalMillis: 15000` override'ını kaldır; SDK varsayılan metrics export interval (60s) ve trace batch schedule delay (5s) kullanılır.
 - Collector'dan Grafana'ya gönderim için exporter-level batching kullan; destekleyen sürümde etkinleştir, varsayılan batch parametrelerini değiştirme (flush timeout 200ms). Ayrı batch processor ile çift batching yapma. 200ms, veriler hazır olduğunda toplu gönderim için bekleme süresidir; periyodik metrics üretim aralığı veya teslimat garantisi değildir.
 - Belirtilmeyen performans ve dayanıklılık parametrelerini varsayılan bırak. Seçilen image sürümündeki varsayılan ve parametre desteğini doğrula.
@@ -371,17 +371,23 @@ Production için ayrı Grafana Cloud Access Policy token'larını ilgili stack i
 
 #### Fluent Bit / FireLens
 
-| Parametre                         | Karar                                                        |
-| --------------------------------- | ------------------------------------------------------------ |
-| `storage.type`                    | `filesystem`                                                 |
-| `storage.path`                    | Task-local ephemeral disk üzerinde yazılabilir buffer dizini |
-| `storage.total_limit_size`        | `512M` (Loki output)                                         |
-| `storage.max_chunks_up`           | 8                                                            |
-| `storage.sync`                    | Varsayılan (`normal`); override yok                          |
-| `scheduler.base`, `scheduler.cap` | 1s / 30s                                                     |
-| `Retry_Limit`                     | `no_limits`                                                  |
+- ARM64 log-router image'ını `docker/fluent-bit/` context'iyle build et. ECS container tanımında `firelensConfiguration.type: fluentbit` ve `user: "10002:10002"` belirt. Fargate üzerinde ECS'nin socket dizinini bu UID'ye verdiğini doğrula. Log driver için `awsfirelens` kullan ve Loki output'unu driver options üzerinden ikinci kez tanımlama.
+- Log router'a `GRAFANA_CLOUD_LOKI_HOST` (yalnız hostname), `GRAFANA_CLOUD_LOKI_INSTANCE_ID`, `OTEL_SERVICE_NAME` ve `DEPLOYMENT_ENVIRONMENT_NAME` değerlerini runtime'da ver. `GRAFANA_CLOUD_LOKI_TOKEN` değerini SSM SecureString üzerinden yalnız log router'a aktar. Service ve environment değerlerini uygulamanın OpenTelemetry resource değerleriyle eşleştir.
+- Production'da Fluent Bit'i deployment ana config'iyle başlat. Ana config, ECS'nin `/var/run/fluent.sock` socket'i için tek bir `forward` input tanımlar ve Loki filtresi/output'unu içeren `/fluent-bit/etc/firelens.conf` dosyasını include eder. Bu modda ECS'nin ürettiği `/fluent-bit/etc/fluent-bit.conf` dosyasını yükleme. Task definition'da sadece `command` ile config yolunu seç; parser dosyasını yükleyen image entrypoint'ini koru. [AWS FireLens input ayarları](https://aws.amazon.com/blogs/containers/how-to-set-fluentd-and-fluent-bit-input-parameters-in-firelens/)
+
+| Parametre                         | Karar                                              |
+| --------------------------------- | -------------------------------------------------- |
+| `storage.type`                    | `filesystem`                                       |
+| `storage.path`                    | `/var/lib/fluent-bit` (task-local ephemeral disk)  |
+| `emitter_storage.type`            | `filesystem` (birleştirilen parçalı log kayıtları) |
+| `storage.total_limit_size`        | `512M` (Loki output)                               |
+| `storage.max_chunks_up`           | 8                                                  |
+| `storage.sync`                    | Varsayılan (`normal`); override yok                |
+| `scheduler.base`, `scheduler.cap` | 1s / 30s                                           |
+| `Retry_Limit`                     | `no_limits`                                        |
 
 - Filesystem buffering'in FireLens tarafından kullanılan gerçek input üzerinde etkin olduğunu doğrula; çakışan input oluşturma. Fluent Bit disk kuyruğu dolduğunda en eski chunk'lar atılabilir. `Flush`, backlog memory limit, workers ve diğer ayarlar varsayılan kalır. 8 chunk limiti toplam RAM tüketimi için kesin bir hard limit değildir; 256 MiB container limitiyle uyumluluğunu doğrula.
+- Loki output için eklentinin hata sınıflandırmasını kullan. HTTP 401 ve 403, eklentinin yerleşik retry akışında kalır. Deployment sırasında `logs:write` yetkili token ile Grafana Cloud'a log gönderimini doğrula. [Fluent Bit Loki kaynak kodu](https://github.com/fluent/fluent-bit/blob/v5.1.4/plugins/out_loki/loki.c#L1868-L1924)
 - NestJS ve Collector `awsfirelens` log driver ayarlarında `mode`, `log-driver-buffer-limit` ve `max-buffer-size` override etme; geçerli ECS varsayılanlarını kullan (non-blocking, 1048576 kayıt, 10 MiB). Varsayılan mod için account-level ayarı kontrol et. RAM buffer dolduğunda log kaybı mümkündür. Fluent Bit disk buffering, Grafana kesintileri sırasında ana koruma mekanizmasıdır.
 - Collector ve Fluent Bit için nominal toplam disk buffer bütçesi yaklaşık 1 GiB'dir; queue formatı, metadata, dosya işlemleri, image katmanları ve diğer task dosyaları ortak disk alanını paylaşır. Bu sayı kesin toplam fiziksel disk tüketim sınırı veya kesinti toleransı değildir.
 

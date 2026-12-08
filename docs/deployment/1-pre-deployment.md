@@ -7,7 +7,6 @@ Açık iş paketleri kolaydan zora sıralanmıştır. Önkoşulu olan işler, zo
 
 | İş paketi                                                                                              | Zorluk   | Önkoşul                                     |
 | ------------------------------------------------------------------------------------------------------ | -------- | ------------------------------------------- |
-| [6. FireLens ve Fluent Bit](#6-firelens-ve-fluent-bit)                                                 | Orta     | 5'teki ortak telemetry politikası           |
 | [7. CI tetikleyicileri ve required status check](#7-ci-tetikleyicileri-ve-required-status-check)       | Orta     | 3, 4                                        |
 | [8. pg-boss provisioning ve ortak migration komutu](#8-pg-boss-provisioning-ve-ortak-migration-komutu) | Zor      | 3                                           |
 | [9. PostgreSQL rolleri ve bootstrap](#9-postgresql-rolleri-ve-bootstrap)                               | Zor      | 8                                           |
@@ -151,9 +150,10 @@ Bu politika telemetry forwarding katmanına aittir; uygulama/business retry davr
 
 ## 6. FireLens ve Fluent Bit
 
-- FireLens / Fluent Bit için Grafana Cloud Loki output ve parsing configuration'ını hazırla. Production buffering ve retry ayarlarını deployment aşamasında ayrıntılandır. Gerekirse ARM64 uyumlu bağımsız Dockerfile ve build context'e ait `.dockerignore` oluştur. Custom image'ı ARM64 için build et; hazır image seçilirse ARM64 manifest desteğini kontrol et.
-- Fluent Bit'i NestJS ve Collector ile aynı ECS task içerisinde ayrı log-router sidecar olarak çalışmaya hazırla. Pino stdout/stderr akışını ve trace correlation alanlarını koru; logları uygulamadan dosyaya yazma.
-- FireLens tarafından oluşturulan input ile çakışan listener oluşturma. Production filesystem buffering (`storage.type filesystem`, `storage.path`, `storage.total_limit_size`, `storage.max_chunks_up`), retry ve ECS log driver ayarlarını bölüm 5'teki politika doğrultusunda deployment aşamasında yapılandır. `storage.sync` için varsayılan `normal` değerini kullan. Grafana kimlik bilgilerini image'a dahil etme.
+**Durum: Tamamlandı.** `docker/fluent-bit/` altındaki non-root log-router image'ı `linux/arm64` ve `linux/amd64` için derlendi. Yerel Unix socket ve HTTPS Loki alıcısıyla Pino trace alanları, parçalı kayıtların birleştirilmesi ve stderr iletimi AMD64 üzerinde doğrulandı.
+
+- FireLens için parser ve Loki output hazır. Grafana kimlik bilgileri runtime'da sağlanır.
+- ECS task bağlantısı, production filesystem buffering, retry ve canlı Grafana Cloud doğrulaması [Deployment Plan, bölüm 4.2](2-deployment.md#fluent-bit--firelens) kapsamında yapılır.
 
 ## 7. CI tetikleyicileri ve required status check
 
