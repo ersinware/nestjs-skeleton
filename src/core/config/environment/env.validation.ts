@@ -305,18 +305,6 @@ export class EnvironmentVariables {
     readonly REDIS_CACHE_PORT!: number;
 
     /**
-     * Password for Redis Cache authentication.
-     */
-    @IsString()
-    readonly REDIS_CACHE_PASSWORD!: string;
-
-    /**
-     * Flag to enable TLS for Redis Cache connection.
-     */
-    @IsEnvBoolean()
-    readonly REDIS_CACHE_TLS!: boolean;
-
-    /**
      * Redis cache connection establishment timeout in seconds.
      */
     @IsEnvNumber()
@@ -356,18 +344,6 @@ export class EnvironmentVariables {
     readonly REDIS_SESSION_PORT!: number;
 
     /**
-     * Password for Redis session store authentication.
-     */
-    @IsString()
-    readonly REDIS_SESSION_PASSWORD!: string;
-
-    /**
-     * Flag to enable TLS for Redis session store connection.
-     */
-    @IsEnvBoolean()
-    readonly REDIS_SESSION_TLS!: boolean;
-
-    /**
      * Redis session connection establishment timeout in seconds.
      */
     @IsEnvNumber()
@@ -405,18 +381,6 @@ export class EnvironmentVariables {
     @Min(1)
     @Max(65535)
     readonly REDIS_RATE_LIMIT_PORT!: number;
-
-    /**
-     * Counter store password; empty means no authentication.
-     */
-    @IsString()
-    readonly REDIS_RATE_LIMIT_PASSWORD!: string;
-
-    /**
-     * Enables TLS for the counter connection.
-     */
-    @IsEnvBoolean()
-    readonly REDIS_RATE_LIMIT_TLS!: boolean;
 
     /**
      * Maximum seconds for a single background connection attempt.

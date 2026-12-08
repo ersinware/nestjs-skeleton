@@ -14,14 +14,12 @@ describe('createNodeRedisClient', () => {
         env = {
             host: 'host',
             port: 'port',
-            password: 'password',
-            tls: 'tls',
             connectTimeout: 'connectTimeout',
         } as const,
         /**
          * Plain connection settings with a fractional timeout in seconds.
          */
-        settings = { host: 'redis.test', port: 6381, password: '', tls: false, connectTimeout: 0.5 } as const;
+        settings = { host: 'redis.test', port: 6381, connectTimeout: 0.5 } as const;
 
     it('creates an unconnected client with the offline queue disabled and a millisecond timeout', () => {
         const client = createNodeRedisClient(new ConfigService(settings), env);
@@ -33,18 +31,6 @@ describe('createNodeRedisClient', () => {
         });
         expect(client.options?.password).toBeUndefined();
         expect(client.options?.socket?.tls).toBeUndefined();
-    });
-
-    it('applies TLS and a password when configured', () => {
-        const password = 'test-password';
-
-        expect(
-            createNodeRedisClient(new ConfigService({ ...settings, password, tls: true }), env).options,
-        ).toMatchObject({
-            password,
-            socket: { tls: true },
-            disableOfflineQueue: true,
-        });
     });
 
     it('accepts a connection error before a consumer has attached a listener', () => {

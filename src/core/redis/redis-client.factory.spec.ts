@@ -15,8 +15,6 @@ describe('createRedisClient', () => {
         env = {
             host: 'host',
             port: 'port',
-            password: 'password',
-            tls: 'tls',
             connectTimeout: 'connectTimeout',
             maxRetriesPerRequest: 'maxRetriesPerRequest',
             commandTimeout: 'commandTimeout',
@@ -27,8 +25,6 @@ describe('createRedisClient', () => {
         settings = {
             host: 'redis.test',
             port: 6381,
-            password: '',
-            tls: false,
             connectTimeout: 0.5,
             maxRetriesPerRequest: 3,
             commandTimeout: 1.25,
@@ -52,17 +48,13 @@ describe('createRedisClient', () => {
         expect(client.options.tls).toBeUndefined();
     });
 
-    it('applies TLS, a password and explicit queue and replay options', () => {
-        const password = 'test-password';
-
+    it('applies explicit queue and replay options', () => {
         expect(
-            createRedisClient(new ConfigService({ ...settings, password, tls: true }), env, {
+            createRedisClient(new ConfigService(settings), env, {
                 enableOfflineQueue: false,
                 autoResendUnfulfilledCommands: false,
             }).options,
         ).toMatchObject({
-            password,
-            tls: {},
             enableOfflineQueue: false,
             autoResendUnfulfilledCommands: false,
         });

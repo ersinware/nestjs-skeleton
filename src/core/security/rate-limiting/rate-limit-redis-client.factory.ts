@@ -18,8 +18,6 @@ export function createRateLimitRedisClient(configService: ConfigService): RedisC
     return createNodeRedisClient(configService, {
         host: ENV.REDIS_RATE_LIMIT_HOST,
         port: ENV.REDIS_RATE_LIMIT_PORT,
-        password: ENV.REDIS_RATE_LIMIT_PASSWORD,
-        tls: ENV.REDIS_RATE_LIMIT_TLS,
         connectTimeout: ENV.REDIS_RATE_LIMIT_CONNECT_TIMEOUT,
     });
 }

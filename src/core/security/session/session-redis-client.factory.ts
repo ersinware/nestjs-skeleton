@@ -20,8 +20,6 @@ export function createSessionRedisClient(configService: ConfigService): Redis {
         {
             host: ENV.REDIS_SESSION_HOST,
             port: ENV.REDIS_SESSION_PORT,
-            password: ENV.REDIS_SESSION_PASSWORD,
-            tls: ENV.REDIS_SESSION_TLS,
             connectTimeout: ENV.REDIS_SESSION_CONNECT_TIMEOUT,
             maxRetriesPerRequest: ENV.REDIS_SESSION_MAX_RETRIES_PER_REQUEST,
             commandTimeout: ENV.REDIS_SESSION_COMMAND_TIMEOUT,

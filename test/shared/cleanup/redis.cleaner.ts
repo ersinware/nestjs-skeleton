@@ -22,17 +22,15 @@ export class RedisCleaner {
      * @param config Validated configuration for the test stack.
      */
     constructor(config: ConfigService) {
-        this.clients = (['CACHE', 'SESSION', 'RATE_LIMIT'] as const).map((store) => {
-            const password = config.getOrThrow<string>(ENV[`REDIS_${store}_PASSWORD`]);
-
-            return new Redis({
-                host: config.getOrThrow<string>(ENV[`REDIS_${store}_HOST`]),
-                port: config.getOrThrow<number>(ENV[`REDIS_${store}_PORT`]),
-                ...(password && { password }),
-                lazyConnect: true,
-                retryStrategy: () => null,
-            });
-        });
+        this.clients = (['CACHE', 'SESSION', 'RATE_LIMIT'] as const).map(
+            (store) =>
+                new Redis({
+                    host: config.getOrThrow<string>(ENV[`REDIS_${store}_HOST`]),
+                    port: config.getOrThrow<number>(ENV[`REDIS_${store}_PORT`]),
+                    lazyConnect: true,
+                    retryStrategy: () => null,
+                }),
+        );
     }
 
     /**

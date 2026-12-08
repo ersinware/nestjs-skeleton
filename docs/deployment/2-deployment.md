@@ -2,7 +2,7 @@
 
 **Kapsam:** İlk AWS production deployment'ı; Terraform, GitHub Actions, deployment otomasyonu ve temel operasyonel güvenlik.
 
-`docs/deployment/1-pre-deployment.md` kapsamındaki hazırlıklar, mevcut CI ve branch korumaları tamamlanmış olmalıdır. Initial root ve Fluent Bit disk senkronizasyonu için bu planın nihai hükümleri (Bölüm 3.2 ve 4.2) hazırlık planındaki eski hükümlerden önceliklidir.
+`docs/deployment/1-pre-deployment.md` kapsamındaki hazırlıklar, mevcut CI ve branch korumaları tamamlanmış olmalıdır. Database bootstrap ve migration task'ları, hazırlık planında doğrulanan komutları kullanır.
 
 Kapsamlı canlı ortam, restore/failover, storage ve güvenlik doğrulamaları Post-Deployment Plan'a aittir. İleri AWS security hardening her iki planın da dışında, daha sonraki bağımsız aşamada ele alınır.
 
@@ -63,8 +63,8 @@ Kapsamlı canlı ortam, restore/failover, storage ve güvenlik doğrulamaları P
 ### 2.2. Secret management ve IAM
 
 - SSM Standard Parameter Store kullan: hassas olmayan değerler `String`, hassas değerler `SecureString`; AWS-managed `aws/ssm` KMS key. Secrets Manager ve özel KMS key oluşturma. IAM erişimini gerekli parameter ARN'leriyle sınırlandır; AWS-managed key ayrı key policy izolasyonu sağlamaz.
-- Infrastructure pipeline, database ve Redis kullanıcı şifrelerini yalnız parametre yoksa kriptografik güvenli rastgele 32 karakter olarak üretir; servis karakter kısıtlarına uyar. Mevcut şifreleri koru. Harici servis credential'larını bir defaya mahsus güvenli şekilde SSM'e ekle.
-- Secret değerleri Git, image, log, state veya saved plan'a yazılmaz. `ephemeral.aws_ssm_parameter`, RDS `master_password_wo` ve ElastiCache `passwords_wo` kullan; rotation yapılmadığı sürece write-only version değerleri sabit kalır. IaC yalnız gerekli referansları yönetir. Credential rotation ve rotation workflow'u kapsam dışıdır.
+- Infrastructure pipeline, database kullanıcı şifrelerini yalnız parametre yoksa kriptografik güvenli rastgele 32 karakter olarak üretir ve servis karakter kısıtlarına uyar. Mevcut şifreleri koru. Harici servis credential'larını bir defaya mahsus güvenli şekilde SSM'e ekle.
+- Secret değerleri Git, image, log, state veya saved plan'a yazılmaz. `ephemeral.aws_ssm_parameter` ve RDS `master_password_wo` kullan. Rotation yapılmadığı sürece write-only version değerleri sabit kalır. IaC yalnız gerekli referansları yönetir. Credential rotation ve rotation workflow'u kapsam dışıdır.
 - ECS secret injection execution role, gerektiğinde runtime retrieval task role ile yapılır; her container'a yalnız ilgili secret referanslarını ver. Bootstrap master kimliği runtime/migration'a verilmez.
 
 ### 2.3. ECR, audit ve kaynak korumaları
@@ -80,7 +80,8 @@ RDS for PostgreSQL Multi-AZ DB Cluster: üç farklı AZ'de bir writer ve iki oku
 
 - `DATABASE_URL`: writer endpoint; yazma, transaction, tutarlılık/güvenlik gerektiren okumalar, cacheable queries ve pg-boss.
 - `DATABASE_REPLICA_URL`: ortak reader endpoint; yalnız lag toleranslı presentation reads. Sorguları instance endpoint'lerine yönlendirme. Failover sonrası aynı endpoint'lerle kopan bağlantıları yeniden kur.
-- Encryption at rest ve zorunlu TLS/CA/hostname doğrulaması; backup/PITR, deletion protection. Ayrı `app_migration`, `app_runtime`, `app_replica` rolleri. Runtime'a DDL/master yetkisi verme.
+- Encryption at rest, backup/PITR ve deletion protection etkin olsun. Ayrı `app_migration`, `app_runtime`, `app_replica` rolleri kullan ve parola doğrulamasını zorunlu kıl. Runtime'a DDL/master yetkisi verme.
+- İlk deployment'ta ECS → RDS bağlantıları private ağ içinde TLS olmadan kurulur. DB cluster parameter group'ta `rds.force_ssl=0` ayarla. ECS ve yetkili one-off task'ların security group'ları dışından PostgreSQL portuna erişim verme. [AWS RDS PostgreSQL bağlantı ayarları](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html)
 
 | Parametre                                       | Değer                                |
 | ----------------------------------------------- | ------------------------------------ |
@@ -101,7 +102,7 @@ RDS for PostgreSQL Multi-AZ DB Cluster: üç farklı AZ'de bir writer ve iki oku
 Node-based ElastiCache Redis OSS; Valkey kullanma. Pre-Deployment Plan ile uyumlu, AWS destekli en güncel stabil engine sürümünü deployment öncesi doğrula (hazırlık hedefi 7.1).
 
 - Cache, session ve rate limiting için üç bağımsız replication group; her grupta bir primary ve farklı AZ'de replica (`cache.t4g.micro`, toplam altı node; node başına 2 burstable vCPU ve 512 MiB RAM). Multi-AZ ve Automatic Failover etkin; cluster mode disabled, DB 0. Yalnız primary endpoint üzerinden okuma/yazma; reader endpoint kullanılmaz.
-- Encryption at rest, zorunlu TLS/hostname doğrulaması, ayrı ACL kullanıcıları ve key namespace'leri. Terraform ile ACL user/user group oluştur; geniş yetkili `default` kullanıcıyı devre dışı bırak. Ayrı Redis bootstrap task oluşturma.
+- Encryption at rest ve ayrı key namespace'leri kullan. İlk deployment'ta ECS → ElastiCache bağlantıları private ağ içinde TLS ve Redis kimlik doğrulaması olmadan kurulur. ElastiCache security group'unda Redis portuna yalnız uygulama ECS security group'undan erişim ver. AWS'de `AUTH` ve RBAC, aktarım şifrelemesi gerektirir. [ElastiCache AUTH](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html) · [ElastiCache RBAC](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html)
 - Replication asenkrondur; failover sırasında kısa kesinti ve onaylanmış yazı kaybı mümkündür. Cache kesintisinde graceful degradation; session/rate-limit kesintisinde fail-closed, lokal fallback yok. Recovery tasarımında revocation ve rate-limit tutarlılığını koru.
 - Gelecekteki AWS development topolojisi: tek instance, üç mantıksal store, ortak `noeviction`; şimdi oluşturma.
 - Custom Parameter Group üzerinden `reserved-memory-percent=50`; efektif `maxmemory` yaklaşık 256 MiB/node (gerçek engine değerini doğrula), `maxmemory-samples` AWS varsayılanı (3). `maxmemory` doğrudan ayarlanabilir varsayma.
@@ -149,7 +150,7 @@ Node-based ElastiCache Redis OSS; Valkey kullanma. Pre-Deployment Plan ile uyuml
 
 ### 3.2. Database bootstrap ve migration task'ları
 
-Aynı migration image'ını kullanabilen iki ayrı one-off ECS task oluştur. Her biri ayrı least-privilege execution/task role, gerekli secret erişimi, private network ve zorunlu TLS kullanır.
+Hazırlık planındaki [migration image](1-pre-deployment.md#11-migration-image) ile iki ayrı one-off ECS task oluştur. Her biri ayrı least-privilege execution/task role, gerekli secret erişimi ve private ağ kullanır. PostgreSQL bağlantılarında parola doğrulaması kullan.
 
 | One-off ECS task                            | Yetki           | Görev / çalıştırılma zamanı                                                                                                                                                                                                                                          |
 | ------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -260,6 +261,7 @@ Terraform AWS altyapısı, ECS service, task template (CPU/RAM/container configu
 
 | Parametre           | ECS Container                   | ALB Target Group        |
 | ------------------- | ------------------------------- | ----------------------- |
+| Protokol            | HTTP (loopback)                 | HTTP                    |
 | Endpoint            | `/api/health/live`              | `/api/health/live`      |
 | Interval            | 30s                             | 10s                     |
 | Timeout             | 10s                             | 5s                      |
@@ -291,6 +293,7 @@ Terraform AWS altyapısı, ECS service, task template (CPU/RAM/container configu
 | `nestjs-skeleton-assets.ersinkaraer.com` | CloudFront OAC → private S3 asset bucket                             |
 
 - API: `CachingDisabled`, `AllViewer` origin request policy, tüm API HTTP method'ları; Authorization, header, cookie ve query forwarding. Configurable error caching TTL `0`, custom error page/response dönüşümü yok. NestJS HTTP cache ve Redis cache sözleşmelerini koru. ALB origin sertifikası API hostname ile eşleşmeli; ALB inbound erişimini CloudFront VPC Origin service-managed security group ile sınırlandır. ALB XFF processing `append`; `TRUST_PROXY` için doğrulanmış ALB/CloudFront proxy CIDR'lerini kullan, tüm proxy'lere güvenme. Gerçek client IP ve sahte XFF ile rate-limit bypass engelini AWS üzerinde doğrula.
+- ALB → NestJS trafiği için target group ve health check protokollerini `HTTP` olarak ayarla. ECS security group'unda NestJS portuna yalnız ALB security group'undan erişim ver. CloudFront origin bağlantısındaki TLS, internal ALB'de sonlanır.
 - CloudFront OAC yalnız ilgili distribution ARN'ine ve bucket içindeki tüm object'lerde `s3:GetObject` iznine sahip; viewer method'ları `GET`/`HEAD`. Avatar prefix'leriyle sınırlama, CDN'e yazma/silme/list yetkisi verme. Pending ve permanent avatar delivery desteklenir; `no-store` erişim kontrolü değildir, mevcut erişim sözleşmesini koru.
 
 | Asset cache policy        | Değer                                                                            |

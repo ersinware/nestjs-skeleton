@@ -33,22 +33,16 @@ describe('validateConfig', () => {
 
         REDIS_CACHE_HOST: 'localhost',
         REDIS_CACHE_PORT: 6379,
-        REDIS_CACHE_PASSWORD: 'redis-password',
-        REDIS_CACHE_TLS: false,
         REDIS_CACHE_CONNECT_TIMEOUT: 1,
         REDIS_CACHE_MAX_RETRIES_PER_REQUEST: 0,
         REDIS_CACHE_COMMAND_TIMEOUT: 0.1,
         REDIS_SESSION_HOST: 'localhost',
         REDIS_SESSION_PORT: 6380,
-        REDIS_SESSION_PASSWORD: 'redis-password',
-        REDIS_SESSION_TLS: false,
         REDIS_SESSION_CONNECT_TIMEOUT: 1,
         REDIS_SESSION_MAX_RETRIES_PER_REQUEST: 1,
         REDIS_SESSION_COMMAND_TIMEOUT: 0.5,
         REDIS_RATE_LIMIT_HOST: 'localhost',
         REDIS_RATE_LIMIT_PORT: 6381,
-        REDIS_RATE_LIMIT_PASSWORD: 'redis-password',
-        REDIS_RATE_LIMIT_TLS: false,
         REDIS_RATE_LIMIT_CONNECT_TIMEOUT: 1,
         REDIS_RATE_LIMIT_COMMAND_TIMEOUT: 1,
 
@@ -114,7 +108,7 @@ describe('validateConfig', () => {
             ['DATABASE_IDLE_TIMEOUT', ''],
             ['DATABASE_POOL_SIZE', '0x10'],
             ['PORT', true],
-            ['REDIS_CACHE_TLS', '1'],
+            ['JOB_QUEUE_DLQ_MONITOR_ENABLED', '1'],
         ] as const)('rejects implicit coercion of %s=%j', (key, value) => {
             expect(() => validateConfig({ ...validConfig, [key]: value })).toThrow(`property ${key} has failed`);
         });
@@ -155,10 +149,6 @@ describe('validateConfig', () => {
             expect(() => validateConfig({ ...validConfig, DATABASE_REPLICA_POOL_SIZE: '' })).toThrow(
                 'property DATABASE_REPLICA_POOL_SIZE has failed',
             );
-        });
-
-        it('preserves an empty Redis password for a connection without authentication', () => {
-            expect(validateConfig({ ...validConfig, REDIS_CACHE_PASSWORD: '' }).REDIS_CACHE_PASSWORD).toBe('');
         });
     });
 

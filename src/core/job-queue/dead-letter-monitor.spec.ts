@@ -5,7 +5,7 @@
 
 import { ConfigService } from '@nestjs/config';
 import { metrics } from '@opentelemetry/api';
-import { MeterProvider, MetricReader } from '@opentelemetry/sdk-metrics';
+import { AggregationTemporality, MeterProvider, MetricReader } from '@opentelemetry/sdk-metrics';
 import { ENV } from 'src/core/config';
 import { DeadLetterMonitor } from 'src/core/job-queue/dead-letter-monitor';
 import type { IJobQueueDeadLetterMetricsPort } from 'src/core/job-queue/port/job-queue-dead-letter-metrics.port';
@@ -104,7 +104,8 @@ describe('DeadLetterMonitor', () => {
     beforeEach(() => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date('2026-09-21T00:00:00Z'));
-        reader = new SnapshotReader();
+        // Match the production exporter's temporality for observable gauges.
+        reader = new SnapshotReader({ aggregationTemporalitySelector: () => AggregationTemporality.DELTA });
         provider = new MeterProvider({ readers: [reader] });
         getMeter = vi.spyOn(metrics, 'getMeter').mockReturnValue(provider.getMeter('monitor-test'));
         port = {
@@ -150,7 +151,6 @@ describe('DeadLetterMonitor', () => {
         await monitor.onApplicationBootstrap();
 
         const snapshot = {
-            job_queue_dlq_monitor_up: 1,
             job_queue_dlq_ready_count: 2,
             job_queue_redrive_failed_count: 1,
         } as const;
@@ -167,7 +167,6 @@ describe('DeadLetterMonitor', () => {
         await vi.advanceTimersByTimeAsync(1);
 
         expect(await observe()).toEqual({
-            job_queue_dlq_monitor_up: 1,
             job_queue_dlq_ready_count: 5,
             job_queue_redrive_failed_count: 1,
         });
@@ -213,18 +212,21 @@ describe('DeadLetterMonitor', () => {
         expect(port.getDeadLetterReadyCount).toHaveBeenCalledTimes(2);
     });
 
-    it('keeps the last complete sample during failures and recovers on the next successful sample', async () => {
+    it('omits both gauges during failures and publishes the next complete sample', async () => {
         monitor = createMonitor(true);
         await monitor.onApplicationBootstrap();
-        port.getDeadLetterReadyCount.mockRejectedValue(new DependencyUnavailableException());
-        port.getDeadLetterRedriveFailedCount.mockResolvedValue(9);
-        await vi.advanceTimersByTimeAsync(120_000);
 
         expect(await observe()).toEqual({
-            job_queue_dlq_monitor_up: 0,
             job_queue_dlq_ready_count: 2,
             job_queue_redrive_failed_count: 1,
         });
+
+        port.getDeadLetterReadyCount.mockRejectedValue(new DependencyUnavailableException());
+        port.getDeadLetterRedriveFailedCount.mockResolvedValue(9);
+
+        await vi.advanceTimersByTimeAsync(120_000);
+
+        expect(await observe()).toEqual({});
         expect(logger.warn).toHaveBeenCalledTimes(1);
         expect(report).not.toHaveBeenCalled();
 
@@ -232,20 +234,20 @@ describe('DeadLetterMonitor', () => {
         await vi.advanceTimersByTimeAsync(60_000);
 
         expect(await observe()).toEqual({
-            job_queue_dlq_monitor_up: 1,
             job_queue_dlq_ready_count: 0,
             job_queue_redrive_failed_count: 9,
         });
         expect(logger.info).toHaveBeenCalledTimes(1);
     });
 
-    it('publishes only monitor health before the first successful sample and reports an unexpected outage once', async () => {
+    it('omits gauges before the first successful sample and reports an unexpected outage once', async () => {
         const error = new Error('Intentional sample failure.');
         port.getDeadLetterReadyCount.mockRejectedValue(error);
+
         monitor = createMonitor(true);
         await monitor.onApplicationBootstrap();
 
-        expect(await observe()).toEqual({ job_queue_dlq_monitor_up: 0 });
+        expect(await observe()).toEqual({});
         expect(report).toHaveBeenCalledWith(error, {
             class: DeadLetterMonitor.name,
             method: 'refresh',
@@ -259,7 +261,6 @@ describe('DeadLetterMonitor', () => {
         await vi.advanceTimersByTimeAsync(60_000);
 
         expect(await observe()).toEqual({
-            job_queue_dlq_monitor_up: 1,
             job_queue_dlq_ready_count: 2,
             job_queue_redrive_failed_count: 1,
         });
@@ -276,12 +277,11 @@ describe('DeadLetterMonitor', () => {
 
         await monitor.onApplicationBootstrap();
 
-        expect(await observe()).toEqual({ job_queue_dlq_monitor_up: 0 });
+        expect(await observe()).toEqual({});
 
         await vi.advanceTimersByTimeAsync(60_000);
 
         expect(await observe()).toEqual({
-            job_queue_dlq_monitor_up: 1,
             job_queue_dlq_ready_count: 2,
             job_queue_redrive_failed_count: 1,
         });

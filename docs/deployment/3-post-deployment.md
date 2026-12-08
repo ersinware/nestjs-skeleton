@@ -8,8 +8,9 @@ Pre-Deployment ve Deployment Plan kapsamındaki çalışmalar tamamlanmış olma
 
 - Terraform state ile gerçek AWS kaynaklarının uyumluluğunu kontrol et. ECS task definition ve desired count için belirlenen ownership ayrımını dikkate al.
 - AWS kaynaklarının network, AZ dağılımı, routing ve servis configuration'larının Deployment Plan ile uyumunu doğrula.
-- IAM yetkilerini, SSM secret injection, PostgreSQL ve Redis TLS bağlantılarını ve erişim izolasyonunu doğrula.
+- IAM yetkilerini, SSM secret injection, PostgreSQL parola doğrulamasını ve PostgreSQL ile Redis için private ağ erişim sınırlarını doğrula.
 - DNS, ACM sertifikaları, CloudFront origin bağlantıları ve doğrudan origin erişim kısıtlamalarını kontrol et.
+- ALB → NestJS target group ve health check protokollerinin `HTTP` olduğunu doğrula. Target portuna yalnız ALB security group'undan erişilebildiğini ve ECS container health check'inin HTTP loopback bağlantısını kurduğunu kontrol et. ALB'nin `/api/health/live` üzerinden `204` alıp task'ları healthy olarak işaretlediğini doğrula.
 
 ## 2. Observability & Monitoring
 

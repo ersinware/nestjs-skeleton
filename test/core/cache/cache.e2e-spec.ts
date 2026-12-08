@@ -34,14 +34,11 @@ describe('Redis cache module', () => {
     }
 
     beforeAll(() => {
-        const configService = new ConfigService(validateConfig(process.env)),
-            password = configService.getOrThrow<string>(ENV.REDIS_CACHE_PASSWORD);
+        const configService = new ConfigService(validateConfig(process.env));
 
         observerRedis = new Redis({
             host: configService.getOrThrow<string>(ENV.REDIS_CACHE_HOST),
             port: configService.getOrThrow<number>(ENV.REDIS_CACHE_PORT),
-            ...(password && { password }),
-            ...(configService.getOrThrow<boolean>(ENV.REDIS_CACHE_TLS) && { tls: {} }),
             lazyConnect: true,
             retryStrategy: () => null,
         });
