@@ -48,5 +48,5 @@ service:
     pipelines:
         logs:
             receivers: [file_log]
-            processors: [memory_limiter, batch]
+            processors: [memory_limiter]
             exporters: [otlp_http]

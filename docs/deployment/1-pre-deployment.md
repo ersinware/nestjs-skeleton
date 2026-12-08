@@ -7,7 +7,6 @@ Açık iş paketleri kolaydan zora sıralanmıştır. Önkoşulu olan işler, zo
 
 | İş paketi                                                                                              | Zorluk   | Önkoşul                                     |
 | ------------------------------------------------------------------------------------------------------ | -------- | ------------------------------------------- |
-| [5. OpenTelemetry Collector image](#5-opentelemetry-collector-image)                                   | Orta     | 4                                           |
 | [6. FireLens ve Fluent Bit](#6-firelens-ve-fluent-bit)                                                 | Orta     | 5'teki ortak telemetry politikası           |
 | [7. CI tetikleyicileri ve required status check](#7-ci-tetikleyicileri-ve-required-status-check)       | Orta     | 3, 4                                        |
 | [8. pg-boss provisioning ve ortak migration komutu](#8-pg-boss-provisioning-ve-ortak-migration-komutu) | Zor      | 3                                           |
@@ -110,6 +109,8 @@ Lokal API için kökteki `.env.example` dosyasını `local/.env` olarak kopyala.
 Compose'un dört kombinasyonu aynı proje ve veri volume adlarını çözümler. API dosya mount'ları watch modu için gereken salt okunur kaynak kodu ve build configuration ile sınırlıdır. Geliştirme ve production image build'leri tamamlandı. Git ignore kuralları, build context ve image içeriği doğrulandı. Redis session ve rate-limit volume'ları AOF kullanır. Collector, trace, metric ve Docker loglarını geçici bir OTLP hedefine iletti. Lokal migration, Redis AOF uyumluluğu ve SeaweedFS bucket kurulumu izole servislerle doğrulandı.
 
 ## 5. OpenTelemetry Collector image
+
+**Durum: Tamamlandı.** İmaj `linux/amd64` ve `linux/arm64` için derlendi. Her iki imajda non-root kullanıcı, disk kuyruğu dizininin sahipliği ve imaja alınan yapılandırma doğrulandı. Yerel testte sidecar trace ve metric, Docker overlay'i ile çalışan Collector ise ayrıca log iletti. ECS task yapılandırması ve Grafana Cloud bağlantısı deployment aşamasında doğrulanır.
 
 Ortak configuration'ı `docker/otel-collector/` altında tut; lokal çalışma ortamına özgü dosyaları kök `local/` dizininde ayır (bölüm 4).
 

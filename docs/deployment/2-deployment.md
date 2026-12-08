@@ -354,7 +354,7 @@ Production için ayrı Grafana Cloud Access Policy token'larını ilgili stack i
 - NestJS metrics ve traces, aynı task içindeki Collector'a OTLP/HTTP ile push edilir. `src/tracing.ts` içindeki `exportIntervalMillis: 15000` override'ını kaldır; SDK varsayılan metrics export interval (60s) ve trace batch schedule delay (5s) kullanılır.
 - Collector'dan Grafana'ya gönderim için exporter-level batching kullan; destekleyen sürümde etkinleştir, varsayılan batch parametrelerini değiştirme (flush timeout 200ms). Ayrı batch processor ile çift batching yapma. 200ms, veriler hazır olduğunda toplu gönderim için bekleme süresidir; periyodik metrics üretim aralığı veya teslimat garantisi değildir.
 - Belirtilmeyen performans ve dayanıklılık parametrelerini varsayılan bırak. Seçilen image sürümündeki varsayılan ve parametre desteğini doğrula.
-- Aynı task içindeki Collector OTLP/HTTP receiver `127.0.0.1:4318` üzerinden erişilir. Duplicate ingestion yok; `otelSDK.shutdown()` çağrısını koru ve uygulama kapanışıyla koordine et. Ortak forwarding politikasını `agent/observability.md` içinde belgele; lokal/CI için production tuning zorunlu değildir.
+- Collector container'ında `OTEL_COLLECTOR_LISTEN_ADDRESS=127.0.0.1:4318` ayarla. Aynı task içindeki NestJS OTLP/HTTP receiver'a bu adresten erişir. Duplicate ingestion yok; `otelSDK.shutdown()` çağrısını koru ve uygulama kapanışıyla koordine et. Ortak forwarding politikasını `agent/observability.md` içinde belgele; lokal/CI için production tuning zorunlu değildir.
 
 #### OpenTelemetry Collector
 

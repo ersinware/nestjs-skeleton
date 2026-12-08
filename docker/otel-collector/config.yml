@@ -1,11 +1,10 @@
-# Forwarding configuration with local persistent queues; Grafana Cloud stores telemetry history.
-# Use localhost binding on Fargate; Compose needs the container interface.
+# Shared forwarding configuration. Compose supplies a listen address reachable from the API container.
 extensions:
     # Shared by exporter queues and local Docker log read offsets.
     file_storage:
         directory: /var/lib/otelcol
         create_directory: true
-        fsync: true
+        max_size: 268435456 # Per bbolt file, including each signal's queue.
 
 receivers:
     otlp:
@@ -16,12 +15,8 @@ receivers:
 processors:
     memory_limiter:
         check_interval: 1s
-        limit_mib: 400
-        spike_limit_mib: 100
-    batch:
-        timeout: 5s
-        send_batch_size: 512
-        send_batch_max_size: 1024
+        limit_mib: 200
+        spike_limit_mib: 40
 
 exporters:
     otlp_http:
@@ -29,26 +24,25 @@ exporters:
         endpoint: ${env:GRAFANA_CLOUD_OTLP_ENDPOINT}
         headers:
             Authorization: ${env:GRAFANA_CLOUD_OTLP_HEADERS}
-        timeout: 10s
         sending_queue:
             enabled: true
             storage: file_storage
             num_consumers: 2
-            queue_size: 256
+            batch: {}
         retry_on_failure:
             enabled: true
             initial_interval: 1s
             max_interval: 30s
-            max_elapsed_time: 300s
+            max_elapsed_time: 0s
 
 service:
     extensions: [file_storage]
     pipelines:
         traces:
             receivers: [otlp]
-            processors: [memory_limiter, batch]
+            processors: [memory_limiter]
             exporters: [otlp_http]
         metrics:
             receivers: [otlp]
-            processors: [memory_limiter, batch]
+            processors: [memory_limiter]
             exporters: [otlp_http]
