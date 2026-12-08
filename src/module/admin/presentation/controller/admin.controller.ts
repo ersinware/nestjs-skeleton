@@ -120,9 +120,9 @@ export class AdminController {
      * @throws {SystemException} When an account or actor invariant is violated, or required jobs are not accepted
      */
     @Delete(ROUTE_PARAM_ID)
-    @RateLimit(RateLimitPolicy.DEFAULT)
-    @Permissions(Permission.ADMIN_ACCOUNT_DELETE)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Permissions(Permission.ADMIN_ACCOUNT_DELETE)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Delete admin',
@@ -169,8 +169,9 @@ export class AdminController {
      * @throws {DependencyUnavailableException} When the account database is unavailable
      */
     @Get(ROUTE_PARAM_ID)
-    @RateLimit(RateLimitPolicy.DEFAULT)
+    @HttpCode(HttpStatus.OK)
     @Permissions(Permission.ADMIN_ACCOUNT_READ)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @HttpCache(HttpCachePolicy.PRIVATE_REVALIDATE)
     @Audited(PrincipalAuditAction.PERSONAL_DATA_ACCESSED)
     @ApiBearerAuth()
@@ -195,8 +196,9 @@ export class AdminController {
      * @throws {DependencyUnavailableException} When the account database is unavailable
      */
     @Get()
-    @RateLimit(RateLimitPolicy.DEFAULT)
+    @HttpCode(HttpStatus.OK)
     @Permissions(Permission.ADMIN_ACCOUNT_READ)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @HttpCache(HttpCachePolicy.PRIVATE_REVALIDATE)
     @Audited(PrincipalAuditAction.PERSONAL_DATA_ACCESSED)
     @ApiBearerAuth()
@@ -230,8 +232,9 @@ export class AdminController {
      * @throws {DependencyUnavailableException} When the account database is unavailable
      */
     @Get('me')
-    @RateLimit(RateLimitPolicy.DEFAULT)
+    @HttpCode(HttpStatus.OK)
     @PrincipalOnly(PrincipalType.ADMIN)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @HttpCache(HttpCachePolicy.PRIVATE_REVALIDATE)
     @ApiBearerAuth()
     @ApiOperation({
@@ -253,8 +256,9 @@ export class AdminController {
      * @returns The grantable admin catalog
      */
     @Get('permission')
-    @RateLimit(RateLimitPolicy.DEFAULT)
+    @HttpCode(HttpStatus.OK)
     @Permissions(Permission.ADMIN_PERMISSION_MANAGE)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @HttpCache(HttpCachePolicy.PRIVATE_REVALIDATE)
     @ApiBearerAuth()
     @ApiOperation({
@@ -286,8 +290,9 @@ export class AdminController {
      * @throws {InvalidInputException} When the upload proof is invalid or expired, or the profile binding or uploaded metadata does not match
      */
     @Patch('me')
-    @RateLimit(RateLimitPolicy.DEFAULT)
+    @HttpCode(HttpStatus.OK)
     @PrincipalOnly(PrincipalType.ADMIN)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Update current admin profile',
@@ -330,9 +335,9 @@ export class AdminController {
      * @throws {SystemException} When the loaded account violates the mutation contract or required jobs are not accepted
      */
     @Patch('me/password')
-    @RateLimit(RateLimitPolicy.CREDENTIAL_CHANGE)
-    @PrincipalOnly(PrincipalType.ADMIN)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @PrincipalOnly(PrincipalType.ADMIN)
+    @RateLimit(RateLimitPolicy.CREDENTIAL_CHANGE)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Change current admin password',
@@ -386,10 +391,10 @@ export class AdminController {
      * @throws {SystemException} When the account is inactive, storage configuration or authorization fails, or the storage plan violates the contract
      */
     @Post('me/avatar/initiate')
-    @RateLimit(RateLimitPolicy.AVATAR_UPLOAD_INITIATE)
-    @PrincipalOnly(PrincipalType.ADMIN)
-    @ApiBearerAuth()
     @HttpCode(HttpStatus.OK)
+    @PrincipalOnly(PrincipalType.ADMIN)
+    @RateLimit(RateLimitPolicy.AVATAR_UPLOAD_INITIATE)
+    @ApiBearerAuth()
     @ApiOperation({
         summary: 'Prepare current admin avatar change',
         description:
@@ -427,9 +432,9 @@ export class AdminController {
      * @throws {DependencyUnavailableException} When a required database operation, including audit persistence, is unavailable
      */
     @Post('me/email/initiate')
-    @RateLimit(RateLimitPolicy.CREDENTIAL_CHANGE)
-    @PrincipalOnly(PrincipalType.ADMIN)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @PrincipalOnly(PrincipalType.ADMIN)
+    @RateLimit(RateLimitPolicy.CREDENTIAL_CHANGE)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Initiate current admin email change',
@@ -485,9 +490,9 @@ export class AdminController {
      * @throws {DependencyUnavailableException} When a required database operation, including audit persistence, is unavailable
      */
     @Post('me/email/confirm')
-    @RateLimit(RateLimitPolicy.DEFAULT)
-    @PrincipalOnly(PrincipalType.ADMIN)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @PrincipalOnly(PrincipalType.ADMIN)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Confirm current admin email change',
@@ -540,9 +545,9 @@ export class AdminController {
      * @throws {SystemException} When the delivery queue does not accept every required job
      */
     @Post('invite')
-    @RateLimit(RateLimitPolicy.ADMIN_INVITATION)
-    @Permissions(Permission.ADMIN_ACCOUNT_INVITE)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Permissions(Permission.ADMIN_ACCOUNT_INVITE)
+    @RateLimit(RateLimitPolicy.ADMIN_INVITATION)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Invite admin',
@@ -590,10 +595,10 @@ export class AdminController {
      * @throws {DependencyUnavailableException} When database, storage, or audit persistence is unavailable
      * @throws {SystemException} When invitation identity or account state violates activation invariants, storage configuration or authorization fails, or the storage plan violates the contract
      */
-    @Public()
     @Post('activation/initiate')
-    @RateLimit(RateLimitPolicy.ADMIN_ACTIVATION)
     @HttpCode(HttpStatus.OK)
+    @Public()
+    @RateLimit(RateLimitPolicy.ADMIN_ACTIVATION)
     @ApiOperation({
         summary: 'Prepare admin activation',
         description:
@@ -604,8 +609,8 @@ export class AdminController {
         description: 'Avatar upload request and token.',
     })
     @ApiDefaultInvalidRequestResponse()
-    @ApiDefaultResourceNotFoundResponse()
     @ApiDefaultAccessDeniedResponse()
+    @ApiDefaultResourceNotFoundResponse()
     @ApiDefaultResourceConflictResponse()
     async initiateActivation(@Body() body: PostAdminActivationInitiateDto): Promise<ResponseSingleUploadInitiateDto> {
         return plainToInstance(
@@ -630,10 +635,10 @@ export class AdminController {
      * @throws {SystemException} When the loaded account violates activation invariants, storage configuration or metadata is invalid, or required jobs are not accepted
      * @throws {DependencyUnavailableException} When storage or a required database operation, including audit persistence, is unavailable
      */
-    @Public()
     @Post('activation/complete')
-    @RateLimit(RateLimitPolicy.ADMIN_ACTIVATION)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Public()
+    @RateLimit(RateLimitPolicy.ADMIN_ACTIVATION)
     @ApiOperation({
         summary: 'Activate admin account',
         description:
@@ -687,9 +692,9 @@ export class AdminController {
      * @throws {SystemException} When an account or actor invariant is violated, or required jobs are not accepted
      */
     @Post(`${ROUTE_PARAM_ID}/re-invite`)
-    @RateLimit(RateLimitPolicy.ADMIN_REINVITATION)
-    @Permissions(Permission.ADMIN_ACCOUNT_INVITE)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Permissions(Permission.ADMIN_ACCOUNT_INVITE)
+    @RateLimit(RateLimitPolicy.ADMIN_REINVITATION)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Re-invite admin',
@@ -739,9 +744,9 @@ export class AdminController {
      * @throws {SystemException} When an account or actor invariant is violated, or required jobs are not accepted
      */
     @Post(`${ROUTE_PARAM_ID}/ban`)
-    @RateLimit(RateLimitPolicy.DEFAULT)
-    @Permissions(Permission.ADMIN_ACCOUNT_BAN)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Permissions(Permission.ADMIN_ACCOUNT_BAN)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Ban admin',
@@ -771,9 +776,9 @@ export class AdminController {
      * @throws {SystemException} When the loaded account or actor violates the mutation contract
      */
     @Post(`${ROUTE_PARAM_ID}/unban`)
-    @RateLimit(RateLimitPolicy.DEFAULT)
-    @Permissions(Permission.ADMIN_ACCOUNT_BAN)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Permissions(Permission.ADMIN_ACCOUNT_BAN)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Unban admin',
@@ -807,9 +812,9 @@ export class AdminController {
      * @throws {SystemException} When an account or actor invariant is violated, or required jobs are not accepted
      */
     @Put(`${ROUTE_PARAM_ID}/permission`)
-    @RateLimit(RateLimitPolicy.DEFAULT)
-    @Permissions(Permission.ADMIN_PERMISSION_MANAGE)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Permissions(Permission.ADMIN_PERMISSION_MANAGE)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Replace admin permissions',

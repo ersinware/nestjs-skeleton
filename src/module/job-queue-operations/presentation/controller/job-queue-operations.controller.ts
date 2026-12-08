@@ -75,8 +75,9 @@ export class JobQueueOperationsController {
      * @throws {SystemException} When persisted job provenance or identifiers are missing or invalid
      */
     @Get('job')
-    @RateLimit(RateLimitPolicy.DEFAULT)
+    @HttpCode(HttpStatus.OK)
     @Permissions(Permission.JOB_DEAD_LETTER_READ)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @HttpCache(HttpCachePolicy.PRIVATE_REVALIDATE)
     @ApiOperation({
         summary: 'List dead-letter jobs',
@@ -106,8 +107,9 @@ export class JobQueueOperationsController {
      * @throws {DependencyUnavailableException} When PostgreSQL is unavailable
      */
     @Get('redrive')
-    @RateLimit(RateLimitPolicy.DEFAULT)
+    @HttpCode(HttpStatus.OK)
     @Permissions(Permission.JOB_DEAD_LETTER_READ)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @HttpCache(HttpCachePolicy.PRIVATE_REVALIDATE)
     @ApiOperation({
         summary: 'List dead-letter redrives',
@@ -142,9 +144,9 @@ export class JobQueueOperationsController {
      * @throws {DependencyUnavailableException} When a required database operation, including audit persistence, is unavailable
      */
     @Post('redrive')
-    @RateLimit(RateLimitPolicy.JOB_QUEUE_MUTATION)
-    @Permissions(Permission.JOB_DEAD_LETTER_REDRIVE)
     @HttpCode(HttpStatus.ACCEPTED)
+    @Permissions(Permission.JOB_DEAD_LETTER_REDRIVE)
+    @RateLimit(RateLimitPolicy.JOB_QUEUE_MUTATION)
     @ApiOperation({
         summary: 'Redrive dead-letter jobs',
         description: `Asynchronously returns eligible dead-letter jobs to their original queues. Only one redrive can be queued or running at a time. Requires the '${Permission.JOB_DEAD_LETTER_REDRIVE}' permission.`,
@@ -185,9 +187,9 @@ export class JobQueueOperationsController {
      * @throws {SystemException} When the queue returns an unknown or invalid mutation outcome
      */
     @Post('redrive/discard')
-    @RateLimit(RateLimitPolicy.JOB_QUEUE_MUTATION)
-    @Permissions(Permission.JOB_DEAD_LETTER_DISCARD)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Permissions(Permission.JOB_DEAD_LETTER_DISCARD)
+    @RateLimit(RateLimitPolicy.JOB_QUEUE_MUTATION)
     @ApiOperation({
         summary: 'Discard failed dead-letter redrives',
         description: `Discards the specified redrives in FAILED status. Either all are discarded or none are. Requires the '${Permission.JOB_DEAD_LETTER_DISCARD}' permission.`,
@@ -234,9 +236,9 @@ export class JobQueueOperationsController {
      * @throws {SystemException} When the queue returns an invalid mutation result
      */
     @Post('job/discard')
-    @RateLimit(RateLimitPolicy.JOB_QUEUE_MUTATION)
-    @Permissions(Permission.JOB_DEAD_LETTER_DISCARD)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Permissions(Permission.JOB_DEAD_LETTER_DISCARD)
+    @RateLimit(RateLimitPolicy.JOB_QUEUE_MUTATION)
     @ApiOperation({
         summary: 'Discard dead-letter jobs',
         description: `Discards the specified dead-letter jobs. Either all are discarded or none are. Requires the '${Permission.JOB_DEAD_LETTER_DISCARD}' permission.`,

@@ -3,7 +3,7 @@
  * @description Read-only HTTP endpoints over the audit trail, gated by the audit-trail read permission.
  */
 
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Param, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { plainToInstance } from 'class-transformer';
 import { VERSION_1 } from 'src/core/config';
@@ -70,6 +70,7 @@ export class AuditTrailController {
      * @throws {DependencyUnavailableException} When the audit database is unavailable
      */
     @Get()
+    @HttpCode(HttpStatus.OK)
     @RateLimit(RateLimitPolicy.DEFAULT)
     @HttpCache(HttpCachePolicy.PRIVATE_REVALIDATE)
     @ApiOperation({
@@ -102,6 +103,7 @@ export class AuditTrailController {
      * @throws {DependencyUnavailableException} When the audit database is unavailable
      */
     @Get(ROUTE_PARAM_ID)
+    @HttpCode(HttpStatus.OK)
     @RateLimit(RateLimitPolicy.DEFAULT)
     @HttpCache(HttpCachePolicy.PRIVATE_REVALIDATE)
     @ApiOperation({

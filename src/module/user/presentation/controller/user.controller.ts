@@ -118,9 +118,9 @@ export class UserController {
      * @throws {SystemException} When the delivery queue does not accept every required job
      */
     @Delete('me')
-    @RateLimit(RateLimitPolicy.DEFAULT)
-    @PrincipalOnly(PrincipalType.USER)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @PrincipalOnly(PrincipalType.USER)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Delete current user account',
@@ -159,8 +159,9 @@ export class UserController {
      * @throws {DependencyUnavailableException} When the account database is unavailable
      */
     @Get('me')
-    @RateLimit(RateLimitPolicy.DEFAULT)
+    @HttpCode(HttpStatus.OK)
     @PrincipalOnly(PrincipalType.USER)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @HttpCache(HttpCachePolicy.PRIVATE_REVALIDATE)
     @ApiBearerAuth()
     @ApiOperation({
@@ -184,8 +185,9 @@ export class UserController {
      * @throws {DependencyUnavailableException} When the account database is unavailable
      */
     @Get(ROUTE_PARAM_ID)
-    @RateLimit(RateLimitPolicy.DEFAULT)
+    @HttpCode(HttpStatus.OK)
     @Permissions(Permission.USER_ACCOUNT_READ)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @HttpCache(HttpCachePolicy.PRIVATE_REVALIDATE)
     @Audited(PrincipalAuditAction.PERSONAL_DATA_ACCESSED)
     @ApiBearerAuth()
@@ -210,8 +212,9 @@ export class UserController {
      * @throws {DependencyUnavailableException} When the account database is unavailable
      */
     @Get()
-    @RateLimit(RateLimitPolicy.DEFAULT)
+    @HttpCode(HttpStatus.OK)
     @Permissions(Permission.USER_ACCOUNT_READ)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @HttpCache(HttpCachePolicy.PRIVATE_REVALIDATE)
     @Audited(PrincipalAuditAction.PERSONAL_DATA_ACCESSED)
     @ApiBearerAuth()
@@ -242,8 +245,9 @@ export class UserController {
      * @returns The grantable user catalog
      */
     @Get('permission')
-    @RateLimit(RateLimitPolicy.DEFAULT)
+    @HttpCode(HttpStatus.OK)
     @Permissions(Permission.USER_PERMISSION_MANAGE)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @HttpCache(HttpCachePolicy.PRIVATE_REVALIDATE)
     @ApiBearerAuth()
     @ApiOperation({
@@ -275,8 +279,9 @@ export class UserController {
      * @throws {InvalidInputException} When the upload proof is invalid or expired, or the profile binding or uploaded metadata does not match
      */
     @Patch('me')
-    @RateLimit(RateLimitPolicy.DEFAULT)
+    @HttpCode(HttpStatus.OK)
     @PrincipalOnly(PrincipalType.USER)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Update current user profile',
@@ -319,9 +324,9 @@ export class UserController {
      * @throws {SystemException} When the loaded account violates the mutation contract or required jobs are not accepted
      */
     @Patch('me/password')
-    @RateLimit(RateLimitPolicy.CREDENTIAL_CHANGE)
-    @PrincipalOnly(PrincipalType.USER)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @PrincipalOnly(PrincipalType.USER)
+    @RateLimit(RateLimitPolicy.CREDENTIAL_CHANGE)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Change current user password',
@@ -375,10 +380,10 @@ export class UserController {
      * @throws {SystemException} When the account is pending activation, storage configuration or authorization fails, or the storage plan violates the contract
      */
     @Post('me/avatar/initiate')
-    @RateLimit(RateLimitPolicy.AVATAR_UPLOAD_INITIATE)
-    @PrincipalOnly(PrincipalType.USER)
-    @ApiBearerAuth()
     @HttpCode(HttpStatus.OK)
+    @PrincipalOnly(PrincipalType.USER)
+    @RateLimit(RateLimitPolicy.AVATAR_UPLOAD_INITIATE)
+    @ApiBearerAuth()
     @ApiOperation({
         summary: 'Prepare current user avatar change',
         description:
@@ -416,9 +421,9 @@ export class UserController {
      * @throws {DependencyUnavailableException} When a required database operation, including audit persistence, is unavailable
      */
     @Post('me/email/initiate')
-    @RateLimit(RateLimitPolicy.CREDENTIAL_CHANGE)
-    @PrincipalOnly(PrincipalType.USER)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @PrincipalOnly(PrincipalType.USER)
+    @RateLimit(RateLimitPolicy.CREDENTIAL_CHANGE)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Initiate current user email change',
@@ -474,9 +479,9 @@ export class UserController {
      * @throws {DependencyUnavailableException} When a required database operation, including audit persistence, is unavailable
      */
     @Post('me/email/confirm')
-    @RateLimit(RateLimitPolicy.DEFAULT)
-    @PrincipalOnly(PrincipalType.USER)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @PrincipalOnly(PrincipalType.USER)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Confirm current user email change',
@@ -524,10 +529,10 @@ export class UserController {
      * @throws {DependencyUnavailableException} When the primary database or storage is unavailable
      * @throws {SystemException} When storage authorization fails or the plan violates the avatar contract
      */
-    @Public()
     @Post('registration/initiate')
-    @RateLimit(RateLimitPolicy.USER_REGISTRATION)
     @HttpCode(HttpStatus.OK)
+    @Public()
+    @RateLimit(RateLimitPolicy.USER_REGISTRATION)
     @ApiOperation({
         summary: 'Prepare user registration',
         description:
@@ -567,10 +572,10 @@ export class UserController {
      * @throws {DependencyUnavailableException} When storage or required database persistence is unavailable
      * @throws {SystemException} When storage authorization fails or the queue does not accept every job
      */
-    @Public()
     @Post('registration/complete')
-    @RateLimit(RateLimitPolicy.USER_REGISTRATION)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Public()
+    @RateLimit(RateLimitPolicy.USER_REGISTRATION)
     @ApiOperation({
         summary: 'Register user',
         description:
@@ -622,10 +627,10 @@ export class UserController {
      * @throws {SystemException} When the loaded account violates the activation contract
      * @throws {DependencyUnavailableException} When required database or audit persistence is unavailable
      */
-    @Public()
     @Post('activation/complete')
-    @RateLimit(RateLimitPolicy.USER_ACTIVATION)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Public()
+    @RateLimit(RateLimitPolicy.USER_ACTIVATION)
     @ApiOperation({
         summary: 'Activate user account',
         description:
@@ -674,10 +679,10 @@ export class UserController {
      * @throws {DependencyUnavailableException} When database, queue, or audit persistence is unavailable
      * @throws {SystemException} When pending metadata is incomplete or required jobs are not accepted
      */
-    @Public()
     @Post('activation/resend')
-    @RateLimit(RateLimitPolicy.USER_ACTIVATION_RESEND)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Public()
+    @RateLimit(RateLimitPolicy.USER_ACTIVATION_RESEND)
     @ApiOperation({
         summary: 'Resend user activation email',
         description:
@@ -718,9 +723,9 @@ export class UserController {
      * @throws {SystemException} When an account or actor invariant is violated, or required jobs are not accepted
      */
     @Post(`${ROUTE_PARAM_ID}/ban`)
-    @RateLimit(RateLimitPolicy.DEFAULT)
-    @Permissions(Permission.USER_ACCOUNT_BAN)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Permissions(Permission.USER_ACCOUNT_BAN)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Ban user',
@@ -747,9 +752,9 @@ export class UserController {
      * @throws {SystemException} When an account or actor invariant is violated, or required jobs are not accepted
      */
     @Post(`${ROUTE_PARAM_ID}/unban`)
-    @RateLimit(RateLimitPolicy.DEFAULT)
-    @Permissions(Permission.USER_ACCOUNT_BAN)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Permissions(Permission.USER_ACCOUNT_BAN)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Unban user',
@@ -778,9 +783,9 @@ export class UserController {
      * @throws {SystemException} When an account or actor invariant is violated, or required jobs are not accepted
      */
     @Put(`${ROUTE_PARAM_ID}/permission`)
-    @RateLimit(RateLimitPolicy.DEFAULT)
-    @Permissions(Permission.USER_PERMISSION_MANAGE)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Permissions(Permission.USER_PERMISSION_MANAGE)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Replace user permissions',

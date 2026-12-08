@@ -76,17 +76,17 @@ export class AuthController {
      * @throws {UnauthenticatedException} When credentials are invalid, the account is banned, or the winning session is unavailable or superseded.
      * @throws {DependencyUnavailableException} When identity lookup, session registration, or audit persistence is unavailable
      */
-    @Public()
     @Post('user/login')
-    @RateLimit(RateLimitPolicy.USER_LOGIN)
     @HttpCode(HttpStatus.OK)
+    @Public()
+    @RateLimit(RateLimitPolicy.USER_LOGIN)
     @ApiOperation({
         summary: 'Authenticate user',
         description:
             'Authenticates the user with email and password. Active accounts receive a session; pending accounts receive an activation-required response.',
     })
-    @ApiExtraModels(ResponseUserLoginSessionDto, ResponseUserLoginActivationRequiredDto)
     @ApiIdempotencyKey()
+    @ApiExtraModels(ResponseUserLoginSessionDto, ResponseUserLoginActivationRequiredDto)
     @ApiOkResponse({
         description: 'Authenticated or awaiting account activation.',
         schema: {
@@ -145,10 +145,10 @@ export class AuthController {
      * @throws {UnauthenticatedException} When credentials are invalid, the account is inactive, or the winning session is unavailable or superseded.
      * @throws {DependencyUnavailableException} When identity lookup, session registration, or audit persistence is unavailable
      */
-    @Public()
     @Post('admin/login')
-    @RateLimit(RateLimitPolicy.ADMIN_LOGIN)
     @HttpCode(HttpStatus.OK)
+    @Public()
+    @RateLimit(RateLimitPolicy.ADMIN_LOGIN)
     @ApiOperation({
         summary: 'Authenticate admin',
         description: 'Authenticates the admin with email and password and returns access and refresh tokens.',
@@ -196,10 +196,10 @@ export class AuthController {
      * @throws {DependencyUnavailableException} When identity lookup, session rotation, job persistence, or audit persistence is unavailable.
      * @throws {SystemException} When rotation returns an unsupported outcome or the remediation job is not accepted
      */
-    @Public()
     @Post('refresh')
-    @RateLimit(RateLimitPolicy.REFRESH_TOKEN)
     @HttpCode(HttpStatus.OK)
+    @Public()
+    @RateLimit(RateLimitPolicy.REFRESH_TOKEN)
     @ApiOperation({
         summary: 'Refresh session tokens',
         description: 'Exchanges a refresh token for new access and refresh tokens.',
@@ -235,9 +235,9 @@ export class AuthController {
      * @throws {DependencyUnavailableException} When session closure is unavailable
      */
     @Post('logout')
-    @RateLimit(RateLimitPolicy.DEFAULT)
-    @Public()
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Public()
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiOperation({
         summary: 'Log out a session',
         description: 'Closes the session identified by the refresh token and revokes its access tokens.',
@@ -260,9 +260,9 @@ export class AuthController {
      * @throws {SystemException} When the revocation job is not accepted
      */
     @Post('logout-all')
-    @RateLimit(RateLimitPolicy.DEFAULT)
-    @Authenticated()
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Authenticated()
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Log out all sessions',

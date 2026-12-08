@@ -258,18 +258,18 @@ Terraform AWS altyapısı, ECS service, task template (CPU/RAM/container configu
 
 #### Health check
 
-| Parametre           | ECS Container                                     | ALB Target Group   |
-| ------------------- | ------------------------------------------------- | ------------------ |
-| Endpoint            | `/api/health/live`                                | `/api/health/live` |
-| Interval            | 30s                                               | 10s                |
-| Timeout             | 10s                                               | 5s                 |
-| Unhealthy threshold | `retries: 3`                                      | 2                  |
-| Healthy threshold   | —                                                 | 2                  |
-| Start period        | 5s                                                | —                  |
-| Başarı koşulu       | Health check komutu exit code 0 (HTTP 200 hedefi) | HTTP 200           |
+| Parametre           | ECS Container                   | ALB Target Group        |
+| ------------------- | ------------------------------- | ----------------------- |
+| Endpoint            | `/api/health/live`              | `/api/health/live`      |
+| Interval            | 30s                             | 10s                     |
+| Timeout             | 10s                             | 5s                      |
+| Unhealthy threshold | `retries: 3`                    | 2                       |
+| Healthy threshold   | —                               | 2                       |
+| Start period        | 5s                              | —                       |
+| Başarı koşulu       | Health check komutu exit code 0 | `Matcher.HttpCode: 204` |
 
 - `healthCheckGracePeriodSeconds=60`. ECS scheduler başlangıçtaki başarısız health check sonuçlarını bu süre boyunca dikkate almaz; kontroller devam eder. Yeni kaydedilen ALB target için ilk başarılı kontrol yeterlidir; healthy threshold iyileşen unhealthy target için geçerlidir.
-- ECS task definition'da health check'i açıkça tanımla; liveness dependency-free kalır ve `200 OK` döndürür. Readiness ve status endpoint'lerini otomatik task replacement'a bağlama; `/api/health/ready` ve `/api/health/status` inceleme için kullanılabilir. Docker health check de `/api/health/live` kullanır. Startup ve sağlık kontrolü sürelerini çalışma zamanında doğrula.
+- ECS task definition'da health check'i açıkça tanımla. Liveness, bağımlılık kontrolü yapmadan `204 No Content` döndürür. ALB Target Group başarı kodunu `204` olarak ayarla. Readiness ve status endpoint'lerini otomatik task replacement'a bağlama; `/api/health/ready` ve `/api/health/status` inceleme için kullanılabilir. Docker health check de `/api/health/live` kullanır. Startup ve sağlık kontrolü sürelerini çalışma zamanında doğrula.
 
 #### Connection draining ve graceful shutdown
 

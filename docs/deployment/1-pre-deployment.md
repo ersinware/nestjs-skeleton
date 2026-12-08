@@ -7,7 +7,7 @@
 
 - Production `Dockerfile` içerisinde health check endpoint'ini `/api/health/ready` yerine `/api/health/live` olarak değiştir.
 - Mevcut interval, timeout, start period ve retry değerlerini koru. Açıklamayı güncelle.
-- `/api/health/live` başarılı olduğunda `204 No Content` yerine `200 OK` döndür; mevcut dependency-free davranışı koru. İlgili testleri ve OpenAPI response tanımını güncelle. Readiness ve status implementasyonlarını değiştirme.
+- `/api/health/live` başarı sözleşmesini `204 No Content` olarak koru. Liveness bağımlılık kontrolü yapmaz. Readiness ve status implementasyonlarını değiştirme.
 
 ## 2. OpenTelemetry Collector Image
 

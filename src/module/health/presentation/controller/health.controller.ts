@@ -60,10 +60,10 @@ export class HealthController {
      * downed database or cache. Reaching this method IS the answer, so no use case is dispatched.
      */
     @Get(ROUTE_HEALTH_LIVE)
-    @RateLimitExempt()
-    @Public()
-    @HttpCache(HttpCachePolicy.NO_STORE)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Public()
+    @RateLimitExempt()
+    @HttpCache(HttpCachePolicy.NO_STORE)
     @ApiOperation({
         summary: 'Liveness probe',
         description: 'Reports whether the process is alive without checking dependencies.',
@@ -78,10 +78,10 @@ export class HealthController {
      * @throws {ServiceUnavailableException} When a checked health indicator fails
      */
     @Get(ROUTE_HEALTH_READY)
-    @RateLimitExempt()
-    @Public()
-    @HttpCache(HttpCachePolicy.NO_STORE)
     @HttpCode(HttpStatus.NO_CONTENT)
+    @Public()
+    @RateLimitExempt()
+    @HttpCache(HttpCachePolicy.NO_STORE)
     @ApiOperation({
         summary: 'Readiness probe',
         description: 'Reports whether the instance is ready to serve traffic. Returns no response body.',
@@ -101,14 +101,16 @@ export class HealthController {
      * @throws {SystemException} When a successful health report violates the indicator contract
      */
     @Get(ROUTE_HEALTH_STATUS)
-    @RateLimit(RateLimitPolicy.DEFAULT)
+    @HttpCode(HttpStatus.OK)
     @Permissions(Permission.HEALTH_DETAIL_READ)
+    @RateLimit(RateLimitPolicy.DEFAULT)
     @HttpCache(HttpCachePolicy.NO_STORE)
     @ApiBearerAuth()
     @ApiOperation({
         summary: 'Detailed health status',
         description: `Returns per-indicator health details. A 503 response contains a health report or a standard error. Requires the '${Permission.HEALTH_DETAIL_READ}' permission.`,
     })
+    @ApiExtraModels(ResponseUnhealthyDto, ErrorDefaultDto)
     @ApiOkResponse({
         description: 'Service is fully healthy.',
         type: ResponseHealthyDto,
@@ -123,7 +125,6 @@ export class HealthController {
             oneOf: [{ $ref: getSchemaPath(ResponseUnhealthyDto) }, { $ref: getSchemaPath(ErrorDefaultDto) }],
         },
     })
-    @ApiExtraModels(ResponseUnhealthyDto, ErrorDefaultDto)
     async getStatus(): Promise<ResponseHealthyDto> {
         return plainToInstance(ResponseHealthyDto, await this.queryPipeline.execute(new GetHealthStatusQuery()));
     }

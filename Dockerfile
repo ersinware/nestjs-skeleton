@@ -29,8 +29,7 @@ ENV NODE_ENV="production"
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/dist ./dist
 EXPOSE 3000
-# Readiness, not liveness: "healthy" must mean able to serve traffic, and only the readiness probe
-# verifies the database and cache. 
+# Check that the application process can respond independently of its dependencies.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-  CMD wget -q --tries=1 --spider http://localhost:3000/api/health/ready || exit 1
+  CMD wget -q --tries=1 --spider http://localhost:3000/api/health/live || exit 1
 CMD ["node", "dist/src/main.js"]
