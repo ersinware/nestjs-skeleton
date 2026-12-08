@@ -7,7 +7,6 @@ Açık iş paketleri kolaydan zora sıralanmıştır. Önkoşulu olan işler, zo
 
 | İş paketi                                                                                              | Zorluk   | Önkoşul                                     |
 | ------------------------------------------------------------------------------------------------------ | -------- | ------------------------------------------- |
-| [4. Lokal dizin yapısı ve ignore kuralları](#4-lokal-dizin-yapısı-ve-ignore-kuralları)                 | Orta     | —                                           |
 | [5. OpenTelemetry Collector image](#5-opentelemetry-collector-image)                                   | Orta     | 4                                           |
 | [6. FireLens ve Fluent Bit](#6-firelens-ve-fluent-bit)                                                 | Orta     | 5'teki ortak telemetry politikası           |
 | [7. CI tetikleyicileri ve required status check](#7-ci-tetikleyicileri-ve-required-status-check)       | Orta     | 3, 4                                        |
@@ -34,7 +33,7 @@ Açık iş paketleri kolaydan zora sıralanmıştır. Önkoşulu olan işler, zo
 
 - PostgreSQL `18.7`, RDS for PostgreSQL için GA. `eu-north-1` bölgesindeki `db.c6gd.medium` Multi-AZ DB Cluster kombinasyonu 6 Aralık 2026 tarihli RDS API sorgusuyla doğrulandı. [AWS RDS sürüm takvimi](https://docs.aws.amazon.com/AmazonRDS/latest/PostgreSQLReleaseNotes/postgresql-release-calendar.html) · [Deployment Plan, bölüm 2.4](2-deployment.md#24-postgresql)
 - Lokal Docker Compose ve CI/E2E aynı `18.7-alpine3.23` etiketi ve çok platformlu digest'i kullanır. Geçici bir volume'da `18.4` ile yazılan veri `18.7` ile okundu. Mevcut lokal volume korundu. [PostgreSQL 18.7 yükseltme notları](https://www.postgresql.org/docs/release/18.7/)
-- İzole `18.7` servisinde TCP üzerinden mevcut SCRAM parola doğrulaması, `db:push`, pg-boss `migrate` ve `doctor` ile uygulamanın E2E paketi doğrulandı. 552 test geçti, 1 test atlandı.
+- İzole `18.7` servisinde TCP üzerinden mevcut SCRAM parola doğrulaması, `db:push`, pg-boss `migrate` ve `doctor` ile uygulamanın E2E paketi doğrulandı. 552 test geçti, 1 test atlandı.1
 
 ## 3. Drizzle başlangıç migration'ı ve CI kontrolü
 
@@ -46,36 +45,48 @@ Açık iş paketleri kolaydan zora sıralanmıştır. Önkoşulu olan işler, zo
 
 ## 4. Lokal dizin yapısı ve ignore kuralları
 
+**Durum: Tamamlandı.**
+
 `local`, geliştiricinin bilgisayarındaki çalışma ortamını; `development`, değişikliklerin entegre edildiği Git branch'ini; `production`, ilk ve tek AWS deployment ortamını; `test` ise izole test ortamını ifade eder. AWS development ortamı şimdilik oluşturulmaz. Lokal doğrulamada production-grade image ve ortak migration akışı kullanılır. İleride eklenecek AWS development ortamı aynı image yapısını ve uygulama davranışını kullanacak; altyapı, configuration ve kimlik bilgileri ayrı olacak.
 
-Hedef dizin yapısı (ilgili dosyalar):
+Lokal dosyalar ve ortak altyapı yapılandırması:
 
 ```text
 /
 ├── local/
+│   ├── .env
 │   ├── docker-compose.yml
 │   ├── docker-compose.dev.yml
 │   ├── docker-compose.prod.yml
-│   ├── otel-collector/
-│   │   ├── .env
-│   │   ├── .env.example
-│   │   └── docker-logs.yml
+│   └── otel-collector/
+│       ├── .env
+│       ├── .env.example
+│       └── docker-logs.yml
+├── docker/
+│   └── otel-collector/
+│       └── config.yml
+├── script/
 │   └── seaweedfs/
 │       ├── s3.json
 │       └── setup.sh
-├── docker/
-│   ├── otel-collector/
-│   │   ├── .dockerignore
-│   │   ├── config.yml
-│   │   └── Dockerfile
-│   └── fluent-bit/
 ├── src/
 ├── test/
+├── .env.example
+├── .env.test
 └── Dockerfile
 ```
 
+Lokal API için kökteki `.env.example` dosyasını `local/.env` olarak kopyala. Compose, hostta çalışan uygulama ve Drizzle bu dosyayı kullanır. `.env.test` izole test ortamına aittir.
+
+- Watch modu için `npm run docker:dev:build` ve `npm run docker:dev:up` komutlarını kullan. Production image provası için `npm run docker:prod:build` ve `npm run docker:prod:up` komutlarını kullan.
+- Telemetry için `local/otel-collector/.env.example` dosyasını aynı dizinde `.env` olarak kopyala ve ilgili `docker:dev:telemetry:up` veya `docker:prod:telemetry:up` komutunu çalıştır.
+- Lokal migration komutlarını repository kökünden çalıştır. Mevcut `deploy:migrate` akışında pg-boss CLI, bağlantıyı `PGBOSS_DATABASE_URL` üzerinden alır.
+- Doğrudan Compose kullanırken repository kökünden `docker compose --project-directory . --env-file local/.env -f local/docker-compose.yml -f local/docker-compose.dev.yml` ile başla. Proje dizini ayarı, göreli yolları ve mevcut Compose proje/volume adlarını korur.
+
+### Dizin ve erişim kuralları
+
 - Lokal çalışma ortamına özgü Compose, environment ve destekleyici configuration/script dosyalarını kök `local/` altında düzenle. `docker/local/` veya `docker/otel-collector/local/` oluşturma. `docker/` altında yalnızca deployment image'ları ve ortak configuration dosyalarını tut.
-- SeaweedFS configuration ve setup script'lerini `local/seaweedfs/` altında tek kopya olarak tut; mevcut CI/E2E workflow referanslarını yeni konuma güncelle. Test altyapısını `test/` altında, `.env.test` ve ortak environment sözleşmesini lokal dosyalardan ayrı tut.
+- Lokal Compose ve CI/E2E, `script/seaweedfs/` altındaki ortak configuration ve setup script'ini kendi bucket'ları için kullanır. Test kodu ve test yardımcıları `test/` altında kalır. Lokal API, Collector ve test ortamı kendi environment dosyalarını kullanır.
 - Kök dizindeki `.env.observability` ve `.env.observability.example` dosyalarını `local/otel-collector/.env` ve `local/otel-collector/.env.example` olarak taşı. Lokal Docker host log overlay'ini `local/otel-collector/docker-logs.yml` konumuna taşı. Compose `env_file` ve mount yollarını güncelle; Collector kimlik bilgilerine yalnız Collector erişebilsin. Eski dosya referanslarını kaldır.
 - Taşınan dosyalara ait npm script'lerini, Compose build context, `env_file`, interpolation ve volume mount yollarını, lokal environment yükleme mekanizmasını ve ilgili dokümantasyonu güncelle. Compose dosyalarındaki göreli yolları yeni konuma göre çözümle; root Dockerfile ve ortak configuration erişimini koru. Mevcut CI path filtrelerini taşınan dosyalarla aynı commit içinde güncelle. Genel CI değişiklik tespitine bölüm 7'de geç.
 - Compose dev/prod varyantları yalnızca lokal kaynak kodu ile çalışma ve production image rehearsal modlarını ifade eder; AWS development/production deployment configuration'ı olarak kullanılmaz. Migration komutunun lokal çalışmasını bozma.
@@ -83,31 +94,33 @@ Hedef dizin yapısı (ilgili dosyalar):
 
 ### Lokal ve CI/E2E Configuration Sadeleştirmesi
 
-- Lokal Compose, test servisleri, Collector ve ilgili script/environment configuration'larını gözden geçir; işlevsel çalışma veya test için gerekli olmayan production tuning ve dayanıklılık ayarlarını kaldır. Kullanılmayan volume, environment variable ve configuration referanslarını temizle; mevcut kullanıcı verilerini silme.
+- Lokal Compose ve test servislerinde işlevsel çalışma veya test için gerekli olmayan tuning ayarlarını kaldır. Kullanılmayan volume, environment variable ve configuration referanslarını temizle; mevcut kullanıcı verilerini silme.
 - Redis için özel `maxmemory`, eviction policy, bellek rezervi ve persistence tuning ayarlarını yalnızca doğrulanan davranış gerektiriyorsa kullan. CI/E2E pipeline'ında production Parameter Group benzeri ayrıntılı configuration oluşturma.
-- Lokal Collector için temel telemetry alma ve iletme akışını koru. Özel retry/backoff, persistent sending queue, `file_storage`, fsync, disk buffer ve backlog yönetimini zorunlu kılma; yalnızca gerçekten kullanılan işlevler için gerekli ayarları tut. CI'da telemetry servisini test gerektirmedikçe başlatma.
+- Lokal Compose ortak Collector yapılandırmasını kullanır. Disk tabanlı gönderim kuyruğu ve Docker log okuma konumu mevcut `otel_collector_data` volume'unda saklanır. CI'da telemetry servisini test gerektirmedikçe başlatma.
 - Engine uyumluluğu, PostgreSQL least privilege ve parola doğrulaması, ortak migration/provisioning, Redis namespace ayrımı ve test determinizmi gereksinimlerini koru. Test servislerinde doğrulanan davranışın gerektirdiği ayarları kullan.
 - Production kaynak kapasitesi, eviction, connection pool tuning ve telemetry retry/buffering/storage ayrıntılarını Deployment Plan'da ([PostgreSQL](2-deployment.md#24-postgresql), [Redis](2-deployment.md#25-redis), [connection pool](2-deployment.md#database-connection-pool) ve [telemetry](2-deployment.md#42-telemetry-configuration)) belirle ve AWS deployment aşamasında uygula. Onaylanmış production mimari kararlarını değiştirme.
 
 ### Git ve Docker ignore kuralları
 
 - Repository'nin `.gitignore`, root `.dockerignore` ve bağımsız image build context'lerine ait `.dockerignore` dosyalarını yeni dizin yapısı ve gerçek kullanım üzerinden gözden geçir. Tekrarlanan, eski veya gereksiz kuralları kaldır; ignore kurallarını yalnızca gerçekten gerekli dosya ve dizinlerle sınırla.
-- Gerçek `.env` dosyalarını, secret ve private key'leri Git ve Docker build context'lerinden hariç tut. Secret içermeyen `.env.example` ve `.env.test` dosyalarını Git'te tut; image build context'lerine dahil etme. Mevcut genel `.env`/`.env.*` ignore kurallarını ve gerekli istisnaları yeniden kullan; eski `.env.observability.example` istisnasını kaldır.
+- Gerçek `.env` dosyalarını, secret ve private key'leri Git ve Docker build context'lerinden hariç tut. Secret içermeyen `.env.example`, `.env.test` ve `local/otel-collector/.env.example` Git'te tutulur. Root Docker build context'i `.env.*` dosyalarını ve `local/` dizinini dışarıda bırakır.
 - Her Docker build context'ini bağımsız değerlendir. Root context'te `script/`, `docker/` ve `local/` dizinlerini dışarıda tut. `drizzle/` istisnasını migration image ile birlikte bölüm 11'de, bağımsız context kurallarını ilgili sidecar image commit'inde ekle.
 - `git check-ignore` ile gerekli ignore/exception davranışlarını, Docker build ile gerekli dosyaların erişilebilirliğini ve hassas dosyaların build context/image dışında kaldığını doğrula. Ignore kurallarının önceden track edilen secret'ları Git geçmişinden kaldırmadığını dikkate al.
+
+Compose'un dört kombinasyonu aynı proje ve veri volume adlarını çözümler. API dosya mount'ları watch modu için gereken salt okunur kaynak kodu ve build configuration ile sınırlıdır. Geliştirme ve production image build'leri tamamlandı. Git ignore kuralları, build context ve image içeriği doğrulandı. Redis session ve rate-limit volume'ları AOF kullanır. Collector, trace, metric ve Docker loglarını geçici bir OTLP hedefine iletti. Lokal migration, Redis AOF uyumluluğu ve SeaweedFS bucket kurulumu izole servislerle doğrulandı.
 
 ## 5. OpenTelemetry Collector image
 
 Ortak configuration'ı `docker/otel-collector/` altında tut; lokal çalışma ortamına özgü dosyaları kök `local/` dizininde ayır (bölüm 4).
 
 - Collector build context'ine ayrı `.dockerignore` ekle. Lokal environment dosyaları ve log overlay'i build context dışında kalsın.
-- `docker/otel-collector/config.yml`: Ortak OTLP receiver, metrics/traces pipeline ve exporter için gerekli temel configuration. Production dayanıklılık ve kapasite ayarlarını deployment aşamasında ortak configuration üzerine uygula; lokal kullanım için bu ayarları zorunlu kılma.
+- `docker/otel-collector/config.yml`: Lokal Compose ve AWS Collector için ortak OTLP receiver, metrics/traces pipeline ve exporter yapılandırması. Ortak disk kuyruğu, retry ve memory limiter ayarlarını bu dosyada tut. AWS dağıtımında hedef kapasite ve dayanıklılık değerlerini deployment planına göre uygula.
 - `local/otel-collector/docker-logs.yml`: Yalnızca lokal Docker host log collection overlay'i. Local Docker Compose, ortak configuration ve overlay'i volume mount ile kullansın.
 - `docker/otel-collector/Dockerfile`: Ortak configuration'ı image'a dahil et; lokal overlay'i dahil etme. Build context olarak `docker/otel-collector/` dizinini kullan. Production deployment ve ileride eklenecek AWS development ortamı için aynı Dockerfile ve image yapısını kullan; ayrı `development/` veya `production/` build dizinleri oluşturma.
 - Listen address, Grafana endpoint'i ve kimlik bilgileri gibi ortama özgü değerleri environment variable üzerinden sağla. Gereksiz configuration kopyaları oluşturma; ayrı overlay yalnızca gerçek bir ortam farkı gerektiğinde ekle.
 - Collector'ı NestJS ile aynı ECS task içerisinde bağımsız sidecar olarak çalışmaya hazırla. Image build ile ARM64 ve AMD64 uyumluluğunu doğrula. Base image digest pinning ve non-root execution gereksinimlerini sağla.
 - OTLP/HTTP üzerinden metrics ve traces alarak Grafana Cloud'a ileten mevcut pipeline'ı koru. Docker Compose log overlay'ini (`local/otel-collector/docker-logs.yml`) yalnızca lokal ortamda kullan; production image'a dahil etme.
-- Production image ve configuration yapısını deployment aşamasında disk-backed queue, memory limiter ve retry ayarları uygulanabilecek şekilde hazırla. Lokal Collector için persistent queue, disk buffering ve özel retry ayarları zorunlu değildir (bölüm 4).
+- Production image ve configuration yapısını deployment aşamasında disk-backed queue, memory limiter ve retry ayarları uygulanabilecek şekilde hazırla.
 - Grafana kimlik bilgilerini runtime configuration üzerinden al; image'a dahil etme.
 
 ### Ortak Telemetry Delivery Politikası
@@ -147,7 +160,7 @@ Bu politika telemetry forwarding katmanına aittir; uygulama/business retry davr
 
 - `.github/workflows/pipeline.yml` ve çağırdığı `quality.yml`, `unit-test.yml`, `build.yml`, `e2e-test.yml`, `publish-docs.yml` dosyalarını yeniden kullan; mevcut kontrolleri, bağımlılık sırasını ve dokümantasyon/SDK yayınlama davranışını koru. Yeni paralel CI/test workflow'ları oluşturma.
 - Pipeline'ı yalnızca `main` ve `development` branch'lerine yapılan push'larda ve bu branch'leri hedefleyen PR'larda çalıştır; kaynak branch adı için kısıtlama uygulama. Diğer branch'lere yapılan push ve diğer hedeflere açılan PR'lar CI tetiklemez. Workflow seviyesindeki `paths` filtrelerini mevcut `pipeline.yml` içinde değişiklik tespiti ve koşullu job çalıştırmaya taşı. Yalnızca dokümantasyon veya örnek configuration değiştiğinde ağır kontrolleri ve SDK yayınlamayı atla; `workflow_dispatch` ile manuel CI çalıştırmayı yalnızca `main` ve `development` branch'leriyle sınırlandır ve bu durumda tam kontrol yap. Değişiklik tespiti güvenilir değilse tam CI çalıştır veya başarısız ol.
-- `docker/**`, `.dockerignore`, `.env.test`, `drizzle/**`, `drizzle.config.ts` ve taşınan lokal altyapının CI/build/test davranışını etkileyen yollarını (`local/docker-compose*.yml`, `local/seaweedfs/**`, `local/otel-collector/docker-logs.yml` ve ilgili yeni configuration/script yolları) değişiklik tespiti kapsamına al; eski Compose yollarını güncelle.
+- Değişiklik tespitine mevcut CI girdilerini dahil et. Test ortamı için `.env.test`, E2E ve diğer CI script'leri için `script/**`, migration kontrolleri için `drizzle/**` ve `drizzle.config.ts` yollarını kapsa. Kök `Dockerfile` değişikliği de pipeline'ı tetikler. Diğer Docker, Compose veya Collector dosyalarını kullanan CI kontrolleri eklendiğinde ilgili yolları kapsama al.
 
 ### Required Status Check
 

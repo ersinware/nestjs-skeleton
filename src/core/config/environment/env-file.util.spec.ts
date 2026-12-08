@@ -20,11 +20,11 @@ describe('resolveEnvFilePath', () => {
     });
 
     it.each([Environment.DEVELOPMENT, Environment.PRODUCTION, undefined, '', 'staging'])(
-        'selects the default dotenv file when NODE_ENV is %j',
+        'selects the local dotenv file when NODE_ENV is %j',
         (value) => {
             vi.stubEnv(ENV.NODE_ENV, value);
 
-            expect(resolveEnvFilePath()).toBe('.env');
+            expect(resolveEnvFilePath()).toBe('local/.env');
         },
     );
 });

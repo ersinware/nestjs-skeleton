@@ -1,0 +1,22 @@
+# Development overrides for the API container.
+#
+# Nest watches bind-mounted source. Rebuild with `docker:dev:build` after dependency changes
+# and run `docker:dev:up` after editing the API environment file to apply new values.
+services:
+    api:
+        labels:
+            deployment.environment.name: local-dev
+        build:
+            target: development
+
+        environment:
+            OTEL_RESOURCE_ATTRIBUTES: service.namespace=${OTEL_SERVICE_NAME:?},deployment.environment.name=local-dev
+
+        ports:
+            - '127.0.0.1:3000:3000'
+
+        volumes:
+            - ./src:/app/src:ro
+            - ./nest-cli.json:/app/nest-cli.json:ro
+            - ./tsconfig.json:/app/tsconfig.json:ro
+            - ./tsconfig.build.json:/app/tsconfig.build.json:ro

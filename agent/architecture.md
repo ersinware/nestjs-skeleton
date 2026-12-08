@@ -78,3 +78,8 @@ Facade eligibility: [Module Isolation](#module-isolation). Listener/consumer pla
 - Enter another module or core/shared concern through its root barrel. Direct imports inside the same concern/module remain subject to [Layer Isolation](#layer-isolation); tests follow [Testing Rules](testing.md#testing-rules).
 - Use explicit named exports, never `export *`, and expose only API required by existing or explicitly approved consumers. Module barrels expose only their Module and optional Facade.
 - Keep internal adapters, behavior classes, and private connection tokens unexported. Preserve explicitly required public implementation contracts such as `JwtTokenAdapter` and public database client tokens. `eslint.config.spec.ts` keeps core/shared barrel roots aligned with ESLint elements.
+
+## Container Infrastructure
+
+- Keep workstation-only infrastructure in `local/` and sidecar image definitions and shared configuration in `docker/`. Both Compose modes are local. The production mode rehearses the production image.
+- Limit the API build context to inputs required by the development and production targets. Keep local configuration and credentials outside the context.

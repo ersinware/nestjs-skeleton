@@ -11,11 +11,10 @@ import { Environment } from 'src/core/config/environment/node-env.enum';
  * Reads `NODE_ENV` and resolves the dotenv file path for `ConfigModule.forRoot`.
  *
  * Reads `process.env` directly because it runs before the DI container that owns `ConfigService`
- * exists. Interpret-only, fail safe: anything but the test environment resolves to `.env`, and
- * `NODE_ENV` itself is still validated moments later by the `EnvironmentVariables` constraints.
+ * exists. `NODE_ENV` itself is validated by `EnvironmentVariables`.
  *
- * @returns The dotenv file path: `.env.test` under the test environment, `.env` otherwise.
+ * @returns `.env.test` for tests and `local/.env` for local application runs and database tooling.
  */
 export function resolveEnvFilePath(): string {
-    return process.env[ENV.NODE_ENV] === Environment.TEST ? '.env.test' : '.env';
+    return process.env[ENV.NODE_ENV] === Environment.TEST ? '.env.test' : 'local/.env';
 }

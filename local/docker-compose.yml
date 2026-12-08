@@ -11,7 +11,6 @@ services:
     postgres:
         image: postgres:18.7-alpine3.23@sha256:339a86bf416979bb4d3d2e30a1f9e096e7302564faff4151b804cf53463059d5
         container_name: postgres
-        restart: always
         environment:
             POSTGRES_USER: postgres
             POSTGRES_PASSWORD: postgres
@@ -27,9 +26,6 @@ services:
     redis-cache:
         image: redis:8.6.3-alpine3.23@sha256:d146f83b1e0f02fc27c26a50cee39338c736674c5959db84363e6ae3cd9e02d2
         container_name: redis-cache
-        restart: always
-        mem_limit: 256m
-        command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru --loglevel warning
         ports:
             - '6379:6379'
         logging: *logging
@@ -39,9 +35,7 @@ services:
     redis-session:
         image: redis:8.6.3-alpine3.23@sha256:d146f83b1e0f02fc27c26a50cee39338c736674c5959db84363e6ae3cd9e02d2
         container_name: redis-session
-        restart: always
-        mem_limit: 1g
-        command: redis-server --maxmemory 256mb --maxmemory-policy noeviction --save 60 1 --appendonly yes --appendfsync everysec --loglevel warning
+        command: redis-server --appendonly yes
         ports:
             - '6380:6379'
         volumes:
@@ -53,9 +47,7 @@ services:
     redis-rate-limiting:
         image: redis:8.6.3-alpine3.23@sha256:d146f83b1e0f02fc27c26a50cee39338c736674c5959db84363e6ae3cd9e02d2
         container_name: redis-rate-limiting
-        restart: always
-        mem_limit: 512m
-        command: redis-server --maxmemory 128mb --maxmemory-policy noeviction --appendonly yes --appendfsync everysec --loglevel warning
+        command: redis-server --appendonly yes
         ports:
             - '6381:6379'
         volumes:
@@ -67,7 +59,6 @@ services:
     seaweedfs:
         image: chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
         container_name: seaweedfs
-        restart: always
         # server starts no lifecycle worker; mini starts additional background components.
         command: >-
             server -ip=seaweedfs -ip.bind=0.0.0.0
@@ -79,7 +70,7 @@ services:
             - '127.0.0.1:8888:8888'
         volumes:
             - seaweedfs_data:/data
-            - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+            - ./script/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
         healthcheck:
             test:
                 - CMD-SHELL
@@ -103,16 +94,18 @@ services:
         entrypoint: ['/bin/sh', '/etc/seaweedfs/setup.sh']
         command: ['storage-development']
         volumes:
-            - ./docker/seaweedfs:/etc/seaweedfs:ro
+            - ./script/seaweedfs/setup.sh:/etc/seaweedfs/setup.sh:ro
         logging: *logging
         networks:
             - api-network
 
     api:
         container_name: api
+        env_file:
+            - ./local/.env
         environment:
             OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:?}
-        # Build context is common for both envs
+        # npm scripts set the Compose project directory to the repository root.
         build:
             context: .
         # The app's own service name on its log lines, so a log and the trace it belongs to share
@@ -134,8 +127,7 @@ services:
         mem_limit: 512m
         stop_grace_period: 30s
         env_file:
-            - path: .env.observability
-              required: true
+            - ./local/otel-collector/.env
         command:
             - --config=/etc/otelcol/config.yml
             - --config=/etc/otelcol/docker-logs.yml
@@ -143,7 +135,7 @@ services:
             - '127.0.0.1:4318:4318'
         volumes:
             - ./docker/otel-collector/config.yml:/etc/otelcol/config.yml:ro
-            - ./docker/otel-collector/docker-logs.yml:/etc/otelcol/docker-logs.yml:ro
+            - ./local/otel-collector/docker-logs.yml:/etc/otelcol/docker-logs.yml:ro
             - /var/lib/docker/containers:/var/lib/docker/containers:ro
             - otel_collector_data:/var/lib/otelcol
         networks: [api-network]
@@ -159,5 +151,4 @@ volumes:
     redis_session_data:
     redis_rate_limiting_data:
     seaweedfs_data:
-    # Exporter queues and log offsets survive recreation; docker:*:down:clean removes them.
     otel_collector_data:
