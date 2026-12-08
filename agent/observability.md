@@ -7,6 +7,7 @@
 - Keep metric dimensions and indexed log labels low-cardinality. Never use user, request, trace, delivery, job, or other unbounded identifiers as metric dimensions or indexed labels.
 - Minimize telemetry data. Do not record secrets, tokens, request/response bodies, query strings, sensitive headers, whole job payloads, or unnecessary personal data in logs, spans, metrics, or exception tracking.
 - Logs, traces, metrics, and exception tracking are diagnostic signals. They never replace durable audit evidence.
+- Omit gauge observations when their source read fails. Preserve that absence through export so zero means a measured zero and an old value cannot appear fresh.
 
 ## Failure Reporting
 
@@ -45,6 +46,5 @@
 ## Dead-letter Monitoring
 
 - Shared DLQ monitoring has one active owner per deployment unless an explicit coordination mechanism provides equivalent semantics; replica count must not multiply shared-state metrics.
-- Monitor DLQ backlog, failed redrive state, and monitor health independently. These are operational alerts and do not make an otherwise healthy application instance unready.
-- Publish business gauges only from complete samples. Sampling failure marks monitoring unhealthy and must not turn unknown/stale state into a healthy zero.
-- Alert rules, thresholds, and no-data behavior are defined in Grafana, not in application code.
+- Publish backlog and failed-redrive gauges as a pair from a complete sample. If either read fails, omit both until the next successful sample.
+- Configure count thresholds and missing-data alerts in Grafana. Keep DLQ monitoring separate from application readiness.

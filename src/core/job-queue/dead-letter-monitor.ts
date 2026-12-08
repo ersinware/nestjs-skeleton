@@ -16,7 +16,7 @@ import { TOKEN_LOGGER_PORT, type ILoggerPort } from 'src/core/observability/logg
 import { ExceptionKind, isExceptionOfKind } from 'src/shared/exception';
 
 /**
- * Last fully successful business sample; failures never replace it with partial results.
+ * Counts from one successful sampling attempt.
  */
 type DeadLetterSample = {
     /**
@@ -56,14 +56,9 @@ export class DeadLetterMonitor implements OnApplicationBootstrap, OnModuleDestro
     private readonly observe: BatchObservableCallback | undefined;
 
     /**
-     * The last complete sample, absent until the first successful read.
+     * Counts from the latest attempt, absent before sampling and after a failure.
      */
     private sample: DeadLetterSample | null = null;
-
-    /**
-     * Monitoring state is independent of the last valid business sample.
-     */
-    private monitorUp = false;
 
     /**
      * Suppresses repeated diagnostics until a successful sample restores monitoring.
@@ -105,18 +100,14 @@ export class DeadLetterMonitor implements OnApplicationBootstrap, OnModuleDestro
         }
 
         this.meter = metrics.getMeter('job-queue');
-
         this.sampleIntervalMs = configService.getOrThrow<number>(ENV.JOB_QUEUE_DLQ_SAMPLE_INTERVAL) * 1000;
 
         const readyCountGauge = this.meter.createObservableGauge('job_queue_dlq_ready_count'),
-            monitorUpGauge = this.meter.createObservableGauge('job_queue_dlq_monitor_up'),
             redriveFailedGauge = this.meter.createObservableGauge('job_queue_redrive_failed_count');
 
-        this.instruments = [readyCountGauge, monitorUpGauge, redriveFailedGauge];
+        this.instruments = [readyCountGauge, redriveFailedGauge];
 
         this.observe = (result) => {
-            result.observe(monitorUpGauge, this.monitorUp ? 1 : 0);
-
             if (this.sample !== null) {
                 result.observe(readyCountGauge, this.sample.readyCount);
                 result.observe(redriveFailedGauge, this.sample.redriveFailedCount);
@@ -158,7 +149,7 @@ export class DeadLetterMonitor implements OnApplicationBootstrap, OnModuleDestro
     }
 
     /**
-     * Reads one complete sample and preserves previous values on any failure.
+     * Reads one complete sample and clears it on any failure.
      */
     private async refresh(): Promise<void> {
         let nextSample: DeadLetterSample;
@@ -166,14 +157,13 @@ export class DeadLetterMonitor implements OnApplicationBootstrap, OnModuleDestro
         try {
             nextSample = await this.readSample();
         } catch (error) {
-            this.monitorUp = false;
+            this.sample = null;
             this.reportFailure(error);
 
             return;
         }
 
         this.sample = nextSample;
-        this.monitorUp = true;
         this.reportRecovery();
     }
 

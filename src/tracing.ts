@@ -9,10 +9,29 @@ import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentation
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { HostMetrics } from '@opentelemetry/host-metrics';
-import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
+import { AggregationTemporality, InstrumentType, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { SentryContextManager } from '@sentry/nestjs';
 import { ENV, Environment, RUNTIME_FLAG } from 'src/core/config';
+
+/**
+ * Exports observable gauges only when they record a measurement during collection.
+ */
+class ApplicationMetricExporter extends OTLPMetricExporter {
+    /**
+     * Prevents the SDK from carrying forward skipped gauge observations.
+     *
+     * @param instrumentType Instrument being collected
+     * @returns Temporality used by the metric reader
+     */
+    override selectAggregationTemporality(instrumentType: InstrumentType): AggregationTemporality {
+        if (instrumentType === InstrumentType.OBSERVABLE_GAUGE) {
+            return AggregationTemporality.DELTA;
+        }
+
+        return super.selectAggregationTemporality(instrumentType);
+    }
+}
 
 if (
     process.env[ENV.OTEL_SDK_DISABLED] !== 'true' &&
@@ -30,7 +49,7 @@ if (
         contextManager: new SentryContextManager(),
         traceExporter: new OTLPTraceExporter(),
         metricReader: new PeriodicExportingMetricReader({
-            exporter: new OTLPMetricExporter(),
+            exporter: new ApplicationMetricExporter(),
             exportIntervalMillis: 15000,
         }),
         instrumentations: [

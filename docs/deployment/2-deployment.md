@@ -1,0 +1,412 @@
+# Deployment Plan — nestjs-skeleton
+
+**Kapsam:** İlk AWS production deployment'ı; Terraform, GitHub Actions, deployment otomasyonu ve temel operasyonel güvenlik.
+
+`docs/deployment/1-pre-deployment.md` kapsamındaki hazırlıklar, mevcut CI ve branch korumaları tamamlanmış olmalıdır. Initial root ve Fluent Bit disk senkronizasyonu için bu planın nihai hükümleri (Bölüm 3.2 ve 4.2) hazırlık planındaki eski hükümlerden önceliklidir.
+
+Kapsamlı canlı ortam, restore/failover, storage ve güvenlik doğrulamaları Post-Deployment Plan'a aittir. İleri AWS security hardening her iki planın da dışında, daha sonraki bağımsız aşamada ele alınır.
+
+## 1. Bootstrap
+
+### 1.1. Ortam ve bütçe
+
+| Parametre                 | Değer                    |
+| ------------------------- | ------------------------ |
+| AWS account               | Mevcut tek hesap         |
+| Region                    | Stockholm (`eu-north-1`) |
+| Environment               | `production`             |
+| Toplam kredi              | 140 USD                  |
+| Kullanım bütçesi / rezerv | 100 USD / 40 USD         |
+| Fiyatlandırma             | On-Demand                |
+
+- Ek ödeme kabul edilmez. Üç AZ ve veri servislerinin HA topolojisini koru; gerekirse yayın süresini kısalt. 7/24 yayın veya availability SLA taahhüdü yoktur. Reserved Instances ve Savings Plans kullanma.
+- AWS development ortamı ve Organizations oluşturma. Ortak modülleri account/environment parametreleriyle gelecekteki multi-account yapısına hazır tut. Gelecekte management, development ve production account'ları ayrılır; workload'lar member account'larda, IAM Identity Center, SCP, ayrı OIDC rolleri, VPC, state ve secrets ile izole edilir. Geçişte bütçe yeniden değerlendirilir; `development` ve `main` kendi ortamlarına deploy eder.
+- Küçük başlangıç kapasitesi ve managed servisler kullan; EKS, API Gateway, Aurora, RDS Proxy, ayrı queue servisi ve multi-region kapsam dışıdır.
+- Kredi uygunluğunu, kalan krediyi ve son kullanma tarihini takip et. AWS Budgets ve Cost Anomaly Detection kesin harcama limiti değildir; yapılandırmaları Foundation aşamasında kurulur. Kredi tükenmeden ücretli kaynakları kontrollü kaldır; snapshot, storage ve diğer kalan giderleri hesaba kat. Altyapı yeniden oluşturulabilir ve gerekli veriler korunabilir olmalı.
+
+#### Maliyet kontrolü
+
+- Stockholm On-Demand ön hesabı (iki ECS task ve üç aktif NAT AZ varsayımı): RDS cluster compute yaklaşık 0,255 USD/saat, Redis 0,120 USD/saat, ECS 0,08688 USD/saat, NAT 0,138 USD/saat; ara toplam yaklaşık 0,60 USD/saat. Kaynaklar: [RDS bölgesel fiyatı](https://sparecores.com/database/aws/db.c6gd.medium), [Redis bölgesel fiyatı](https://instances.usage.ai/aws/elasticache/cache.t4g.micro), [Fargate bölgesel fiyatı](https://instances.usage.ai/fargate?region=eu-north-1), [NAT bölgesel fiyatı](https://natiffy.com/nat-gateway-pricing/), [AWS NAT fiyatlandırma modeli](https://aws.amazon.com/vpc/pricing/).
+- Ara toplam ALB, storage, public IPv4, data processing/transfer, snapshot, ECR, KMS ve diğer giderleri içermez. 100 USD ile teorik üst sınır yaklaşık 166 saat (6,9 gün); güvenli yayın süresi değildir. İki normal, üç maksimum ve dört rolling task senaryosunda nihai storage seçimiyle AWS Pricing Calculator/Price List üzerinden toplam maliyeti ve güvenli yayın süresini doğrula; deployment öncesi bütçe kontrolü zorunludur.
+
+### 1.2. Terraform yapısı ve state
+
+`infrastructure/` altında `bootstrap/`, sorumluluk bazlı `modules/` ve `environments/production/{foundation,service}/` kullan. Terragrunt veya HCP Terraform ekleme.
+
+| State      | Sorumluluk                                                   |
+| ---------- | ------------------------------------------------------------ |
+| Bootstrap  | State backend, başlangıç IAM/OIDC                            |
+| Foundation | VPC, IAM/KMS/SSM, ECR, PostgreSQL, Redis, S3, audit ve bütçe |
+| Service    | ECS, ALB, CloudFront, autoscaling ve uygulama monitoring     |
+
+- State'leri `bootstrap → foundation → service` sırasıyla uygula; teardown ters sırada ilerler, normal teardown bootstrap'ı kapsamaz. State'ler arasında AWS data source'ları ve gerektiğinde SSM üzerinden hassas olmayan ID/ARN/endpoint paylaşımı kullan.
+- S3 remote backend: ayrı state key'leri, varsayılan SSE-S3, versioning, Block Public Access, `use_lockfile=true`, `force_destroy=false`; noncurrent version expiration 30 gün. Mevcut state sürümünü süreye bağlı silme. Özel KMS key veya DynamoDB kullanma.
+- İlk bootstrap'ı local state ile yap, ardından `terraform init -migrate-state` çalıştır. Lokal IAM Identity Center ve CI/CD GitHub OIDC ile geçici credentials kullan.
+- Terraform (1.11+) ve uyumlu AWS Provider sürümlerini pinle, `.terraform.lock.hcl` commit et. State ve saved plan dosyalarını commit etme.
+- Naming: `<project>-<environment>-<resource>`. Provider `default_tags` ile yalnız `Project=nestjs-skeleton`, `Environment=production` ortak tag'lerini uygula; AWS Billing cost allocation aktivasyonu yap. CD'nin oluşturduğu kaynaklarda aynı tag'leri kullan.
+
+### 1.3. Erişim ve temel güvenlik
+
+- AWS root MFA etkin; root access key, kalıcı AWS access key ve SSH erişimi yok. Least privilege, defense in depth, zero trust, default deny, fail secure, network izolasyonu ve encryption uygula.
+- Terraform, image build, deployment, ECS execution/runtime, migration/bootstrap ve Grafana integration rollerini ayır. OIDC trust ve `iam:PassRole` kapsamını sınırlandır.
+- GitHub `production` Environment oluştur; yalnız `main` deployment yapabilsin. Required reviewers ve wait timer kullanma. Deployment job'ını bu Environment'a bağla; OIDC trust'ı repository ve Environment kimliğiyle sınırlandır.
+- Stockholm'de ücretsiz IAM Access Analyzer external access analyzer etkinleştir; ücretli internal/unused analyzer kullanma.
+- Mevcut Repository Ruleset ve required CI status check'in `main` ve `development` için etkin olduğunu doğrula. GitHub Secret Scanning ve Push Protection desteği varsa etkinleştir. GitHub Actions referanslarını tam commit SHA ile sabitle; workflow/job izinlerini minimum kapsamda tut.
+
+## 2. Foundation
+
+### 2.1. Network
+
+- VPC üç AZ'yi desteklemeli. Internal ALB, private ECS subnet'leri ve PostgreSQL/Redis için ortak isolated data subnet grubu kullan. ECS public IP kullanma; data subnet'lerine internet route verme.
+- Outbound erişim için Regional NAT Gateway, S3 erişimi için S3 Gateway Endpoint kullan. CloudFront VPC Origin için gerekli ağ ön koşullarını sağla. Security group zincirinde yalnız gerekli portlara izin ver; PostgreSQL ve Redis ayrı security group'larla izole edilir. Origin bypass'ı engelle; gereksiz NACL veya ücretli interface endpoint ekleme.
+
+### 2.2. Secret management ve IAM
+
+- SSM Standard Parameter Store kullan: hassas olmayan değerler `String`, hassas değerler `SecureString`; AWS-managed `aws/ssm` KMS key. Secrets Manager ve özel KMS key oluşturma. IAM erişimini gerekli parameter ARN'leriyle sınırlandır; AWS-managed key ayrı key policy izolasyonu sağlamaz.
+- Infrastructure pipeline, database ve Redis kullanıcı şifrelerini yalnız parametre yoksa kriptografik güvenli rastgele 32 karakter olarak üretir; servis karakter kısıtlarına uyar. Mevcut şifreleri koru. Harici servis credential'larını bir defaya mahsus güvenli şekilde SSM'e ekle.
+- Secret değerleri Git, image, log, state veya saved plan'a yazılmaz. `ephemeral.aws_ssm_parameter`, RDS `master_password_wo` ve ElastiCache `passwords_wo` kullan; rotation yapılmadığı sürece write-only version değerleri sabit kalır. IaC yalnız gerekli referansları yönetir. Credential rotation ve rotation workflow'u kapsam dışıdır.
+- ECS secret injection execution role, gerektiğinde runtime retrieval task role ile yapılır; her container'a yalnız ilgili secret referanslarını ver. Bootstrap master kimliği runtime/migration'a verilmez.
+
+### 2.3. ECR, audit ve kaynak korumaları
+
+- Production image repository'lerinde immutable tag ve Basic Scanning scan-on-push etkinleştir; Enhanced Scanning/Inspector kullanma. CloudTrail temel audit'i, bütçe ve anomaly kontrollerini kur.
+- Normal in-place update ve stateless replacement otomatik uygulanabilir. PostgreSQL cluster, üç Redis replication group ve kalıcı veri içeren S3 bucket gibi korunan kaynakların otomatik delete/replacement işlemlerini engelle.
+- Saved plan JSON (`terraform show -json`) içindeki `resource_changes[].change.actions` alanında `delete` içeren işlemleri (her iki replacement sırası dahil) tespit et; normal apply öncesinde dur. [Terraform JSON plan formatı](https://developer.hashicorp.com/terraform/internals/json-format).
+- Genel `prevent_destroy` politikası veya genel amaçlı otomatik database replacement/restore mekanizması oluşturma. Ayrı manuel teardown akışında gerekli yedekleri doğrula, korumaları kontrollü kaldır; gerçek replacement gerektiğinde restore ve veri doğrulaması tamamlanmadan eski kaynağı silme.
+
+### 2.4. PostgreSQL
+
+RDS for PostgreSQL Multi-AZ DB Cluster: üç farklı AZ'de bir writer ve iki okunabilir reader, automatic failover. Ayrı read replica oluşturma. Semisynchronous replication kullan; reader lag kabul edilir.
+
+- `DATABASE_URL`: writer endpoint; yazma, transaction, tutarlılık/güvenlik gerektiren okumalar, cacheable queries ve pg-boss.
+- `DATABASE_REPLICA_URL`: ortak reader endpoint; yalnız lag toleranslı presentation reads. Sorguları instance endpoint'lerine yönlendirme. Failover sonrası aynı endpoint'lerle kopan bağlantıları yeniden kur.
+- Encryption at rest ve zorunlu TLS/CA/hostname doğrulaması; backup/PITR, deletion protection. Ayrı `app_migration`, `app_runtime`, `app_replica` rolleri. Runtime'a DDL/master yetkisi verme.
+
+| Parametre                                       | Değer                                |
+| ----------------------------------------------- | ------------------------------------ |
+| Engine                                          | PostgreSQL 18.7                      |
+| Instance                                        | `db.c6gd.medium` (1 vCPU, 2 GiB RAM) |
+| Deployment                                      | Multi-AZ DB Cluster, 3 instance      |
+| Storage type                                    | `gp3`                                |
+| Allocated storage                               | 20 GiB / instance (API minimumu)     |
+| IOPS                                            | 3.000 / instance (API minimumu)      |
+| Throughput                                      | AWS tarafından belirlenir            |
+| `max_connections`, `shared_buffers`, `work_mem` | AWS varsayılanları                   |
+
+- 6 Aralık 2026 tarihli kullanıcı tarafından çalıştırılan `describe-orderable-db-instance-options` çıktısı, `eu-north-1` bölgesinde PostgreSQL 18.7 + `db.c6gd.medium` + `gp3` + `SupportsClusters=true` uyumluluğunu ve 20 GiB / 3.000 IOPS ayrı alt sınırlarını doğruladı. Engine desteğini deployment öncesinde yeniden kontrol et.
+- [gp3 storage rehberi](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Storage.html) ve [CreateDBCluster API](https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBCluster.html) IOPS/storage oranı konusunda farklı genel sınırlar belirtiyor. 20 GiB / 3.000 IOPS kombinasyonunu oluşturma sırasında doğrula; cluster API 50 IOPS/GiB üst sınırını uygularsa minimum 60 GiB gerekir. Değişiklik gerekirse onay al; ayrı alt sınırları birlikte geçerlilik garantisi sayma.
+
+### 2.5. Redis
+
+Node-based ElastiCache Redis OSS; Valkey kullanma. Pre-Deployment Plan ile uyumlu, AWS destekli en güncel stabil engine sürümünü deployment öncesi doğrula (hazırlık hedefi 7.1).
+
+- Cache, session ve rate limiting için üç bağımsız replication group; her grupta bir primary ve farklı AZ'de replica (`cache.t4g.micro`, toplam altı node; node başına 2 burstable vCPU ve 512 MiB RAM). Multi-AZ ve Automatic Failover etkin; cluster mode disabled, DB 0. Yalnız primary endpoint üzerinden okuma/yazma; reader endpoint kullanılmaz.
+- Encryption at rest, zorunlu TLS/hostname doğrulaması, ayrı ACL kullanıcıları ve key namespace'leri. Terraform ile ACL user/user group oluştur; geniş yetkili `default` kullanıcıyı devre dışı bırak. Ayrı Redis bootstrap task oluşturma.
+- Replication asenkrondur; failover sırasında kısa kesinti ve onaylanmış yazı kaybı mümkündür. Cache kesintisinde graceful degradation; session/rate-limit kesintisinde fail-closed, lokal fallback yok. Recovery tasarımında revocation ve rate-limit tutarlılığını koru.
+- Gelecekteki AWS development topolojisi: tek instance, üç mantıksal store, ortak `noeviction`; şimdi oluşturma.
+- Custom Parameter Group üzerinden `reserved-memory-percent=50`; efektif `maxmemory` yaklaşık 256 MiB/node (gerçek engine değerini doğrula), `maxmemory-samples` AWS varsayılanı (3). `maxmemory` doğrudan ayarlanabilir varsayma.
+- Cache: `allkeys-lru`; session ve rate limiting: `noeviction`. Bellek doluluğu, rejected commands, eviction ve CPU credit metriklerini izle.
+
+### 2.6. Backup ve recovery yapılandırması
+
+- RDS Multi-AZ DB Cluster: `backup_retention_period = 7`; AWS-native otomatik günlük backup, PITR ve deletion protection etkin. `skip_final_snapshot = false`; kontrollü silmede benzersiz final snapshot identifier sağla.
+- Redis cache: `snapshot_retention_limit = 0`; session ve rate-limit: `snapshot_retention_limit = 7`.
+
+| Kaynak           | Backup window (UTC) | Maintenance window (UTC) |
+| ---------------- | ------------------- | ------------------------ |
+| PostgreSQL       | `01:00-01:30`       | `sun:03:00-sun:04:00`    |
+| Redis Session    | `01:30-02:30`       | `sun:04:00-sun:05:00`    |
+| Redis Rate Limit | `02:30-03:30`       | `sun:05:00-sun:06:00`    |
+| Redis Cache      | Kapalı              | `sun:06:00-sun:07:00`    |
+
+- Single-region, Multi-AZ ve backup/restore yaklaşımını kullan; gerekli backup/recovery runbook'unu hazırla. Ayrı backup bucket, cross-region replication, AWS Backup ve özel backup/restore otomasyonu oluşturma. Otomatik retention manuel/final snapshot'ları silmez. RPO/RTO ve ayrıntılı operasyonel recovery politikaları bu planın kapsamı dışındadır.
+
+### 2.7. S3 asset bucket
+
+- Private, environment bazlı S3 Standard bucket; Block Public Access, encryption, versioning. Bucket yalnız CDN üzerinden sunulabilir dosyaları içerir; hassas dosyalar ayrı private bucket'ta tutulmalı.
+- Doğrudan S3 presigned upload (maksimum 5 dakika); URL ve signed header'ları değiştirme. ECS task role yetkilerini gerçek storage operasyonları ve gerekli prefix'lerle sınırlandır; conditional write/overwrite korumasını multipart ve copy işlemlerini bozmadan doğrula.
+- CORS: gerçek frontend origin allowlist, `PUT`, upload sözleşmesindeki header'lar, exposed `ETag`, preflight max age 300s.
+
+| S3 lifecycle                  | Değer    |
+| ----------------------------- | -------- |
+| Pending avatar expiration     | 7 gün    |
+| Incomplete multipart abort    | 1 gün    |
+| Noncurrent version expiration | 7 gün    |
+| Expired delete marker cleanup | Enabled  |
+| Permanent object expiration   | Disabled |
+
+- Pending lifecycle süresinin invitation/upload ve background job yaşam döngülerine uygunluğunu doğrula; halen referans verilen object'leri silme. Permanent object temizliğinin sahibi uygulamadır. CDN ve cache configuration'ı Bölüm 3.5'te uygulanır.
+
+## 3. Release altyapısı
+
+İlk migration başarıyla tamamlanana ve ilk deployment doğrulanana kadar API trafiğini açma.
+
+### 3.1. Container images
+
+- ECS Fargate Linux ARM64; API ve pg-boss worker aynı service/task içinde. AWS production kapasitesini lokal/CI configuration'ına taşıma; ölçülmüş ihtiyaç olmadan kaynakları büyütme. NestJS production ve ayrı migration image'ını aynı commit'ten üret. Lokal production rehearsal ve gelecekteki AWS development aynı production-grade image yapısını kullanır.
+- Collector ve Fluent Bit image/configuration'larını mevcut hazırlık planına uygun kullan. Container'ları non-root çalıştır; gereksiz Linux capabilities kaldır, uygulama ve sidecar uyumluluğunu doğrula.
+- Commit SHA tag, immutable SHA256 digest kullan; uygun mevcut image'ı yeniden kullan. ECR cleanup: untagged image 7 gün, aktif ve önceki 5 başarılı release hedefini koru; lifecycle policy'nin aktif veya rollback digest'lerini silmediğini doğrula.
+
+### 3.2. Database bootstrap ve migration task'ları
+
+Aynı migration image'ını kullanabilen iki ayrı one-off ECS task oluştur. Her biri ayrı least-privilege execution/task role, gerekli secret erişimi, private network ve zorunlu TLS kullanır.
+
+| One-off ECS task                            | Yetki           | Görev / çalıştırılma zamanı                                                                                                                                                                                                                                          |
+| ------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database Bootstrap (`npm run db:bootstrap`) | RDS master      | İlk kurulumda ve rol/yetki değişikliklerinde database rolleri (`app_migration`, `app_runtime`, `app_replica`) ve grant'leri idempotent olarak hazırla; mevcut şifreleri ve verileri değiştirme. Migration nesnelerine gerekli default privileges/grant'leri tanımla. |
+| Migration (`npm run migrate`)               | `app_migration` | Her release öncesinde ortak migration komutunu çalıştır; başarısızlıkta release'i durdur.                                                                                                                                                                            |
+
+- `npm run migrate`: `db:migrate → job-queue:migrate → job-queue:doctor → job-queue:provision`. Herhangi bir hata release'i durdurur. Runtime otomatik schema migration veya queue provisioning yapmaz. RDS master credential yalnız yetkili bootstrap/yönetim işlemlerinde kullanılır.
+- Initial root için ayrı task veya migration adımı yoktur. Önceden onaylanan NestJS startup davranışı: root yoksa belirlenmiş e-posta adresine mevcut invitation akışıyla davet gönder; single-root unique constraint ve idempotency korunur. Yeni root oluşturma/recovery tasarımı bu planın kapsamı dışındadır.
+- One-off task: 0,5 vCPU (`cpu: 512`), 1.024 MiB RAM. Log forwarding dahil kapasiteyi doğrula (Bölüm 4.2).
+
+### 3.3. ECS task template ve kaynak yönetimi
+
+Task başına 1 vCPU (`cpu: 1024`), 2.048 MiB RAM (`memory: 2048`), varsayılan 20 GiB task-local ephemeral storage. `memoryReservation` tanımlama.
+
+| Container               | CPU units |                   Hard memory limit |
+| ----------------------- | --------: | ----------------------------------: |
+| NestJS                  |       870 | Tanımlanmayacak; ortak task belleği |
+| OpenTelemetry Collector |        77 |                             256 MiB |
+| Fluent Bit              |        77 |                             256 MiB |
+
+- CPU değerleri göreli paylaşım ağırlığıdır. [Fargate dokümantasyonu](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_definition_parameters.html) container CPU toplamının task CPU değerinden düşük olmasını belirttiğinden, 870/77/77 dağılımını task definition kaydında doğrula; API reddederse değişiklik için onay al.
+- NestJS için container-level `memory` tanımlama. Sidecar hard limitleri rezerv değildir. NestJS ve FireLens log driver ortak task belleğini dinamik kullanır; sabit log driver RAM bütçesi ayırma. Image katmanları, yazılabilir alanlar ve telemetry buffer'ları ortak ephemeral storage alanındadır. Gerçek log boyutu, yük ve backpressure sırasında toplam bellek tüketimini doğrula; 2 GiB yetersizse kullanıcı onayıyla kapasiteyi yeniden değerlendir. OOM nedeniyle essential container durursa task değiştirilir.
+
+| Bileşen        | Parametre                               |    Değer |
+| -------------- | --------------------------------------- | -------: |
+| NestJS         | `NODE_OPTIONS=--max-old-space-size=768` |  768 MiB |
+| NestJS         | `HEALTH_HEAP_LIMIT_MB`                  |      600 |
+| NestJS         | `HEALTH_RSS_LIMIT_MB`                   |     1024 |
+| OTel Collector | `GOMEMLIMIT`                            | `160MiB` |
+| OTel Collector | `memory_limiter.limit_mib`              |      200 |
+| OTel Collector | `memory_limiter.spike_limit_mib`        |       40 |
+| OTel Collector | `memory_limiter.check_interval`         |     `1s` |
+
+- Heap/RSS eşikleri readiness/status kontrollerine aittir; liveness bağımsız kalır. Collector soft limit 160 MiB'dir; Go memory target ve memory limiter OOM garantisi vermez. Telemetry buffer kullanımı ve ortak task RAM kapasitesiyle uyumluluğu doğrula.
+
+#### Database connection pool
+
+| Environment variable         | Değer |
+| ---------------------------- | ----: |
+| `DATABASE_POOL_SIZE`         |    10 |
+| `DATABASE_REPLICA_POOL_SIZE` |    10 |
+| `JOB_QUEUE_POOL_SIZE`        |    15 |
+| `DATABASE_CONNECT_TIMEOUT`   |    2s |
+| `DATABASE_STATEMENT_TIMEOUT` |    4s |
+| `DATABASE_QUERY_TIMEOUT`     |    5s |
+| `DATABASE_IDLE_TIMEOUT`      |   30s |
+| `DATABASE_MAX_LIFETIME`      | 1800s |
+
+- Mevcut worker concurrency ve batch size değerlerini koru. Queue pool, sekiz transactional worker ve dedicated LISTEN/NOTIFY bağlantısı dahil diğer queue işlemlerini karşılamalı; pool bekleme süresini doğrula.
+
+#### Database connection budget
+
+Task başına writer pool üst sınırı 25 (primary 10 + job queue 15), reader pool üst sınırı 10.
+
+| Senaryo                  | Task | Writer | Reader toplamı |
+| ------------------------ | ---: | -----: | -------------: |
+| Normal çalışma           |    2 |     50 |             20 |
+| Maksimum autoscaling     |    3 |     75 |             30 |
+| Normal rolling release   |    3 |     75 |             30 |
+| Maksimum rolling release |    4 |    100 |             40 |
+
+- Bunlar teorik application pool üst sınırlarıdır, kesin toplam DB bağlantı sayısı değildir. Migration, yönetim, AWS/sistem ve ayrılmış bağlantıları, kapanan task'ların bağlantılarını ve bağlantıların reader'lar arasında dengesiz dağılımını ayrıca hesaba kat. Tek reader kalması durumunda reader bütçesini karşıla.
+- Production trafiğini açmadan writer ve reader'larda gerçek `max_connections`, `reserved_connections` ve `superuser_reserved_connections` değerleri ile kullanılabilir kapasiteyi doğrula. Yetersizlik halinde kapasite veya pool değişikliği için onay al. Pool saturation ve kaynak baskısını Post-Deployment Plan kapsamında ölç.
+
+### 3.4. ECS service, autoscaling ve health check
+
+Terraform AWS altyapısı, ECS service, task template (CPU/RAM/container configuration) ve autoscaling politikalarını yönetir. CD image digest ile task definition revision kaydeder ve rolling deployment yapar; template değişikliğinde yeni revision oluşturur. İlk desired count Terraform'a, çalışma zamanındaki desired count Application Auto Scaling'e aittir. ECS service için `ignore_changes = [task_definition, desired_count]` kullan.
+
+#### Autoscaling
+
+| Parametre                            | Değer                           |
+| ------------------------------------ | ------------------------------- |
+| Capacity provider                    | `FARGATE`                       |
+| Minimum task                         | 2                               |
+| Initial desired count                | 2                               |
+| Maximum task                         | 3                               |
+| Availability Zone rebalancing        | Enabled                         |
+| ALB sticky sessions                  | Disabled                        |
+| Scaling policy                       | Target Tracking                 |
+| `ECSServiceAverageCPUUtilization`    | %60                             |
+| `ECSServiceAverageMemoryUtilization` | %70                             |
+| Scale-out cooldown                   | 60s                             |
+| Scale-in cooldown                    | 300s                            |
+| Metric resolution                    | 60s (AWS-native ECS metrikleri) |
+
+- Üç AZ'deki private subnet'leri kullan; iki task'ın farklı AZ'lere yerleşmesini hedefle. Üçüncü task ile üç AZ'ye dağılımı dengele.
+- CPU veya RAM politikalarından biri scale-out isterse büyüt; scale-in için etkin politikaların tamamı scale-in istemeli. Deployment sırasında scale-in askıya alınır, scale-out devam edebilir.
+- Queue backlog, ALB request count, HTTP latency ve PostgreSQL bağlantılarına dayalı autoscaling ile custom scaling metrics kullanma. Queue bekleme süresi, latency ve database saturation sinyallerini Grafana'da izle. AWS-native CloudWatch metrikleri ve target tracking alarmları kullan; Container Insights ekleme.
+
+#### Rolling deployment
+
+| Parametre                         | Değer                     |
+| --------------------------------- | ------------------------- |
+| Deployment controller             | `ECS`                     |
+| Deployment strategy               | `ROLLING`                 |
+| `minimumHealthyPercent`           | 100                       |
+| `maximumPercent`                  | 150                       |
+| Deployment Circuit Breaker        | Enabled                   |
+| Circuit Breaker failure threshold | AWS tarafından hesaplanır |
+| Automatic rollback                | Enabled                   |
+| Early Success Criteria (`enable`) | `false`                   |
+
+- Deployment sırasında hedef sağlıklı task sayısını koru; desired count 2 iken 3, 3 iken 4 task'lık rolling kapasiteye izin ver. Maximum değeri aşağı, minimum değeri yukarı yuvarlanır. Bu ayarlar kesintisizliği mutlak garanti etmez.
+- Deployment başarı kriteri: yeni service revision hedef task sayısına ulaşmalı, task'ların tamamı sağlıklı olmalı, eski revision task'ları kaldırılmalı ve rollback tetiklenmemeli. Erken başarı kullanma. [AWS Early Success Criteria](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/early-success-criteria.html).
+- Startup ve health check hatalarında Circuit Breaker eşiklerine göre deployment başarısız sayılır ve son başarılı deployment'a otomatik dönülür.
+
+#### Health check
+
+| Parametre           | ECS Container                                     | ALB Target Group   |
+| ------------------- | ------------------------------------------------- | ------------------ |
+| Endpoint            | `/api/health/live`                                | `/api/health/live` |
+| Interval            | 30s                                               | 10s                |
+| Timeout             | 10s                                               | 5s                 |
+| Unhealthy threshold | `retries: 3`                                      | 2                  |
+| Healthy threshold   | —                                                 | 2                  |
+| Start period        | 5s                                                | —                  |
+| Başarı koşulu       | Health check komutu exit code 0 (HTTP 200 hedefi) | HTTP 200           |
+
+- `healthCheckGracePeriodSeconds=60`. ECS scheduler başlangıçtaki başarısız health check sonuçlarını bu süre boyunca dikkate almaz; kontroller devam eder. Yeni kaydedilen ALB target için ilk başarılı kontrol yeterlidir; healthy threshold iyileşen unhealthy target için geçerlidir.
+- ECS task definition'da health check'i açıkça tanımla; liveness dependency-free kalır ve `200 OK` döndürür. Readiness ve status endpoint'lerini otomatik task replacement'a bağlama; `/api/health/ready` ve `/api/health/status` inceleme için kullanılabilir. Docker health check de `/api/health/live` kullanır. Startup ve sağlık kontrolü sürelerini çalışma zamanında doğrula.
+
+#### Connection draining ve graceful shutdown
+
+| Parametre                                  | Değer      |
+| ------------------------------------------ | ---------- |
+| ALB `deregistration_delay.timeout_seconds` | 30s        |
+| NestJS container `stopTimeout`             | 60s        |
+| pg-boss graceful shutdown timeout          | Mevcut 30s |
+
+- ALB deregistration ile yeni trafiği durdur, mevcut isteklerin tamamlanmasına süre tanı. NestJS SIGTERM sonrasında graceful shutdown uygulasın; pg-boss 30s kapanış bütçesi NestJS'in 60s süresine dahildir. Süreler üst sınırlardır; tamamlanamayan container zorla sonlandırılabilir. Sidecar kapanış sırası ve timeout değerleri Bölüm 4.2'de belirlenir. HTTP ve job shutdown davranışını Post-Deployment Plan kapsamında doğrula.
+
+### 3.5. Domain, ingress ve asset delivery
+
+- Cloudflare DNS Only ve iki bağımsız CloudFront distribution kullan. DNS ve ACM DNS validation kayıtlarını Terraform yönetir; otomatik sertifika yenilemesi için validation kayıtlarını koru. Viewer sertifikaları `us-east-1`, API origin sertifikası `eu-north-1`; viewer TLS policy `TLSv1.2_2025`, HTTPS zorunlu, HSTS ve Shield Standard.
+
+| Hostname                                 | Origin / erişim                                                      |
+| ---------------------------------------- | -------------------------------------------------------------------- |
+| `nestjs-skeleton.ersinkaraer.com`        | CloudFront VPC Origin → internal ALB (HTTPS) → NestJS (private HTTP) |
+| `nestjs-skeleton-assets.ersinkaraer.com` | CloudFront OAC → private S3 asset bucket                             |
+
+- API: `CachingDisabled`, `AllViewer` origin request policy, tüm API HTTP method'ları; Authorization, header, cookie ve query forwarding. Configurable error caching TTL `0`, custom error page/response dönüşümü yok. NestJS HTTP cache ve Redis cache sözleşmelerini koru. ALB origin sertifikası API hostname ile eşleşmeli; ALB inbound erişimini CloudFront VPC Origin service-managed security group ile sınırlandır. ALB XFF processing `append`; `TRUST_PROXY` için doğrulanmış ALB/CloudFront proxy CIDR'lerini kullan, tüm proxy'lere güvenme. Gerçek client IP ve sahte XFF ile rate-limit bypass engelini AWS üzerinde doğrula.
+- CloudFront OAC yalnız ilgili distribution ARN'ine ve bucket içindeki tüm object'lerde `s3:GetObject` iznine sahip; viewer method'ları `GET`/`HEAD`. Avatar prefix'leriyle sınırlama, CDN'e yazma/silme/list yetkisi verme. Pending ve permanent avatar delivery desteklenir; `no-store` erişim kontrolü değildir, mevcut erişim sözleşmesini koru.
+
+| Asset cache policy        | Değer                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------- |
+| Minimum TTL / Default TTL | 0 / 0 saniye                                                                     |
+| Maximum TTL               | 31.536.000 saniye (1 yıl)                                                        |
+| Cookies / Query strings   | Cache key'e dahil etme                                                           |
+| Cache-Control override    | Yok                                                                              |
+| Pending avatar            | Uygulamanın `no-store` metadata'sı; cache yok                                    |
+| Permanent avatar          | Uygulamanın `public, max-age=31536000, s-maxage=31536000, immutable` metadata'sı |
+
+- Asset cache politikasının sahibi uygulamadır; CloudFront S3 object metadata'sındaki `Cache-Control` değerlerine uyar. Benzersiz immutable object key'leri nedeniyle normal avatar değişiminde invalidation gerekmez; acil içerik kaldırmada CDN/browser cache etkisini dikkate al. Asset hata cache'inin pending object delivery'yi engellemediğini doğrula.
+- [Issue #19](https://github.com/ersinware/nestjs-skeleton/issues/19) kapsamındaki erişim, upload, conditional write, cache ve lifecycle sözleşmelerini gerçek AWS üzerinde Post-Deployment Plan kapsamında doğrula.
+
+## 4. CI/CD ve observability
+
+### 4.1. CI/CD configuration
+
+Mevcut CI ve branch stratejisini koru; yeni CI/test pipeline oluşturma. Infrastructure ve application workflow'larını ayır. Production deployment yalnız başarılı CI sonrası release kapsamındaki `main` push event'iyle otomatik başlar; merge sonrası ek manuel onay yoktur.
+
+| Tetikleyici                                  | CI    | Deployment                                                         |
+| -------------------------------------------- | ----- | ------------------------------------------------------------------ |
+| `development` push                           | Evet  | Hayır                                                              |
+| `main` push                                  | Evet  | Başarılı CI ve release kapsamındaki değişiklikler sonrası otomatik |
+| `development` veya `main` hedefli PR         | Evet  | Hayır                                                              |
+| `development` veya `main` üzerinde manuel CI | Evet  | Hayır                                                              |
+| Diğer branch'ler / PR hedefleri              | Hayır | Hayır                                                              |
+
+- Çalışma branch'i → PR → `development` → production image ile lokal doğrulama → PR → `main`. Branch isimlendirme zorunluluğu yok. Korunan branch'lerde doğrudan push yasak, PR ve başarılı CI zorunlu, bağımsız reviewer onayı zorunlu değil. Mevcut `npm run audit` (`audit-ci`) CI ve pre-push kontrolünü koru.
+- Native branch/path filtrelerini ve Terraform plan/apply mekanizmasını kullan; docs-only değişiklikler release tetiklemez. Özel değişiklik tespit veya latest-wins kodu geliştirme.
+- `terraform fmt -check`, `terraform validate`; başarılı CI sonrası saved plan → Bölüm 2.3'teki plan kontrolü → otomatik apply. Yalnız değişen kaynakları güncelle. Scheduled drift detection/remediation workflow oluşturma.
+- Aynı branch için bir seferde tek pipeline run; farklı branch'ler birbirini kilitlemez. Production değişikliği yapan infrastructure, migration, application release, rollback ve teardown akışları ortak `production` concurrency grubunu kullanır; tüm mutating aşamalar bitene kadar kilit korunur. Ek locking kodu geliştirme.
+
+```yaml
+concurrency:
+    group: production
+    cancel-in-progress: false
+    queue: max
+```
+
+- Native kuyruk: aynı grupta bir çalışan ve en fazla 100 bekleyen run; sıra kuyruğa giriş zamanına göre, commit sırası garantisi yoktur. [GitHub concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+- `agent/data-and-state.md` için geliştirme kuralı: Drizzle schema değişikliklerini rolling deployment ve rollback ile uyumlu aşamalara böl (expand/contract). Migration'ları Drizzle ile üret, manuel yazma; eski sürümün ihtiyaç duyduğu schema'yı uyumlu release tamamlanmadan kaldırma. Gerekli backfill ayrı değerlendirilir. Ek expand/contract otomasyonu geliştirme.
+
+### 4.2. Telemetry configuration
+
+Mevcut Grafana Cloud stack, plan (free-tier hedefi), retention, sampling ve diğer configuration değerlerini koru; yeni stack oluşturma. Sentry mevcut exception tracking için kalır. CloudWatch Logs, dashboard ve Container Insights yok; gerekli AWS-native metrikler ve autoscaling alarmları istisnadır.
+
+#### Erişim ve gönderim
+
+| Container               | Access Policy scope             |
+| ----------------------- | ------------------------------- |
+| OpenTelemetry Collector | `metrics:write`, `traces:write` |
+| Fluent Bit              | `logs:write`                    |
+
+Production için ayrı Grafana Cloud Access Policy token'larını ilgili stack ile sınırlandır; SSM `SecureString` üzerinden yalnız ilgili container'a aktar. Okuma veya configuration yönetim yetkisi verme; one-off Fluent Bit aynı log token'ını kullanır. Email provider, sender domain/DNS, email bağlantıları ve Sentry ayarlarında yeni değişiklik yoktur.
+
+- NestJS stdout/stderr logları ECS `awsfirelens` üzerinden aynı task içindeki Fluent Bit'e üretildikçe aktarılır (push); Fluent Bit mevcut Loki output ile Grafana'ya gönderir. `Flush` varsayılan 1s olarak kalır.
+- NestJS metrics ve traces, aynı task içindeki Collector'a OTLP/HTTP ile push edilir. `src/tracing.ts` içindeki `exportIntervalMillis: 15000` override'ını kaldır; SDK varsayılan metrics export interval (60s) ve trace batch schedule delay (5s) kullanılır.
+- Collector'dan Grafana'ya gönderim için exporter-level batching kullan; destekleyen sürümde etkinleştir, varsayılan batch parametrelerini değiştirme (flush timeout 200ms). Ayrı batch processor ile çift batching yapma. 200ms, veriler hazır olduğunda toplu gönderim için bekleme süresidir; periyodik metrics üretim aralığı veya teslimat garantisi değildir.
+- Belirtilmeyen performans ve dayanıklılık parametrelerini varsayılan bırak. Seçilen image sürümündeki varsayılan ve parametre desteğini doğrula.
+- Aynı task içindeki Collector OTLP/HTTP receiver `127.0.0.1:4318` üzerinden erişilir. Duplicate ingestion yok; `otelSDK.shutdown()` çağrısını koru ve uygulama kapanışıyla koordine et. Ortak forwarding politikasını `agent/observability.md` içinde belgele; lokal/CI için production tuning zorunlu değildir.
+
+#### OpenTelemetry Collector
+
+| Parametre                                  | Karar                                                                        |
+| ------------------------------------------ | ---------------------------------------------------------------------------- |
+| `sending_queue.storage`                    | `file_storage` (task-local ephemeral disk)                                   |
+| `file_storage.max_size`                    | 268435456 byte (256 MiB / bbolt dosyası)                                     |
+| `sending_queue.num_consumers`              | 2                                                                            |
+| `queue_size`, `sizer`, `block_on_overflow` | Varsayılan (1000 request, `requests`, `false`; seçilen sürümle doğrula)      |
+| `file_storage.fsync`                       | Varsayılan; özel override yok                                                |
+| `retry_on_failure`                         | Enabled; `initial_interval: 1s`, `max_interval: 30s`, `max_elapsed_time: 0s` |
+
+- Metrics ve traces için ayrı persistent exporter queue dosyaları kullan; nominal dosya bütçesi toplam 512 MiB. Disk dosya limiti queue'daki kullanılabilir veri kapasitesiyle birebir aynı değildir. Queue veya dosya limiti dolduğunda yeni telemetry reddedilebilir. Bölüm 3.3'teki `GOMEMLIMIT`, memory limiter ve 256 MiB hard memory limit korunur.
+
+#### Fluent Bit / FireLens
+
+| Parametre                         | Karar                                                        |
+| --------------------------------- | ------------------------------------------------------------ |
+| `storage.type`                    | `filesystem`                                                 |
+| `storage.path`                    | Task-local ephemeral disk üzerinde yazılabilir buffer dizini |
+| `storage.total_limit_size`        | `512M` (Loki output)                                         |
+| `storage.max_chunks_up`           | 8                                                            |
+| `storage.sync`                    | Varsayılan (`normal`); override yok                          |
+| `scheduler.base`, `scheduler.cap` | 1s / 30s                                                     |
+| `Retry_Limit`                     | `no_limits`                                                  |
+
+- Filesystem buffering'in FireLens tarafından kullanılan gerçek input üzerinde etkin olduğunu doğrula; çakışan input oluşturma. Fluent Bit disk kuyruğu dolduğunda en eski chunk'lar atılabilir. `Flush`, backlog memory limit, workers ve diğer ayarlar varsayılan kalır. 8 chunk limiti toplam RAM tüketimi için kesin bir hard limit değildir; 256 MiB container limitiyle uyumluluğunu doğrula.
+- NestJS ve Collector `awsfirelens` log driver ayarlarında `mode`, `log-driver-buffer-limit` ve `max-buffer-size` override etme; geçerli ECS varsayılanlarını kullan (non-blocking, 1048576 kayıt, 10 MiB). Varsayılan mod için account-level ayarı kontrol et. RAM buffer dolduğunda log kaybı mümkündür. Fluent Bit disk buffering, Grafana kesintileri sırasında ana koruma mekanizmasıdır.
+- Collector ve Fluent Bit için nominal toplam disk buffer bütçesi yaklaşık 1 GiB'dir; queue formatı, metadata, dosya işlemleri, image katmanları ve diğer task dosyaları ortak disk alanını paylaşır. Bu sayı kesin toplam fiziksel disk tüketim sınırı veya kesinti toleransı değildir.
+
+#### Container yaşam döngüsü ve one-off task'lar
+
+- Sürekli çalışan ECS service'te NestJS, Collector ve Fluent Bit `essential: true` (varsayılan); container restart policy disabled (varsayılan). `restartAttemptPeriod` yapılandırma. Herhangi bir essential container durursa ECS task kapanır ve service yeni task başlatır. Grafana'nın erişilebilirliğini container health check şartı yapma; harici telemetry kesintisi tek başına task replacement tetiklememeli.
+- Native ECS dependency mekanizmasıyla Fluent Bit → Collector → NestJS startup sırası ve ters shutdown sırası sağlanır. NestJS kapanış süresi için Bölüm 3.4'ü uygula; Collector varsayılan `stopTimeout: 30s`, Fluent Bit `Grace: 60s`, `stopTimeout: 70s` ve `storage.backlog.flush_on_shutdown: on`. Native best-effort kapanış kullan; tüm persistent backlog'un teslim edilmesini garanti etme.
+- Database bootstrap ve migration one-off task'larında aynı Fluent Bit log-router configuration/image ile Grafana Loki'ye log gönder; OTel Collector çalıştırma. İşlem container'ı essential; log-router non-essential ve native shutdown ordering ile işlem bitince kapanır. Pipeline sonucu işlem container'ının exit code'una dayanır. Bölüm 3.2'deki 0,5 vCPU / 1024 MiB one-off task bütçesini log driver dahil doğrula.
+- Fluent Bit diagnostic loglarını recursive logging oluşturmadan desteklenen native yöntemle ilet; seçilen image desteğini doğrula. Ayrı internal metrics pipeline veya monitoring endpoint'i kurma.
+- Retry edilebilir hatalarda exponential backoff ve jitter ile sınırsız retry; non-retryable hatalarda normal hata davranışı. Farklı jitter algoritmaları ve sunucu retry talimatları nedeniyle bileşenlerin gerçek bekleme süreleri eşit olmayabilir. Bu politika SDK veya business retry davranışını değiştirmez. Kuyruk dolması, kalıcı hata veya task kaldırılması halinde gönderilmemiş telemetry kaybı kabul edilir. Task-local disk task değişiminden sonra kalıcı değildir; EFS, S3 telemetry arşivi, harici durable queue veya custom retry/shutdown mekanizması oluşturma.
+
+#### AWS metric collection
+
+- AWS servis metriklerini Grafana Cloud CloudWatch Metric Scrape ile al; desteklenen servislerde 2 dakika, diğerlerinde desteklenen aralık. IAM AssumeRole + External ID ile scoped read-only erişim sağla. Agent, Lambda, Firehose veya Metric Streams oluşturma. ECS autoscaling'in AWS-native 1 dakikalık metrikleri değişmez.
+- Sidecar internal metrics collection yapma; Fluent Bit HTTP monitoring server veya bu amaçla Collector Prometheus receiver ekleme. Queue saturation ve dropped telemetry için otomatik metric alarmı garantisi yoktur. Dashboard, Grafana alert configuration ve 60 saniyelik public HTTPS Synthetic Monitoring Post-Deployment Plan'a aittir.
+
+**Teknik referanslar:** [Collector exporter helper](https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/exporterhelper/README.md), [Collector file storage](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/extension/storage/filestorage), [Fluent Bit service settings](https://docs.fluentbit.io/manual/administration/configuring-fluent-bit/yaml/service-section), [Fluent Bit buffering](https://docs.fluentbit.io/manual/administration/buffering-and-storage), [ECS FireLens buffer](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/firelens-docker-buffer-limit.html), [Grafana AWS metrics scrape](https://grafana.com/docs/grafana-cloud/observe-and-act/monitor-infrastructure/monitor-cloud-provider/aws/cloudwatch-metrics/).
+
+## 5. İlk deployment
+
+- `development` sürümünü production image ile lokal doğrula; PR ve mevcut CI başarılı olduktan sonra `main` üzerinden otomatik production release başlat.
+- Release akışı: başarılı CI → production concurrency → gerekli image build/publish ve Terraform plan/apply → gerekiyorsa database bootstrap → one-off migration/provisioning (exit code 0) → ECS rolling deployment → hedef task revision ve deployment başarısı doğrulaması.
+- Terraform veya migration hatasında pipeline'ı durdur; otomatik tersine apply veya database downgrade yapma. ECS Circuit Breaker önceki başarılı revision'a otomatik döner. Uygulama rollback için önceki uyumlu revision/digest kullanılabilir; ilk release başarısızsa trafik açılmaz.
+- Özel smoke test, smoke-test rollback veya release kayıt altyapısı oluşturma. AWS ECS/ALB health check, Circuit Breaker ve hedef revision doğrulamasını kullan; release geçmişi GitHub Actions, ECS ve ECR'nin mevcut kayıtlarında tutulur.
+- Production trafiği açılmadan Bölüm 1'deki nihai maliyet, Bölüm 2'deki engine/storage kombinasyonları, Bölüm 3'teki task definition, pool/connection kapasitesi ve health kontrolleri, Bölüm 4'teki telemetry configuration uyumluluğu doğrulanmış olmalı. Sayısal limitler başlangıç kapasitesidir, OOM olmayacağı garantisi değildir.
+
+### Tamamlanma kriterleri
+
+- Terraform state ve altyapı yönetilebilir; yalnız `main` release alır. Bootstrap, migration, hedef ECS revision ve native deployment kontrolleri başarılı; HTTPS ingress, temel güvenlik ve telemetry forwarding etkin.
+- Kapsamlı canlı ortam CPU/RAM, startup, migration, worker/pool saturation, telemetry kesintisi, HTTP/job shutdown, restore/failover/reconnect, storage (#19) ve güvenlik doğrulamaları Post-Deployment Plan kapsamında yapılır. Lokal doğrulama gerçek AWS davranışlarının tamamını kapsamaz.
+- Test ve doğrulamalar tamamlandığında ücretli kaynaklar kredi sınırı içinde kontrollü kaldırılabilmeli; gerekli verilerin yedeği doğrulanmalı ve bootstrap state korunmalı.
