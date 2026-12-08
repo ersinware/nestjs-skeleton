@@ -7,7 +7,6 @@ Açık iş paketleri kolaydan zora sıralanmıştır. Önkoşulu olan işler, zo
 
 | İş paketi                                                                                              | Zorluk   | Önkoşul                                     |
 | ------------------------------------------------------------------------------------------------------ | -------- | ------------------------------------------- |
-| [3. Drizzle başlangıç migration'ı ve CI kontrolü](#3-drizzle-başlangıç-migrationı-ve-ci-kontrolü)      | Kolay    | 2                                           |
 | [4. Lokal dizin yapısı ve ignore kuralları](#4-lokal-dizin-yapısı-ve-ignore-kuralları)                 | Orta     | —                                           |
 | [5. OpenTelemetry Collector image](#5-opentelemetry-collector-image)                                   | Orta     | 4                                           |
 | [6. FireLens ve Fluent Bit](#6-firelens-ve-fluent-bit)                                                 | Orta     | 5'teki ortak telemetry politikası           |
@@ -39,13 +38,11 @@ Açık iş paketleri kolaydan zora sıralanmıştır. Önkoşulu olan işler, zo
 
 ## 3. Drizzle başlangıç migration'ı ve CI kontrolü
 
-- Uygulama schema tanımlarından initial Drizzle migration'ını üret. SQL ve metadata'yı `drizzle/` altında aynı commit'e al. pg-boss schema geçmişi kendi paketinde kalır.
-- Migration'ı boş ve izole PostgreSQL üzerinde uygula. Mevcut lokal veriyi kullanan geliştirme ortamlarının geçişini bölüm 10'da ele al.
-- Migration kontrollerini mevcut `quality.yml` içine ekle. Commit edilmiş migration değişiklikleri mevcut `pipeline.yml` üzerinden bu kontrolleri tetiklesin.
-- `db:check`: `drizzle-kit check` ile commit edilmiş migration geçmişinin tutarlılığını ve çakışmalarını kontrol et.
-- `db:generate:check`: `db:generate` ile TypeScript schema tanımlarının son migration snapshot'ıyla uyumunu kontrol et. Temiz CI checkout'ında `git status --porcelain -- drizzle/` ile tracked ve untracked değişiklikleri tespit et. Yeni/değişmiş migration veya metadata oluşursa ya da generation başarısız olursa CI'ı durdur. Dosyaları otomatik commit etme; etkileşimli girdiye bağımlı olma.
-- `DATABASE_URL` zorunluluğunu ve mevcut doğrulama mekanizmasını koru. Statik migration kontrolleri için CI ortamında geçerli formatta bir test URL’si sağla (`postgresql://postgres:postgres@localhost:5432/postgres`); çalışan bir PostgreSQL instance’ı gerekmez. Bu amaçla `drizzle.config.ts` dosyasını değiştirme.
-- pg-boss migration'ları npm paketi tarafından sağlandığından ayrıca generation check oluşturma.
+**Durum: Tamamlandı.**
+
+- `drizzle/0000_initial.sql` ve Drizzle metadata'sı uygulama schema tanımlarından üretildi. Boş ve izole PostgreSQL 18.7'de migration uygulandı. İkinci çalıştırmada yeni migration kaydı oluşmadı. Mevcut lokal veritabanları için geçiş [bölüm 10'da](#10-runtime-ve-e2e-geçişi) ele alınır.
+- `quality.yml`, çalışan bir PostgreSQL servisine ihtiyaç duymadan test `DATABASE_URL` değeriyle `db:check` ve `db:generate:check` çalıştırır. `pipeline.yml` push ve pull request için `drizzle/**` değişikliklerini kapsar.
+- `db:check` Drizzle migration geçmişini denetler. `db:generate:check`, `db:generate` çalıştırır ve `drizzle/` altında yeni veya değişmiş dosya oluştuğunda ya da Drizzle son snapshot ile uyumu teyit edemediğinde başarısız olur. pg-boss schema geçmişi kendi paketinde kalır.
 
 ## 4. Lokal dizin yapısı ve ignore kuralları
 
