@@ -9,7 +9,7 @@ Pre-Deployment ve Deployment Plan kapsamındaki çalışmalar tamamlanmış olma
 - Terraform state ile gerçek AWS kaynaklarının uyumluluğunu kontrol et. ECS task definition ve desired count için belirlenen ownership ayrımını dikkate al.
 - İlk production yayınının GitHub Actions kaydını, aynı commit için operatörün başlattığı başarılı ECS Migration task’ıyla eşleştir. Sonraki production yayınlarında migration’ı workflow’un başlattığını ve API güncellemesinin Migration container’ının başarılı çıkışından sonra gerçekleştiğini mevcut ECS ve GitHub kayıtlarından doğrula.
 - AWS kaynaklarının network, AZ dağılımı, routing ve servis configuration'larının Deployment Plan ile uyumunu doğrula.
-- IAM yetkilerini, SSM secret injection, PostgreSQL parola doğrulamasını ve PostgreSQL ile Redis için private ağ erişim sınırlarını doğrula. RDS yönetici bağlantısının yetkili CloudShell VPC operatörüne ayrıldığını ve CI/CD'nin yalnız Migration task'ını başlatabildiğini kontrol et. [Deployment Plan, bölüm 3.2](2-deployment.md#32-postgresql-erişimi-ve-migration-taskı)
+- IAM yetkilerini, SSM secret injection, PostgreSQL parola doğrulamasını ve PostgreSQL ile Valkey için private ağ erişim sınırlarını doğrula. RDS yönetici bağlantısının yetkili CloudShell VPC operatörüne ayrıldığını ve CI/CD'nin yalnız Migration task'ını başlatabildiğini kontrol et. [Deployment Plan, bölüm 3.2](2-deployment.md#32-postgresql-erişimi-ve-migration-taskı)
 - DNS, ACM sertifikaları, CloudFront origin bağlantıları ve doğrudan origin erişim kısıtlamalarını kontrol et.
 - ALB → NestJS target group ve health check protokollerinin `HTTP` olduğunu doğrula. Target portuna yalnız ALB security group'undan erişilebildiğini ve ECS container health check'inin HTTP loopback bağlantısını kurduğunu kontrol et. ALB'nin `/api/health/live` üzerinden `204` alıp task'ları healthy olarak işaretlediğini doğrula.
 
@@ -32,7 +32,7 @@ Mevcut dashboard'ları yeniden kullan; eksik olanları tamamla.
 | ECS         | CPU, memory, running/desired task count              |
 | ALB         | Request count, latency, HTTP errors, healthy targets |
 | PostgreSQL  | CPU, memory, connections, storage, replica lag       |
-| Redis       | Memory, eviction, rejected commands, CPU credits     |
+| Valkey      | Memory, eviction, rejected commands, CPU credits     |
 | CloudFront  | Request count, error rate, cache hit rate            |
 
 ### Alerting

@@ -26,8 +26,8 @@ Kapsamlı canlı ortam, restore/failover, storage ve güvenlik doğrulamaları P
 
 #### Maliyet kontrolü
 
-- Stockholm On-Demand ön hesabı (iki ECS task ve üç aktif NAT AZ varsayımı): RDS cluster compute yaklaşık 0,255 USD/saat, Redis 0,120 USD/saat, ECS 0,08688 USD/saat, NAT 0,138 USD/saat; ara toplam yaklaşık 0,60 USD/saat. Kaynaklar: [RDS bölgesel fiyatı](https://sparecores.com/database/aws/db.c6gd.medium), [Redis bölgesel fiyatı](https://instances.usage.ai/aws/elasticache/cache.t4g.micro), [Fargate bölgesel fiyatı](https://instances.usage.ai/fargate?region=eu-north-1), [NAT bölgesel fiyatı](https://natiffy.com/nat-gateway-pricing/), [AWS NAT fiyatlandırma modeli](https://aws.amazon.com/vpc/pricing/).
-- Ara toplam ALB, storage, public IPv4, data processing/transfer, snapshot, ECR, KMS ve diğer giderleri içermez. 100 USD ile teorik üst sınır yaklaşık 166 saat (6,9 gün); güvenli yayın süresi değildir. İki normal, üç maksimum ve dört rolling task senaryosunda nihai storage seçimiyle AWS Pricing Calculator/Price List üzerinden toplam maliyeti ve güvenli yayın süresini doğrula; deployment öncesi bütçe kontrolü zorunludur.
+- Stockholm On-Demand ön hesabı iki ECS task ve üç aktif NAT AZ varsayar. RDS cluster compute yaklaşık 0,255 USD/saat, altı Valkey node'u 0,096 USD/saat, ECS 0,08688 USD/saat ve NAT 0,138 USD/saat tutar. Ara toplam yaklaşık 0,576 USD/saat. Valkey ön hesabı, mevcut 0,120 USD/saat Redis OSS tahminine AWS'nin node-based Valkey için yayımladığı %20 fiyat farkını uygular. [RDS bölgesel fiyatı](https://sparecores.com/database/aws/db.c6gd.medium) · [Redis OSS fiyat referansı](https://instances.usage.ai/aws/elasticache/cache.t4g.micro) · [ElastiCache fiyatlandırması](https://aws.amazon.com/elasticache/pricing/) · [Fargate bölgesel fiyatı](https://instances.usage.ai/fargate?region=eu-north-1) · [NAT bölgesel fiyatı](https://natiffy.com/nat-gateway-pricing/) · [AWS NAT fiyatlandırması](https://aws.amazon.com/vpc/pricing/)
+- Ara toplam ALB, storage, public IPv4, data processing/transfer, snapshot, ECR, KMS ve diğer giderleri içermez. Bu ara toplamla 100 USD yaklaşık 174 saatlik (7,2 gün) teorik üst sınır sağlar. İki normal, üç maksimum ve dört rolling task senaryosunda nihai storage seçimi ve güncel bölgesel Valkey fiyatıyla AWS Pricing Calculator/Price List üzerinden toplam maliyeti ve güvenli yayın süresini deployment öncesi doğrula.
 
 ### 1.2. Terraform yapısı ve state
 
@@ -37,7 +37,7 @@ Kapsamlı canlı ortam, restore/failover, storage ve güvenlik doğrulamaları P
 | ---------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Bootstrap  | İlk kurulumda operatör                     | Terraform state bucket'ı, başlangıç IAM ve GitHub OIDC                                                                                                                        |
 | Foundation | İlk kurulumda operatör                     | Bütçe ve temel audit, VPC, kalıcı RDS, DB bağlantıları için SSM, ECR, ECS cluster, CloudShell erişimi ve ilk Migration task tanımı için gerekli IAM, ağ ve log yapılandırması |
-| Service    | İlk API yayınından itibaren GitHub Actions | Aynı VPC, RDS ve ECS cluster üzerinde API servisi, Redis, uygulama S3 bucket'ı, ALB, CloudFront, autoscaling ve uygulama monitoring                                           |
+| Service    | İlk API yayınından itibaren GitHub Actions | Aynı VPC, RDS ve ECS cluster üzerinde API servisi, ElastiCache for Valkey, uygulama S3 bucket'ı, ALB, CloudFront, autoscaling ve uygulama monitoring                          |
 
 - State'leri `bootstrap → foundation → service` sırasıyla uygula; teardown ters sırada ilerler, normal teardown bootstrap'ı kapsamaz. State'ler arasında AWS data source'ları ve gerektiğinde SSM üzerinden hassas olmayan ID/ARN/endpoint paylaşımı kullan.
 - S3 remote backend: ayrı state key'leri, varsayılan SSE-S3, versioning, Block Public Access, `use_lockfile=true`, `force_destroy=false`; noncurrent version expiration 30 gün. Mevcut state sürümünü süreye bağlı silme. Özel KMS key veya DynamoDB kullanma.
@@ -57,8 +57,8 @@ Kapsamlı canlı ortam, restore/failover, storage ve güvenlik doğrulamaları P
 
 ### 2.1. Network
 
-- VPC üç AZ'yi desteklemeli. Internal ALB, private ECS subnet'leri ve PostgreSQL/Redis için ortak isolated data subnet grubu kullan. ECS public IP kullanma; data subnet'lerine internet route verme.
-- Outbound erişim için Regional NAT Gateway, S3 erişimi için S3 Gateway Endpoint kullan. CloudFront VPC Origin için gerekli ağ ön koşullarını sağla. Security group zincirinde yalnız gerekli portlara izin ver; PostgreSQL ve Redis ayrı security group'larla izole edilir. Origin bypass'ı engelle; gereksiz NACL veya ücretli interface endpoint ekleme.
+- VPC üç AZ'yi desteklemeli. Internal ALB, private ECS subnet'leri ve PostgreSQL/Valkey için ortak isolated data subnet grubu kullan. ECS public IP kullanma; data subnet'lerine internet route verme.
+- Outbound erişim için Regional NAT Gateway, S3 erişimi için S3 Gateway Endpoint kullan. CloudFront VPC Origin için gerekli ağ ön koşullarını sağla. Security group zincirinde yalnız gerekli portlara izin ver; PostgreSQL ve Valkey ayrı security group'larla izole edilir. Origin bypass'ı engelle; gereksiz NACL veya ücretli interface endpoint ekleme.
 
 ### 2.2. Secret management ve IAM
 
@@ -70,7 +70,7 @@ Kapsamlı canlı ortam, restore/failover, storage ve güvenlik doğrulamaları P
 ### 2.3. ECR, audit ve kaynak korumaları
 
 - Production ECR deposunda immutable tag ve Basic Scanning scan-on-push etkinleştir; Enhanced Scanning/Inspector kullanma. CloudTrail temel audit'i, bütçe ve anomaly kontrollerini kur.
-- Normal in-place update ve stateless replacement otomatik uygulanabilir. PostgreSQL cluster, üç Redis replication group ve kalıcı veri içeren S3 bucket gibi korunan kaynakların otomatik delete/replacement işlemlerini engelle.
+- Normal in-place update ve stateless replacement otomatik uygulanabilir. PostgreSQL cluster, üç Valkey replication group ve kalıcı veri içeren S3 bucket gibi korunan kaynakların otomatik delete/replacement işlemlerini engelle.
 - Saved plan JSON (`terraform show -json`) içindeki `resource_changes[].change.actions` alanında `delete` içeren işlemleri (her iki replacement sırası dahil) tespit et; normal apply öncesinde dur. [Terraform JSON plan formatı](https://developer.hashicorp.com/terraform/internals/json-format).
 - Genel `prevent_destroy` politikası veya genel amaçlı otomatik database replacement/restore mekanizması oluşturma. Ayrı manuel teardown akışında gerekli yedekleri doğrula, korumaları kontrollü kaldır; gerçek replacement gerektiğinde restore ve veri doğrulaması tamamlanmadan eski kaynağı silme.
 
@@ -97,13 +97,13 @@ RDS for PostgreSQL Multi-AZ DB Cluster: üç farklı AZ'de bir writer ve iki oku
 - 6 Aralık 2026 tarihli kullanıcı tarafından çalıştırılan `describe-orderable-db-instance-options` çıktısı, `eu-north-1` bölgesinde PostgreSQL 18.7 + `db.c6gd.medium` + `gp3` + `SupportsClusters=true` uyumluluğunu ve 20 GiB / 3.000 IOPS ayrı alt sınırlarını doğruladı. Engine desteğini deployment öncesinde yeniden kontrol et.
 - [gp3 storage rehberi](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Storage.html) ve [CreateDBCluster API](https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBCluster.html) IOPS/storage oranı konusunda farklı genel sınırlar belirtiyor. 20 GiB / 3.000 IOPS kombinasyonunu oluşturma sırasında doğrula; cluster API 50 IOPS/GiB üst sınırını uygularsa minimum 60 GiB gerekir. Değişiklik gerekirse onay al; ayrı alt sınırları birlikte geçerlilik garantisi sayma.
 
-### 2.5. Redis
+### 2.5. Valkey
 
-İlk API yayınında `service` state’i ile node-based ElastiCache Redis OSS kur; Valkey kullanma. Pre-Deployment Plan ile uyumlu, AWS destekli en güncel stabil engine sürümünü deployment öncesi doğrula (hazırlık hedefi 7.1).
+İlk API yayınında `service` state'i ile Stockholm (`eu-north-1`) bölgesinde node-based ElastiCache for Valkey kur. Engine `valkey`, engine sürümü `9.1`, custom parameter group ailesi `valkey9` olarak hedeflenir. Deployment öncesinde engine ve node type kombinasyonunu bölgede doğrula. [Pre-Deployment Plan, bölüm 12](1-pre-deployment.md#12-valkey-sürümü-ve-elasticache-uyumluluğu) · [AWS parameter group aileleri](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/ParameterGroups.Engine.html)
 
 - Cache, session ve rate limiting için üç bağımsız replication group; her grupta bir primary ve farklı AZ'de replica (`cache.t4g.micro`, toplam altı node; node başına 2 burstable vCPU ve 512 MiB RAM). Multi-AZ ve Automatic Failover etkin; cluster mode disabled, DB 0. Yalnız primary endpoint üzerinden okuma/yazma; reader endpoint kullanılmaz.
-- Encryption at rest ve ayrı key namespace'leri kullan. İlk deployment'ta ECS → ElastiCache bağlantıları private ağ içinde TLS ve Redis kimlik doğrulaması olmadan kurulur. ElastiCache security group'unda Redis portuna yalnız uygulama ECS security group'undan erişim ver. AWS'de `AUTH` ve RBAC, aktarım şifrelemesi gerektirir. [ElastiCache AUTH](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html) · [ElastiCache RBAC](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html)
-- Replication asenkrondur; failover sırasında kısa kesinti ve onaylanmış yazı kaybı mümkündür. Cache kesintisinde graceful degradation; session/rate-limit kesintisinde fail-closed, lokal fallback yok. Recovery tasarımında revocation ve rate-limit tutarlılığını koru.
+- Encryption at rest ve ayrı key namespace'leri kullan. İlk deployment'ta ECS → ElastiCache bağlantıları private ağ içinde TLS ve Valkey kimlik doğrulaması olmadan kurulur. ElastiCache security group'unda Valkey portuna yalnız uygulama ECS security group'undan erişim ver. AWS'de `AUTH` ve RBAC, aktarım şifrelemesi gerektirir. [ElastiCache AUTH](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html) · [ElastiCache RBAC](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html)
+- Standart asenkron replication kullan ve etkin durability modunun `disabled` olduğunu doğrula. Failover sırasında kısa kesinti ve onaylanmış yazı kaybı mümkündür. Cache kesintisinde graceful degradation, session/rate-limit kesintisinde fail-closed davranışını koru. Recovery tasarımında revocation ve rate-limit tutarlılığını koru. [ElastiCache durability ayarları](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Durability.Configuring.html)
 - Gelecekteki AWS development topolojisi: tek instance, üç mantıksal store, ortak `noeviction`; şimdi oluşturma.
 - Custom Parameter Group üzerinden `reserved-memory-percent=50`; efektif `maxmemory` yaklaşık 256 MiB/node (gerçek engine değerini doğrula), `maxmemory-samples` AWS varsayılanı (3). `maxmemory` doğrudan ayarlanabilir varsayma.
 - Cache: `allkeys-lru`; session ve rate limiting: `noeviction`. Bellek doluluğu, rejected commands, eviction ve CPU credit metriklerini izle.
@@ -111,14 +111,14 @@ RDS for PostgreSQL Multi-AZ DB Cluster: üç farklı AZ'de bir writer ve iki oku
 ### 2.6. Backup ve recovery yapılandırması
 
 - RDS Multi-AZ DB Cluster: `backup_retention_period = 7`; AWS-native otomatik günlük backup, PITR ve deletion protection etkin. `skip_final_snapshot = false`; kontrollü silmede benzersiz final snapshot identifier sağla.
-- Redis cache: `snapshot_retention_limit = 0`; session ve rate-limit: `snapshot_retention_limit = 7`.
+- Valkey cache için `snapshot_retention_limit = 0`, session ve rate-limit için `snapshot_retention_limit = 7` kullan.
 
-| Kaynak           | Backup window (UTC) | Maintenance window (UTC) |
-| ---------------- | ------------------- | ------------------------ |
-| PostgreSQL       | `01:00-01:30`       | `sun:03:00-sun:04:00`    |
-| Redis Session    | `01:30-02:30`       | `sun:04:00-sun:05:00`    |
-| Redis Rate Limit | `02:30-03:30`       | `sun:05:00-sun:06:00`    |
-| Redis Cache      | Kapalı              | `sun:06:00-sun:07:00`    |
+| Kaynak            | Backup window (UTC) | Maintenance window (UTC) |
+| ----------------- | ------------------- | ------------------------ |
+| PostgreSQL        | `01:00-01:30`       | `sun:03:00-sun:04:00`    |
+| Valkey Session    | `01:30-02:30`       | `sun:04:00-sun:05:00`    |
+| Valkey Rate Limit | `02:30-03:30`       | `sun:05:00-sun:06:00`    |
+| Valkey Cache      | Kapalı              | `sun:06:00-sun:07:00`    |
 
 - Single-region, Multi-AZ ve backup/restore yaklaşımını kullan; gerekli backup/recovery runbook'unu hazırla. Ayrı backup bucket, cross-region replication, AWS Backup ve özel backup/restore otomasyonu oluşturma. Otomatik retention manuel/final snapshot'ları silmez. RPO/RTO ve ayrıntılı operasyonel recovery politikaları bu planın kapsamı dışındadır.
 

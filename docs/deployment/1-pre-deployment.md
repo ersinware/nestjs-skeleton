@@ -9,7 +9,6 @@ Açık iş paketleri kolaydan zora sıralanmıştır. Önkoşulu olan işler, zo
 | ------------------------------------------------------------------------------------------------------ | -------- | ------------------ |
 | [8. pg-boss provisioning ve ortak migration komutu](#8-pg-boss-provisioning-ve-ortak-migration-komutu) | Zor      | 3                  |
 | [9. PostgreSQL rolleri ve bootstrap](#9-postgresql-rolleri-ve-bootstrap)                               | Zor      | 8                  |
-| [12. Redis sürümü ve ElastiCache uyumluluğu](#12-redis-sürümü-ve-elasticache-uyumluluğu)               | Zor      | —                  |
 | [13. Initial Root Provisioning](#13-initial-root-provisioning)                                         | Zor      | 10                 |
 | [14. Branch Management ve Protection](#14-branch-management-ve-protection)                             | Son adım | Proje hazırlıkları |
 
@@ -90,10 +89,10 @@ Lokal API için kökteki `.env.example` dosyasını `local/.env` olarak kopyala.
 ### Lokal ve CI/E2E Configuration Sadeleştirmesi
 
 - Lokal Compose ve test servislerinde işlevsel çalışma veya test için gerekli olmayan tuning ayarlarını kaldır. Kullanılmayan volume, environment variable ve configuration referanslarını temizle; mevcut kullanıcı verilerini silme.
-- Redis için özel `maxmemory`, eviction policy, bellek rezervi ve persistence tuning ayarlarını yalnızca doğrulanan davranış gerektiriyorsa kullan. CI/E2E pipeline'ında production Parameter Group benzeri ayrıntılı configuration oluşturma.
+- Valkey için özel `maxmemory`, eviction policy, bellek rezervi ve persistence tuning ayarlarını yalnızca doğrulanan davranış gerektiriyorsa kullan. CI/E2E pipeline'ında production Parameter Group benzeri ayrıntılı configuration oluşturma.
 - Lokal Compose ortak Collector yapılandırmasını kullanır. Disk tabanlı gönderim kuyruğu ve Docker log okuma konumu mevcut `otel_collector_data` volume'unda saklanır. CI'da telemetry servisini test gerektirmedikçe başlatma.
-- Engine uyumluluğu, PostgreSQL least privilege ve parola doğrulaması, ortak migration/provisioning, Redis namespace ayrımı ve test determinizmi gereksinimlerini koru. Test servislerinde doğrulanan davranışın gerektirdiği ayarları kullan.
-- Production kaynak kapasitesi, eviction, connection pool tuning ve telemetry retry/buffering/storage ayrıntılarını Deployment Plan'da ([PostgreSQL](2-deployment.md#24-postgresql), [Redis](2-deployment.md#25-redis), [connection pool](2-deployment.md#database-connection-pool) ve [telemetry](2-deployment.md#42-telemetry-configuration)) belirle ve AWS deployment aşamasında uygula. Onaylanmış production mimari kararlarını değiştirme.
+- Engine uyumluluğu, PostgreSQL least privilege ve parola doğrulaması, ortak migration/provisioning, Valkey namespace ayrımı ve test determinizmi gereksinimlerini koru. Test servislerinde doğrulanan davranışın gerektirdiği ayarları kullan.
+- Production kaynak kapasitesi, eviction, connection pool tuning ve telemetry retry/buffering/storage ayrıntılarını Deployment Plan'da ([PostgreSQL](2-deployment.md#24-postgresql), [Valkey](2-deployment.md#25-valkey), [connection pool](2-deployment.md#database-connection-pool) ve [telemetry](2-deployment.md#42-telemetry-configuration)) belirle ve AWS deployment aşamasında uygula. Onaylanmış production mimari kararlarını değiştirme.
 
 ### Git ve Docker ignore kuralları
 
@@ -102,7 +101,7 @@ Lokal API için kökteki `.env.example` dosyasını `local/.env` olarak kopyala.
 - Her Docker build context'ini bağımsız değerlendir. Root context'te `script/`, `docker/` ve `local/` dizinlerini dışarıda tut. `drizzle/` istisnasını bölüm 11'de ekle. Sidecar context kurallarını ilgili imajın yapılandırmasıyla birlikte tanımla.
 - `git check-ignore` ile gerekli ignore/exception davranışlarını, Docker build ile gerekli dosyaların erişilebilirliğini ve hassas dosyaların build context/image dışında kaldığını doğrula. Ignore kurallarının önceden track edilen secret'ları Git geçmişinden kaldırmadığını dikkate al.
 
-Compose'un dört kombinasyonu aynı proje ve veri volume adlarını çözümler. API dosya mount'ları watch modu için gereken salt okunur kaynak kodu ve build configuration ile sınırlıdır. Geliştirme ve production image build'leri tamamlandı. Git ignore kuralları, build context ve image içeriği doğrulandı. Redis session ve rate-limit volume'ları AOF kullanır. Collector, trace, metric ve Docker loglarını geçici bir OTLP hedefine iletti. Lokal migration, Redis AOF uyumluluğu ve SeaweedFS bucket kurulumu izole servislerle doğrulandı.
+Compose'un dört kombinasyonu aynı proje ve veri volume adlarını çözümler. API dosya mount'ları watch modu için gereken salt okunur kaynak kodu ve build configuration ile sınırlıdır. Geliştirme ve production image build'leri tamamlandı. Git ignore kuralları, build context ve image içeriği doğrulandı. Collector, trace, metric ve Docker loglarını geçici bir OTLP hedefine iletti. Lokal migration ve SeaweedFS bucket kurulumu izole servislerle doğrulandı. Valkey volume ayarları [bölüm 12'de](#12-valkey-sürümü-ve-elasticache-uyumluluğu) yer alır.
 
 ## 5. OpenTelemetry Collector image
 
@@ -223,20 +222,13 @@ Geçici PostgreSQL 18.7 üzerinde CI akışı `db:migrate:init` ve `pg-boss:doct
 
 Önceki lokal provada her iki imaj `linux/arm64` için derlendi. İzole PostgreSQL üzerinde operatör SQL'i ve migration çalıştırıldı. Tekrar çalıştırmada migration geçmişi ve kuyruk tanımları korundu. API `app_runtime` ile açıldı, readiness ve liveness `204` döndü ve Docker healthcheck komutu geçti.
 
-## 12. Redis sürümü ve ElastiCache uyumluluğu
+## 12. Valkey sürümü ve ElastiCache uyumluluğu
 
-**Hedef:** Amazon ElastiCache for Redis OSS. Valkey kapsam dışıdır.
+**Durum: Tamamlandı.** Stockholm (`eu-north-1`) bölgesinde node-based Amazon ElastiCache for Valkey `9.1` kurulumu deployment aşamasında yapılır. [AWS Valkey 9.1 duyurusu](https://aws.amazon.com/about-aws/whats-new/2026/06/amazon-elasticache-valkey-9-1/) · [Deployment Plan, bölüm 2.5](2-deployment.md#25-valkey)
 
-- Stockholm (`eu-north-1`) bölgesinde AWS tarafından production kullanımına sunulan en güncel stabil Redis OSS engine sürümünü hedefle. Planlanan sürüm `7.1` (upstream Redis `7.0` uyumluluğu); implementasyon öncesinde desteği yeniden doğrula.
-- Mevcut Redis `8.6.3` kullanımını hedef engine ile uyumlu hale getir. Lokal ve CI/E2E için uyumlu upstream image sürümü ve digest'i pinle. AWS engine sürümüyle upstream Docker tag'inin birebir aynı olduğunu varsayma.
-- `session.adapter.ts` içindeki `HSETEX` kullanımını hedef engine desteklemiyorsa değiştir. Per-session expiration, atomik registration/rotation, replay protection, revocation, fail-closed ve cleanup garantilerini koru. Alternatif storage modelini implementasyon sırasında belirle.
-- Cache, session ve rate-limit mantıksal store ayrımını ve üç bağımsız client configuration'ını tüm ortamlarda koru. Store'ların aynı Redis endpoint'ine yönlendirilebilmesini sağla; `NODE_ENV` veya branch bazlı uygulama koşulları oluşturma.
-- İlk AWS deployment yalnızca production ortamını kapsar: üç bağımsız Redis deployment'ı kullan; cache `allkeys-lru`, session ve rate limiting `noeviction`. İleride AWS development ortamı eklendiğinde tek Redis OSS deployment'ı ve üç mantıksal store ortak `noeviction` politikasını kullanacak. Lokal ve CI/E2E ortamında bağlantı topolojisi uyumluluğunu yalnızca gerekli işlevsel testlerle doğrula; AWS memory ve eviction ayarlarını bu ortamlara taşımayı zorunlu kılma. AWS development kaynaklarını şimdi oluşturma.
-- Store'ları ortak DB 0 üzerinde çakışmayan key namespace'leriyle ayır. Cache, session ve rate-limit adapter'larının ve Lua script'lerinin kullandığı bütün key'leri, varsa Pub/Sub channel'larını ve test cleanup işlemlerini bu ayrıma göre doğrula. `SELECT` ile ayrı logical database'lere bağımlı olma.
-- Tek Redis instance içinde `maxmemory` ve `maxmemory-policy` store bazında ayrılamaz. Gelecekteki AWS development ortamında paylaşılan kaynak kapasitesi, ortak hata alanı ve bellek dolduğunda `noeviction` nedeniyle yazma hataları kabul edilir; session ve rate-limit key'lerinin eviction ile silinmesine izin verme. Fiziksel Redis kaynaklarının yapılandırılması Terraform aşamasına aittir.
-- İlk deployment'ta Redis için TLS, parola veya ACL kullanıcı grubu kullanma. Test cleanup işlemini test çalıştırmasına ayrılmış servislerle sınırla. AWS erişim sınırlarını Deployment Plan'daki security group kurallarıyla uygula.
-- Mevcut `ioredis`, `redis` ve `@nestjs-redis/throttler-storage` paketlerini uyumluluk gerektirmedikçe değiştirme.
-- Önce izole lokal ortamda, temiz Redis volume'larıyla unit ve E2E testlerini çalıştır. Mevcut veri volume'larını silme veya eski engine ile doğrudan açma. Yalnızca gerekli kaynak kodu değişikliklerini yap; testler başarılı olduğunda CI/E2E servislerini güncelle.
+- Lokal Compose ve CI/E2E resmi `valkey/valkey:9.1.5-alpine3.25` image'ını aynı çok platformlu digest ile kullanır. Lokal AOF kapalıdır. Session ve rate-limit ayrı Valkey volume'ları kullanır. Mevcut Redis volume'ları ayrı kalır. [Resmi Valkey image'ı](https://hub.docker.com/r/valkey/valkey/) · [Valkey veri dosyası uyumluluğu](https://valkey.io/topics/migration/)
+- Mevcut session hash modeli, `HSETEX … EXAT … FIELDS` kullanan Lua ve client paketleriyle doğrulandı. DB 0 üzerindeki üç mantıksal store, bağımsız client ayarlarıyla ayrı ve ortak endpoint'lerde çalıştı. Test cleaner izole test servislerinde kullanıldı. [Valkey HSETEX](https://valkey.io/commands/hsetex/)
+- Lokal doğrulamada 1.953 unit testi geçti. AOF açık ilk Valkey provasında 553 E2E testi ve ortak endpoint ile seçilen 160 E2E testi geçti. Mevcut bir S3 testi atlandı. Aynı image pin'i CI/E2E'ye taşındı. Son Compose ayarında AOF'un kapalı olduğu doğrulandı. Bu ayarla E2E doğrulaması pipeline çalıştırmasına bırakıldı.
 
 ## 13. Initial Root Provisioning
 

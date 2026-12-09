@@ -110,7 +110,7 @@ These rules also apply to contract tests that verify HTTP validation.
 
 ### Infrastructure
 
-- Use one disposable PostgreSQL, Redis, and S3-compatible stack dedicated to each run. Vitest and Schemathesis share it. Run `npm run db:migrate:init` and prepare the test bucket before running either suite. Remove CI infrastructure even on failure.
+- Use one disposable PostgreSQL, Valkey, and S3-compatible stack dedicated to each run. Vitest and Schemathesis share it. Run `npm run db:migrate:init` and prepare the test bucket before running either suite. Remove CI infrastructure even on failure.
 - Use the disposable PostgreSQL service account for local and CI E2E setup, application connections, and cleanup. Verify production role grants separately when they are the behavior under test.
 - Run the [E2E workflow](../.github/workflows/e2e-test.yml) locally with `npm run ci:local`, or run `npm run test:e2e` against an equivalent stack using `.env.test`. Stop development services that share the configured ports and verify the endpoints and bucket belong to the test stack before a manual run.
 - Verify AWS-specific behavior against an explicitly selected, isolated AWS target.
