@@ -163,6 +163,7 @@ describe('PostgreSQL database module', () => {
         });
 
         beforeEach(async () => {
+            await observerPool.query('TRUNCATE TABLE public.database_transaction_probe');
             module = await createDatabaseTestModule();
         });
 

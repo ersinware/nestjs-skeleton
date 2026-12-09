@@ -3,6 +3,7 @@
  * @description Verifies when OpenTelemetry starts and how it responds to shutdown signals.
  */
 
+import { Logger as NestLogger } from '@nestjs/common';
 import type { HostMetrics } from '@opentelemetry/host-metrics';
 import type { NodeSDK } from '@opentelemetry/sdk-node';
 import 'reflect-metadata';
@@ -130,7 +131,7 @@ describe('OpenTelemetry instrumentation', () => {
 
         it('reports an SDK shutdown failure without terminating the process', async () => {
             const error = new Error('SDK shutdown failed.'),
-                logError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+                logError = vi.spyOn(NestLogger.prototype, 'error').mockImplementation(() => undefined);
 
             await import('src/tracing.js');
 
@@ -142,7 +143,14 @@ describe('OpenTelemetry instrumentation', () => {
             }
             await failedShutdown.catch(() => undefined);
 
-            expect(logError).toHaveBeenCalledExactlyOnceWith('Error shutting down OpenTelemetry SDK', error);
+            await vi.waitFor(() => {
+                expect(logError).toHaveBeenCalledExactlyOnceWith({
+                    message: 'Error shutting down OpenTelemetry SDK',
+                    error,
+                    class: 'tracing.ts',
+                    method: 'handleShutdown',
+                });
+            });
             expect(exit).not.toHaveBeenCalled();
         });
     });

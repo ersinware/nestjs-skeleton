@@ -7,12 +7,7 @@
  * JSON-compatible values preserved across durable job serialization.
  */
 type JobPayloadValue =
-    | string
-    | number
-    | boolean
-    | null
-    | readonly JobPayloadValue[]
-    | { readonly [key: string]: JobPayloadValue };
+    string | number | boolean | null | readonly JobPayloadValue[] | { readonly [key: string]: JobPayloadValue };
 
 /**
  * Durable work routed to a named queue.

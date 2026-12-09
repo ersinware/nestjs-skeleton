@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-if ! generation_output=$(npm run --silent db:generate </dev/null 2>&1); then
+if ! generation_output=$(npm run --silent drizzle:generate </dev/null 2>&1); then
     printf '%s\n' "$generation_output" >&2
     exit 1
 fi

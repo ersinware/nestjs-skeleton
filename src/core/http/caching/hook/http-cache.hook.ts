@@ -44,14 +44,12 @@ export function createHttpCacheHook(hashingPort: IHashingPort): onSendHookHandle
             reply.header(HEADER_CACHE_CONTROL, HttpCachePolicy.NO_STORE);
         }
 
-        if (
-            !(
-                isSafeMethod(request.method) &&
-                reply.statusCode === 200 &&
-                reply.getHeader(HEADER_CACHE_CONTROL) !== HttpCachePolicy.NO_STORE &&
-                (typeof payload === 'string' || Buffer.isBuffer(payload))
-            )
-        ) {
+        if (!(
+            isSafeMethod(request.method) &&
+            reply.statusCode === 200 &&
+            reply.getHeader(HEADER_CACHE_CONTROL) !== HttpCachePolicy.NO_STORE &&
+            (typeof payload === 'string' || Buffer.isBuffer(payload))
+        )) {
             done();
 
             return;

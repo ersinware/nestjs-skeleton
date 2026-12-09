@@ -1,2 +1,3 @@
+# Configuration required by the OpenTelemetry Collector image.
 **
 !config.yml

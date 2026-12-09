@@ -2,7 +2,7 @@
 extensions:
     # Shared by exporter queues and local Docker log read offsets.
     file_storage:
-        directory: /var/lib/otelcol
+        directory: /var/lib/otel-col
         create_directory: true
         max_size: 268435456 # Per bbolt file, including each signal's queue.
 

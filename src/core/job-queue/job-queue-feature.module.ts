@@ -3,14 +3,15 @@
  * @description Registers feature consumers and starts their pg-boss workers.
  */
 
-import { Inject, Module, OnApplicationBootstrap } from '@nestjs/common';
+import { Inject, Module, OnApplicationBootstrap, OnModuleInit } from '@nestjs/common';
 import { PgBoss, type JobResult, type Job as PgBossJob } from 'pg-boss';
 import { isDatabaseUnavailable } from 'src/core/database';
 import { JobQueueDatabaseAdapter } from 'src/core/job-queue/adapter/job-queue-database.adapter';
 import { JOB_QUEUE_DEAD_LETTER } from 'src/core/job-queue/dead-letter-queue.constant';
 import type { IJobConsumer } from 'src/core/job-queue/job-consumer.interface';
 import { TOKEN_JOB_QUEUE_CLIENT } from 'src/core/job-queue/job-queue-client.token';
-import { provisionJobQueue } from 'src/core/job-queue/job-queue-provisioner';
+import { JOB_QUEUE_PROVISION_DEFAULT_OPTIONS } from 'src/core/job-queue/job-queue-provision-options';
+import { verifyJobQueue } from 'src/core/job-queue/job-queue-provisioner';
 import { JobQueueWorkerProfile } from 'src/core/job-queue/job-queue-worker-profile.enum';
 import { runInJobConsumerSpan } from 'src/core/job-queue/job-trace-context';
 import { Job } from 'src/core/job-queue/job.type';
@@ -48,10 +49,10 @@ const REPORT_CONSUMER_FAILURE_BY_KIND = {
 export const TOKEN_FEATURE_CONSUMERS = Symbol();
 
 /**
- * Creates queues and workers for a feature's consumers.
+ * Verifies provisioned queues and runs workers for a feature's consumers.
  */
 @Module({})
-export class JobQueueFeatureModule implements OnApplicationBootstrap {
+export class JobQueueFeatureModule implements OnModuleInit, OnApplicationBootstrap {
     /**
      * Initializes the module with the registered consumers and worker dependencies.
      *
@@ -68,37 +69,48 @@ export class JobQueueFeatureModule implements OnApplicationBootstrap {
     ) {}
 
     /**
-     * Reconciles each queue and starts its worker in the declared transaction mode.
+     * Checks each feature queue before Nest starts any workers at application bootstrap.
      */
-    async onApplicationBootstrap() {
+    async onModuleInit() {
         for (const consumer of this.consumers) {
             try {
                 if (consumer.transactional && consumer.workerOptions.batchSize !== 1) {
-                    throw new SystemException('Transactional consumers require batchSize: 1.');
+                    throw new SystemException('Transactional consumers require batchSize: 1.', {
+                        context: { class: this.constructor.name, method: this.onModuleInit.name },
+                    });
                 }
 
                 if (consumer.name === JOB_QUEUE_DEAD_LETTER) {
                     throw new SystemException('The shared dead-letter queue cannot register a worker.', {
-                        context: { class: this.constructor.name, method: this.onApplicationBootstrap.name },
+                        context: { class: this.constructor.name, method: this.onModuleInit.name },
                     });
                 }
 
-                await provisionJobQueue(this.boss, consumer.name, {
-                    policy: consumer.queueOptions?.policy ?? 'standard',
-                    disableDeadLetter: consumer.queueOptions?.disableDeadLetter ?? false,
-                    notify: true,
+                await verifyJobQueue(this.boss, consumer.name, {
+                    policy: consumer.queueOptions?.policy ?? JOB_QUEUE_PROVISION_DEFAULT_OPTIONS.policy,
+                    disableDeadLetter:
+                        consumer.queueOptions?.disableDeadLetter ??
+                        JOB_QUEUE_PROVISION_DEFAULT_OPTIONS.disableDeadLetter,
+                    notify: JOB_QUEUE_PROVISION_DEFAULT_OPTIONS.notify,
                 });
             } catch (error) {
                 if (!isExceptionOfKind(error, ExceptionKind.DEPENDENCY_UNAVAILABLE) && !isDatabaseUnavailable(error)) {
                     this.errorReporterPort.report(error, {
                         class: this.constructor.name,
-                        method: this.onApplicationBootstrap.name,
+                        method: this.onModuleInit.name,
                     });
                 }
 
                 throw error;
             }
+        }
+    }
 
+    /**
+     * Starts each verified worker in its declared transaction mode.
+     */
+    async onApplicationBootstrap() {
+        for (const consumer of this.consumers) {
             const options = {
                 batchSize: consumer.workerOptions.batchSize,
                 ...JOB_QUEUE_POLLING_CADENCE[consumer.workerOptions.profile],

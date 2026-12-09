@@ -2,7 +2,7 @@
 
 **Kapsam:** İlk AWS production deployment'ı; Terraform, GitHub Actions, deployment otomasyonu ve temel operasyonel güvenlik.
 
-`docs/deployment/1-pre-deployment.md` kapsamındaki hazırlıklar, mevcut CI ve branch korumaları tamamlanmış olmalıdır. Database bootstrap ve migration task'ları, hazırlık planında doğrulanan komutları kullanır.
+`docs/deployment/1-pre-deployment.md` kapsamındaki hazırlıklar, mevcut CI ve branch korumaları tamamlanmış olmalıdır. Operatör rol ve grant SQL'ini CloudShell VPC üzerinden uygular. ECS Migration task'ı ortak migration komutunu çalıştırır.
 
 Kapsamlı canlı ortam, restore/failover, storage ve güvenlik doğrulamaları Post-Deployment Plan'a aittir. İleri AWS security hardening her iki planın da dışında, daha sonraki bağımsız aşamada ele alınır.
 
@@ -33,11 +33,11 @@ Kapsamlı canlı ortam, restore/failover, storage ve güvenlik doğrulamaları P
 
 `infrastructure/` altında `bootstrap/`, sorumluluk bazlı `modules/` ve `environments/production/{foundation,service}/` kullan. Terragrunt veya HCP Terraform ekleme.
 
-| State      | Sorumluluk                                                   |
-| ---------- | ------------------------------------------------------------ |
-| Bootstrap  | State backend, başlangıç IAM/OIDC                            |
-| Foundation | VPC, IAM/KMS/SSM, ECR, PostgreSQL, Redis, S3, audit ve bütçe |
-| Service    | ECS, ALB, CloudFront, autoscaling ve uygulama monitoring     |
+| State      | Uygulayan                                  | Sorumluluk                                                                                                                                                                    |
+| ---------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bootstrap  | İlk kurulumda operatör                     | Terraform state bucket'ı, başlangıç IAM ve GitHub OIDC                                                                                                                        |
+| Foundation | İlk kurulumda operatör                     | Bütçe ve temel audit, VPC, kalıcı RDS, DB bağlantıları için SSM, ECR, ECS cluster, CloudShell erişimi ve ilk Migration task tanımı için gerekli IAM, ağ ve log yapılandırması |
+| Service    | İlk API yayınından itibaren GitHub Actions | Aynı VPC, RDS ve ECS cluster üzerinde API servisi, Redis, uygulama S3 bucket'ı, ALB, CloudFront, autoscaling ve uygulama monitoring                                           |
 
 - State'leri `bootstrap → foundation → service` sırasıyla uygula; teardown ters sırada ilerler, normal teardown bootstrap'ı kapsamaz. State'ler arasında AWS data source'ları ve gerektiğinde SSM üzerinden hassas olmayan ID/ARN/endpoint paylaşımı kullan.
 - S3 remote backend: ayrı state key'leri, varsayılan SSE-S3, versioning, Block Public Access, `use_lockfile=true`, `force_destroy=false`; noncurrent version expiration 30 gün. Mevcut state sürümünü süreye bağlı silme. Özel KMS key veya DynamoDB kullanma.
@@ -48,12 +48,12 @@ Kapsamlı canlı ortam, restore/failover, storage ve güvenlik doğrulamaları P
 ### 1.3. Erişim ve temel güvenlik
 
 - AWS root MFA etkin; root access key, kalıcı AWS access key ve SSH erişimi yok. Least privilege, defense in depth, zero trust, default deny, fail secure, network izolasyonu ve encryption uygula.
-- Terraform, image build, deployment, ECS execution/runtime, migration/bootstrap ve Grafana integration rollerini ayır. OIDC trust ve `iam:PassRole` kapsamını sınırlandır.
+- Terraform, image build, deployment, ECS execution/runtime, Migration task'ı, CloudShell veritabanı operatörü ve Grafana integration rollerini ayır. OIDC trust ve `iam:PassRole` kapsamını sınırlandır.
 - GitHub `production` Environment oluştur; yalnız `main` deployment yapabilsin. Required reviewers ve wait timer kullanma. Deployment job'ını bu Environment'a bağla; OIDC trust'ı repository ve Environment kimliğiyle sınırlandır.
 - Stockholm'de ücretsiz IAM Access Analyzer external access analyzer etkinleştir; ücretli internal/unused analyzer kullanma.
-- Mevcut Repository Ruleset ve required CI status check'in `main` ve `development` için etkin olduğunu doğrula. GitHub Secret Scanning ve Push Protection desteği varsa etkinleştir. GitHub Actions referanslarını tam commit SHA ile sabitle; workflow/job izinlerini minimum kapsamda tut.
+- [Repository Rulesets](1-pre-deployment.md#repository-rulesets) kurallarının `main` ve `development` için etkin olduğunu doğrula. GitHub Secret Scanning ve Push Protection desteği varsa etkinleştir. GitHub Actions referanslarını tam commit SHA ile sabitle; workflow/job izinlerini minimum kapsamda tut.
 
-## 2. Foundation
+## 2. AWS altyapısı
 
 ### 2.1. Network
 
@@ -63,13 +63,13 @@ Kapsamlı canlı ortam, restore/failover, storage ve güvenlik doğrulamaları P
 ### 2.2. Secret management ve IAM
 
 - SSM Standard Parameter Store kullan: hassas olmayan değerler `String`, hassas değerler `SecureString`; AWS-managed `aws/ssm` KMS key. Secrets Manager ve özel KMS key oluşturma. IAM erişimini gerekli parameter ARN'leriyle sınırlandır; AWS-managed key ayrı key policy izolasyonu sağlamaz.
-- Infrastructure pipeline, database kullanıcı şifrelerini yalnız parametre yoksa kriptografik güvenli rastgele 32 karakter olarak üretir ve servis karakter kısıtlarına uyar. Mevcut şifreleri koru. Harici servis credential'larını bir defaya mahsus güvenli şekilde SSM'e ekle.
+- İlk `foundation` apply, RDS oluşturulmadan önce eksik yönetici parolasını üretip SSM’e kaydeden hazırlığı çağırır. RDS hazır olduğunda uygulama rolleri için eksik bağlantı URL'lerini SSM `SecureString` olarak oluştur. Migration ve runtime için ayrı writer URL'leri, replica için reader URL'si kullan. Her rol için servis kısıtlarına uyan kriptografik güvenli rastgele 32 karakterlik parola üret. Mevcut secret'ları koru. Operatör URL'lerdeki parolaları RDS üzerinde rollerine atar. Harici servis credential'larını bir defaya mahsus güvenli şekilde SSM'e ekle.
 - Secret değerleri Git, image, log, state veya saved plan'a yazılmaz. `ephemeral.aws_ssm_parameter` ve RDS `master_password_wo` kullan. Rotation yapılmadığı sürece write-only version değerleri sabit kalır. IaC yalnız gerekli referansları yönetir. Credential rotation ve rotation workflow'u kapsam dışıdır.
-- ECS secret injection execution role, gerektiğinde runtime retrieval task role ile yapılır; her container'a yalnız ilgili secret referanslarını ver. Bootstrap master kimliği runtime/migration'a verilmez.
+- ECS execution role ilgili SSM bağlantı URL'sini container'a aktarır. Migration task'ına yalnız `app_migration`, API'ye `app_runtime` ve varsa `app_replica` URL'sini ver. Yönetici parolasına erişimi altyapı kurulumu ve yetkili veritabanı operatörüyle sınırlandır.
 
 ### 2.3. ECR, audit ve kaynak korumaları
 
-- Production image repository'lerinde immutable tag ve Basic Scanning scan-on-push etkinleştir; Enhanced Scanning/Inspector kullanma. CloudTrail temel audit'i, bütçe ve anomaly kontrollerini kur.
+- Production ECR deposunda immutable tag ve Basic Scanning scan-on-push etkinleştir; Enhanced Scanning/Inspector kullanma. CloudTrail temel audit'i, bütçe ve anomaly kontrollerini kur.
 - Normal in-place update ve stateless replacement otomatik uygulanabilir. PostgreSQL cluster, üç Redis replication group ve kalıcı veri içeren S3 bucket gibi korunan kaynakların otomatik delete/replacement işlemlerini engelle.
 - Saved plan JSON (`terraform show -json`) içindeki `resource_changes[].change.actions` alanında `delete` içeren işlemleri (her iki replacement sırası dahil) tespit et; normal apply öncesinde dur. [Terraform JSON plan formatı](https://developer.hashicorp.com/terraform/internals/json-format).
 - Genel `prevent_destroy` politikası veya genel amaçlı otomatik database replacement/restore mekanizması oluşturma. Ayrı manuel teardown akışında gerekli yedekleri doğrula, korumaları kontrollü kaldır; gerçek replacement gerektiğinde restore ve veri doğrulaması tamamlanmadan eski kaynağı silme.
@@ -78,10 +78,10 @@ Kapsamlı canlı ortam, restore/failover, storage ve güvenlik doğrulamaları P
 
 RDS for PostgreSQL Multi-AZ DB Cluster: üç farklı AZ'de bir writer ve iki okunabilir reader, automatic failover. Ayrı read replica oluşturma. Semisynchronous replication kullan; reader lag kabul edilir.
 
-- `DATABASE_URL`: writer endpoint; yazma, transaction, tutarlılık/güvenlik gerektiren okumalar, cacheable queries ve pg-boss.
-- `DATABASE_REPLICA_URL`: ortak reader endpoint; yalnız lag toleranslı presentation reads. Sorguları instance endpoint'lerine yönlendirme. Failover sonrası aynı endpoint'lerle kopan bağlantıları yeniden kur.
+- `DATABASE_URL`: API için `app_runtime`, Migration task'ı için `app_migration` ile writer endpoint. API bu bağlantıyı yazma, transaction, tutarlılık veya güvenlik gerektiren okumalar, cacheable queries ve pg-boss için kullanır.
+- `DATABASE_REPLICA_URL`: API için `app_replica` ile ortak reader endpoint; yalnız lag toleranslı presentation reads. Sorguları instance endpoint'lerine yönlendirme. Failover sonrası aynı endpoint'lerle kopan bağlantıları yeniden kur.
 - Encryption at rest, backup/PITR ve deletion protection etkin olsun. Ayrı `app_migration`, `app_runtime`, `app_replica` rolleri kullan ve parola doğrulamasını zorunlu kıl. Runtime'a DDL/master yetkisi verme.
-- İlk deployment'ta ECS → RDS bağlantıları private ağ içinde TLS olmadan kurulur. DB cluster parameter group'ta `rds.force_ssl=0` ayarla. ECS ve yetkili one-off task'ların security group'ları dışından PostgreSQL portuna erişim verme. [AWS RDS PostgreSQL bağlantı ayarları](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html)
+- İlk deployment'ta ECS → RDS bağlantıları private ağ içinde TLS olmadan kurulur. DB cluster parameter group'ta `rds.force_ssl=0` ayarla. PostgreSQL portuna yalnız API, Migration task'ı ve operatör CloudShell VPC security group'larından erişim ver. [AWS RDS PostgreSQL bağlantı ayarları](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html)
 
 | Parametre                                       | Değer                                |
 | ----------------------------------------------- | ------------------------------------ |
@@ -99,7 +99,7 @@ RDS for PostgreSQL Multi-AZ DB Cluster: üç farklı AZ'de bir writer ve iki oku
 
 ### 2.5. Redis
 
-Node-based ElastiCache Redis OSS; Valkey kullanma. Pre-Deployment Plan ile uyumlu, AWS destekli en güncel stabil engine sürümünü deployment öncesi doğrula (hazırlık hedefi 7.1).
+İlk API yayınında `service` state’i ile node-based ElastiCache Redis OSS kur; Valkey kullanma. Pre-Deployment Plan ile uyumlu, AWS destekli en güncel stabil engine sürümünü deployment öncesi doğrula (hazırlık hedefi 7.1).
 
 - Cache, session ve rate limiting için üç bağımsız replication group; her grupta bir primary ve farklı AZ'de replica (`cache.t4g.micro`, toplam altı node; node başına 2 burstable vCPU ve 512 MiB RAM). Multi-AZ ve Automatic Failover etkin; cluster mode disabled, DB 0. Yalnız primary endpoint üzerinden okuma/yazma; reader endpoint kullanılmaz.
 - Encryption at rest ve ayrı key namespace'leri kullan. İlk deployment'ta ECS → ElastiCache bağlantıları private ağ içinde TLS ve Redis kimlik doğrulaması olmadan kurulur. ElastiCache security group'unda Redis portuna yalnız uygulama ECS security group'undan erişim ver. AWS'de `AUTH` ve RBAC, aktarım şifrelemesi gerektirir. [ElastiCache AUTH](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html) · [ElastiCache RBAC](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html)
@@ -124,6 +124,8 @@ Node-based ElastiCache Redis OSS; Valkey kullanma. Pre-Deployment Plan ile uyuml
 
 ### 2.7. S3 asset bucket
 
+Uygulamanın asset bucket’ını ilk API yayınında `service` state’i oluşturur.
+
 - Private, environment bazlı S3 Standard bucket; Block Public Access, encryption, versioning. Bucket yalnız CDN üzerinden sunulabilir dosyaları içerir; hassas dosyalar ayrı private bucket'ta tutulmalı.
 - Doğrudan S3 presigned upload (maksimum 5 dakika); URL ve signed header'ları değiştirme. ECS task role yetkilerini gerçek storage operasyonları ve gerekli prefix'lerle sınırlandır; conditional write/overwrite korumasını multipart ve copy işlemlerini bozmadan doğrula.
 - CORS: gerçek frontend origin allowlist, `PUT`, upload sözleşmesindeki header'lar, exposed `ETag`, preflight max age 300s.
@@ -140,24 +142,19 @@ Node-based ElastiCache Redis OSS; Valkey kullanma. Pre-Deployment Plan ile uyuml
 
 ## 3. Release altyapısı
 
-İlk migration başarıyla tamamlanana ve ilk deployment doğrulanana kadar API trafiğini açma.
+İlk Migration task tanımı `foundation` apply sırasında kaydedilir. İlk `service` apply işlemini, operatör veritabanı hazırlığını tamamladıktan sonra deployment workflow’u yapar.
 
 ### 3.1. Container images
 
 - ECS Fargate Linux ARM64; API ve pg-boss worker aynı service/task içinde. AWS production kapasitesini lokal/CI configuration'ına taşıma; ölçülmüş ihtiyaç olmadan kaynakları büyütme. NestJS production ve ayrı migration image'ını aynı commit'ten üret. Lokal production rehearsal ve gelecekteki AWS development aynı production-grade image yapısını kullanır.
 - Collector ve Fluent Bit image/configuration'larını mevcut hazırlık planına uygun kullan. Container'ları non-root çalıştır; gereksiz Linux capabilities kaldır, uygulama ve sidecar uyumluluğunu doğrula.
-- Commit SHA tag, immutable SHA256 digest kullan; uygun mevcut image'ı yeniden kullan. ECR cleanup: untagged image 7 gün, aktif ve önceki 5 başarılı release hedefini koru; lifecycle policy'nin aktif veya rollback digest'lerini silmediğini doğrula.
+- Foundation’ın hazırladığı ECR release deposunda her imajı türü ve tam commit SHA’sıyla etiketle (ör. `migration-<sha>`). ECS revision’larında immutable digest kullan. Build adımı aynı etiketi bulursa digest’i kullanır, eksik imajı derleyip yükler. ECR cleanup: untagged image 7 gün, aktif ve önceki 5 başarılı release hedefini koru; lifecycle policy'nin aktif veya rollback digest'lerini silmediğini doğrula.
 
-### 3.2. Database bootstrap ve migration task'ları
+### 3.2. PostgreSQL erişimi ve Migration task'ı
 
-Hazırlık planındaki [migration image](1-pre-deployment.md#11-migration-image) ile iki ayrı one-off ECS task oluştur. Her biri ayrı least-privilege execution/task role, gerekli secret erişimi ve private ağ kullanır. PostgreSQL bağlantılarında parola doğrulaması kullan.
-
-| One-off ECS task                            | Yetki           | Görev / çalıştırılma zamanı                                                                                                                                                                                                                                          |
-| ------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Database Bootstrap (`npm run db:bootstrap`) | RDS master      | İlk kurulumda ve rol/yetki değişikliklerinde database rolleri (`app_migration`, `app_runtime`, `app_replica`) ve grant'leri idempotent olarak hazırla; mevcut şifreleri ve verileri değiştirme. Migration nesnelerine gerekli default privileges/grant'leri tanımla. |
-| Migration (`npm run migrate`)               | `app_migration` | Her release öncesinde ortak migration komutunu çalıştır; başarısızlıkta release'i durdur.                                                                                                                                                                            |
-
-- `npm run migrate`: `db:migrate → job-queue:migrate → job-queue:doctor → job-queue:provision`. Herhangi bir hata release'i durdurur. Runtime otomatik schema migration veya queue provisioning yapmaz. RDS master credential yalnız yetkili bootstrap/yönetim işlemlerinde kullanılır.
+- Yetkili operatör, RDS VPC'sinde NAT erişimli private subnet ve ayrı security group ile CloudShell VPC oturumu açar. Aynı VPC'deki RDS writer'a `psql` üzerinden bağlanır. Rol kurulumu, parola ataması ve nesne grant'leri bu oturumdan yapılır. [Operatör kılavuzu](postgresql/README.md) · [AWS CloudShell VPC](https://docs.aws.amazon.com/cloudshell/latest/userguide/using-cshell-in-vpc.html)
+- Terraform, [migration image](1-pre-deployment.md#11-migration-image) için bir standalone Fargate task definition, private ağ erişimi ve gereken IAM izinlerini kurar. Container, SSM'den aldığı writer URL'siyle `app_migration` olarak `npm run db:migrate:init` çalıştırır. Migration task'ını ilk sürümde operatör ECS konsolundan, sonraki sürümlerde deployment workflow'u `ecs:RunTask` ile başlatır. Deployment yetkisini ilgili cluster, Migration task definition ve gereken `iam:PassRole` izinleriyle sınırlandır.
+- Başarı için ECS task'ının durmasını ve Migration container'ının exit code `0` vermesini bekle. Task başlatma hatası, eksik exit code veya başarısız migration API rollout'unu durdurur. [ECS RunTask](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_RunTask.html) · [ECS tasks-stopped](https://docs.aws.amazon.com/cli/latest/reference/ecs/wait/tasks-stopped.html)
 - Initial root için ayrı task veya migration adımı yoktur. Önceden onaylanan NestJS startup davranışı: root yoksa belirlenmiş e-posta adresine mevcut invitation akışıyla davet gönder; single-root unique constraint ve idempotency korunur. Yeni root oluşturma/recovery tasarımı bu planın kapsamı dışındadır.
 - One-off task: 0,5 vCPU (`cpu: 512`), 1.024 MiB RAM. Log forwarding dahil kapasiteyi doğrula (Bölüm 4.2).
 
@@ -312,17 +309,18 @@ Terraform AWS altyapısı, ECS service, task template (CPU/RAM/container configu
 
 ### 4.1. CI/CD configuration
 
-Mevcut CI ve branch stratejisini koru; yeni CI/test pipeline oluşturma. Infrastructure ve application workflow'larını ayır. Production deployment yalnız başarılı CI sonrası release kapsamındaki `main` push event'iyle otomatik başlar; merge sonrası ek manuel onay yoktur.
+Mevcut CI ve branch stratejisini koru; yeni CI/test pipeline oluşturma. Infrastructure ve application workflow’larını ayır. İlk production deployment'ını Bölüm 5'e göre tamamladıktan sonra release kapsamındaki bir `main` push'u, aynı commit için CI başarılı olduğunda otomatik production deployment başlatır. Normal release'ler için merge sonrası ek manuel onay yoktur.
 
-| Tetikleyici                                  | CI    | Deployment                                                         |
-| -------------------------------------------- | ----- | ------------------------------------------------------------------ |
-| `development` push                           | Evet  | Hayır                                                              |
-| `main` push                                  | Evet  | Başarılı CI ve release kapsamındaki değişiklikler sonrası otomatik |
-| `development` veya `main` hedefli PR         | Evet  | Hayır                                                              |
-| `development` veya `main` üzerinde manuel CI | Evet  | Hayır                                                              |
-| Diğer branch'ler / PR hedefleri              | Hayır | Hayır                                                              |
+| Tetikleyici                            | CI              | Deployment                                                                                  |
+| -------------------------------------- | --------------- | ------------------------------------------------------------------------------------------- |
+| `development` push                     | Path eşleşirse  | Hayır                                                                                       |
+| `main` push                            | Path eşleşirse  | İlk yayın tamamlandıktan sonra başarılı CI ve release kapsamındaki değişikliklerle otomatik |
+| `development` veya `main` hedefli PR   | Path eşleşirse  | Hayır                                                                                       |
+| Herhangi bir branch üzerinde manuel CI | Evet            | Hayır                                                                                       |
+| `main` üzerinde manuel deployment      | Başarılı olmalı | İlk API yayını veya normal production deploy                                                |
+| Diğer push ve PR hedefleri             | Hayır           | Hayır                                                                                       |
 
-- Çalışma branch'i → PR → `development` → production image ile lokal doğrulama → PR → `main`. Branch isimlendirme zorunluluğu yok. Korunan branch'lerde doğrudan push yasak, PR ve başarılı CI zorunlu, bağımsız reviewer onayı zorunlu değil. Mevcut `npm run audit` (`audit-ci`) CI ve pre-push kontrolünü koru.
+- Çalışma branch'i → PR → `development` → production image ile lokal doğrulama → PR → `main`. Korunan branch'lere yalnızca PR ile merge edilir. CI sonuçlarını merge yetkisine sahip kişi değerlendirir. Mevcut `npm run audit` (`audit-ci`) CI ve pre-push kontrolünü koru.
 - Native branch/path filtrelerini ve Terraform plan/apply mekanizmasını kullan; docs-only değişiklikler release tetiklemez. Özel değişiklik tespit veya latest-wins kodu geliştirme.
 - `terraform fmt -check`, `terraform validate`; başarılı CI sonrası saved plan → Bölüm 2.3'teki plan kontrolü → otomatik apply. Yalnız değişen kaynakları güncelle. Scheduled drift detection/remediation workflow oluşturma.
 - Aynı branch için bir seferde tek pipeline run; farklı branch'ler birbirini kilitlemez. Production değişikliği yapan infrastructure, migration, application release, rollback ve teardown akışları ortak `production` concurrency grubunu kullanır; tüm mutating aşamalar bitene kadar kilit korunur. Ek locking kodu geliştirme.
@@ -335,6 +333,7 @@ concurrency:
 ```
 
 - Native kuyruk: aynı grupta bir çalışan ve en fazla 100 bekleyen run; sıra kuyruğa giriş zamanına göre, commit sırası garantisi yoktur. [GitHub concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+- CI'ın branch bazlı `cancel-in-progress: true` ayarı korunur. Production workflow'u çalışırken yeni bir release kuyruğa girer. Manuel iptal veya timeout olursa GitHub workflow durumu ECS task'ının durduğunu göstermez. Yeni migration başlatmadan önce önceki task'ın durduğunu doğrula.
 - `agent/data-and-state.md` için geliştirme kuralı: Drizzle schema değişikliklerini rolling deployment ve rollback ile uyumlu aşamalara böl (expand/contract). Migration'ları Drizzle ile üret, manuel yazma; eski sürümün ihtiyaç duyduğu schema'yı uyumlu release tamamlanmadan kaldırma. Gerekli backfill ayrı değerlendirilir. Ek expand/contract otomasyonu geliştirme.
 
 ### 4.2. Telemetry configuration
@@ -395,7 +394,7 @@ Production için ayrı Grafana Cloud Access Policy token'larını ilgili stack i
 
 - Sürekli çalışan ECS service'te NestJS, Collector ve Fluent Bit `essential: true` (varsayılan); container restart policy disabled (varsayılan). `restartAttemptPeriod` yapılandırma. Herhangi bir essential container durursa ECS task kapanır ve service yeni task başlatır. Grafana'nın erişilebilirliğini container health check şartı yapma; harici telemetry kesintisi tek başına task replacement tetiklememeli.
 - Native ECS dependency mekanizmasıyla Fluent Bit → Collector → NestJS startup sırası ve ters shutdown sırası sağlanır. NestJS kapanış süresi için Bölüm 3.4'ü uygula; Collector varsayılan `stopTimeout: 30s`, Fluent Bit `Grace: 60s`, `stopTimeout: 70s` ve `storage.backlog.flush_on_shutdown: on`. Native best-effort kapanış kullan; tüm persistent backlog'un teslim edilmesini garanti etme.
-- Database bootstrap ve migration one-off task'larında aynı Fluent Bit log-router configuration/image ile Grafana Loki'ye log gönder; OTel Collector çalıştırma. İşlem container'ı essential; log-router non-essential ve native shutdown ordering ile işlem bitince kapanır. Pipeline sonucu işlem container'ının exit code'una dayanır. Bölüm 3.2'deki 0,5 vCPU / 1024 MiB one-off task bütçesini log driver dahil doğrula.
+- Migration task'ında tek sidecar olarak aynı Fluent Bit log-router configuration/image ile Grafana Loki'ye log gönder. Migration container'ı essential, log router non-essential olur ve native shutdown ordering ile kapanır. Bölüm 3.2'deki 0,5 vCPU / 1024 MiB task bütçesini log driver dahil doğrula.
 - Fluent Bit diagnostic loglarını recursive logging oluşturmadan desteklenen native yöntemle ilet; seçilen image desteğini doğrula. Ayrı internal metrics pipeline veya monitoring endpoint'i kurma.
 - Retry edilebilir hatalarda exponential backoff ve jitter ile sınırsız retry; non-retryable hatalarda normal hata davranışı. Farklı jitter algoritmaları ve sunucu retry talimatları nedeniyle bileşenlerin gerçek bekleme süreleri eşit olmayabilir. Bu politika SDK veya business retry davranışını değiştirmez. Kuyruk dolması, kalıcı hata veya task kaldırılması halinde gönderilmemiş telemetry kaybı kabul edilir. Task-local disk task değişiminden sonra kalıcı değildir; EFS, S3 telemetry arşivi, harici durable queue veya custom retry/shutdown mekanizması oluşturma.
 
@@ -408,14 +407,35 @@ Production için ayrı Grafana Cloud Access Policy token'larını ilgili stack i
 
 ## 5. İlk deployment
 
-- `development` sürümünü production image ile lokal doğrula; PR ve mevcut CI başarılı olduktan sonra `main` üzerinden otomatik production release başlat.
-- Release akışı: başarılı CI → production concurrency → gerekli image build/publish ve Terraform plan/apply → gerekiyorsa database bootstrap → one-off migration/provisioning (exit code 0) → ECS rolling deployment → hedef task revision ve deployment başarısı doğrulaması.
+1. **Operatör, kendi bilgisayarında.** CI’ı geçen ilk `main` commit’inin temiz checkout’undan çalış. AWS IAM Identity Center kurulum profilini seç (`export AWS_PROFILE=<profil>`, `aws sso login`). Lokal AWS CLI, Terraform ve Linux ARM64 imaj üretebilen Docker Buildx gerekir. Repository kökünden planlanan Terraform giriş noktalarını çalıştır:
+
+    ```sh
+    terraform -chdir=infrastructure/bootstrap init
+    terraform -chdir=infrastructure/bootstrap apply
+    # Bootstrap yapılandırmasını oluşturulan S3 backend’e geçir.
+    terraform -chdir=infrastructure/bootstrap init -migrate-state
+    terraform -chdir=infrastructure/environments/production/foundation init
+    terraform -chdir=infrastructure/environments/production/foundation apply
+    ```
+
+2. **Foundation apply ilk migration’ı hazırlar.** Bütçe kontrollerinden sonra ağ, RDS, rol bağlantı URL’leri, ECR ve ECS cluster hazırlanır. Terraform’un çağırdığı lokal build adımı, aynı AWS profiliyle ECR’a giriş yapar. İlk commit için root Dockerfile’ın `migration` target’ını ve `docker/fluent-bit/` context’ini `linux/arm64` için build edip ECR’a push eder. Terraform iki digest, migration writer URL’sinin SSM referansı ve Fluent Bit’in Loki ayarlarıyla ilk task revision’ını kaydeder. İlk revision aynı SHA’ya bağlı kalır. Sonraki release imajları ve revision’ları CD’ye aittir.
+3. **Operatör, CloudShell VPC’de.** `psql` ile RDS writer’a yönetici olarak bağlan. [01-before-migration.sql](postgresql/01-before-migration.sql) içeriğini çalıştır ve rollere SSM’deki bağlantı parolalarını `\password` ile ata.
+4. **Operatör, ECS konsolunda.** **Task definitions → Migration revision → Run task** ile ilk task’ı production cluster, private subnet ve Migration security group ile başlat. Container `npm run db:migrate:init` çalıştırır. Task durduğunda Migration container’ının exit code’u `0` olmalı.
+5. **Operatör, CloudShell VPC’de.** Aynı writer üzerinde [02-after-migration.sql](postgresql/02-after-migration.sql) içeriğini çalıştır. Runtime rolünün writer erişimini ve replica rolünün reader üzerindeki izinlerini doğrula. [PostgreSQL operatör adımları](postgresql/README.md)
+6. **Operatör, GitHub Actions’ta.** **Deployment → Run workflow** üzerinden `main` için ilk yayın modunu seç. Bu seçim SQL işlemlerinin tamamlandığını bildirir. Workflow, ilk başarılı production yayını henüz yokken bu modu kabul eder. CI’ı geçen workflow commit’i ile çalıştırılan ECS task revision’ındaki migration imajının commit’i eşleşmeli ve o task başarıyla bitmiş olmalı. Eşleşme veya başarı doğrulanamıyorsa yayını durdur.
+7. **GitHub Actions ilk API yayınını yapar.** Manuel migration sonucunu kullanır, aynı commit’in Fluent Bit digest’ini alır, API (`production` target) ve Collector imajlarını yayınlar. `service` state’ini uygular, API’yi mevcut RDS’e bağlar ve ECS revision ile ALB sağlığını doğrular. Sonraki otomatik yayınlara geçiş için GitHub’daki ilk başarılı production deployment kaydını kullan. İlk yayın modu sonraki deploy’larda migration atlamak için kullanılamaz.
+
+### Sonraki release'ler
+
+- Başarılı `main` CI sonrasında production deploy tetiklendiğinde GitHub Actions, ortak production concurrency grubu içinde o commit’in mevcut ECR digest’lerini kullanır ve yalnızca eksik imajları yayınlar. Gerekli altyapı değişikliklerini uygular ve release’in Migration task revision’ını kaydeder.
+- **Her production deploy’da** workflow ECS üzerinden `npm run db:migrate:init` çalıştırır. Migration path filtresi veya Git diff kontrolü ekleme. Drizzle kayıtlı geçmişe göre bekleyen migration’ları uygular. Ardından pg-boss migrate ve queue provisioning çalışır. İmajın ECR’da mevcut olması bu adımı atlatmaz. CI/E2E yalnızca geçici PostgreSQL servisini kullanır.
+- Migration container’ı exit code `0` verince workflow API servisini yeni revision’a geçirir ve ECS/ALB sağlığını doğrular. Yeni nesneler ayrıca yönetici grant’i gerektiriyorsa release’i o noktada beklet; operatör CloudShell’de writer üzerinde grant’i uygulayıp doğruladıktan sonra aynı release’in API yayını devam eder.
 - Terraform veya migration hatasında pipeline'ı durdur; otomatik tersine apply veya database downgrade yapma. ECS Circuit Breaker önceki başarılı revision'a otomatik döner. Uygulama rollback için önceki uyumlu revision/digest kullanılabilir; ilk release başarısızsa trafik açılmaz.
 - Özel smoke test, smoke-test rollback veya release kayıt altyapısı oluşturma. AWS ECS/ALB health check, Circuit Breaker ve hedef revision doğrulamasını kullan; release geçmişi GitHub Actions, ECS ve ECR'nin mevcut kayıtlarında tutulur.
 - Production trafiği açılmadan Bölüm 1'deki nihai maliyet, Bölüm 2'deki engine/storage kombinasyonları, Bölüm 3'teki task definition, pool/connection kapasitesi ve health kontrolleri, Bölüm 4'teki telemetry configuration uyumluluğu doğrulanmış olmalı. Sayısal limitler başlangıç kapasitesidir, OOM olmayacağı garantisi değildir.
 
 ### Tamamlanma kriterleri
 
-- Terraform state ve altyapı yönetilebilir; yalnız `main` release alır. Bootstrap, migration, hedef ECS revision ve native deployment kontrolleri başarılı; HTTPS ingress, temel güvenlik ve telemetry forwarding etkin.
+- Terraform state ve altyapı yönetilebilir; yalnız `main` release alır. Operatörün rol kurulumu, migration, API bağlantı yetkileri, hedef ECS revision ve native deployment kontrolleri başarılı; HTTPS ingress, temel güvenlik ve telemetry forwarding etkin.
 - Kapsamlı canlı ortam CPU/RAM, startup, migration, worker/pool saturation, telemetry kesintisi, HTTP/job shutdown, restore/failover/reconnect, storage (#19) ve güvenlik doğrulamaları Post-Deployment Plan kapsamında yapılır. Lokal doğrulama gerçek AWS davranışlarının tamamını kapsamaz.
 - Test ve doğrulamalar tamamlandığında ücretli kaynaklar kredi sınırı içinde kontrollü kaldırılabilmeli; gerekli verilerin yedeği doğrulanmalı ve bootstrap state korunmalı.

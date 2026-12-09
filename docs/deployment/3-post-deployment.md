@@ -7,8 +7,9 @@ Pre-Deployment ve Deployment Plan kapsamındaki çalışmalar tamamlanmış olma
 ## 1. Infrastructure Verification
 
 - Terraform state ile gerçek AWS kaynaklarının uyumluluğunu kontrol et. ECS task definition ve desired count için belirlenen ownership ayrımını dikkate al.
+- İlk production yayınının GitHub Actions kaydını, aynı commit için operatörün başlattığı başarılı ECS Migration task’ıyla eşleştir. Sonraki production yayınlarında migration’ı workflow’un başlattığını ve API güncellemesinin Migration container’ının başarılı çıkışından sonra gerçekleştiğini mevcut ECS ve GitHub kayıtlarından doğrula.
 - AWS kaynaklarının network, AZ dağılımı, routing ve servis configuration'larının Deployment Plan ile uyumunu doğrula.
-- IAM yetkilerini, SSM secret injection, PostgreSQL parola doğrulamasını ve PostgreSQL ile Redis için private ağ erişim sınırlarını doğrula.
+- IAM yetkilerini, SSM secret injection, PostgreSQL parola doğrulamasını ve PostgreSQL ile Redis için private ağ erişim sınırlarını doğrula. RDS yönetici bağlantısının yetkili CloudShell VPC operatörüne ayrıldığını ve CI/CD'nin yalnız Migration task'ını başlatabildiğini kontrol et. [Deployment Plan, bölüm 3.2](2-deployment.md#32-postgresql-erişimi-ve-migration-taskı)
 - DNS, ACM sertifikaları, CloudFront origin bağlantıları ve doğrudan origin erişim kısıtlamalarını kontrol et.
 - ALB → NestJS target group ve health check protokollerinin `HTTP` olduğunu doğrula. Target portuna yalnız ALB security group'undan erişilebildiğini ve ECS container health check'inin HTTP loopback bağlantısını kurduğunu kontrol et. ALB'nin `/api/health/live` üzerinden `204` alıp task'ları healthy olarak işaretlediğini doğrula.
 
@@ -17,7 +18,7 @@ Pre-Deployment ve Deployment Plan kapsamındaki çalışmalar tamamlanmış olma
 ### Telemetry
 
 - OpenTelemetry Collector ve Fluent Bit üzerinden Grafana Cloud'a metrics, traces ve logs iletimini doğrula.
-- Log/trace correlation, bootstrap ve migration task logları, sidecar diagnostic logları ve Sentry exception tracking'i kontrol et.
+- Log/trace correlation, Migration task logları, sidecar diagnostic logları ve Sentry exception tracking'i kontrol et.
 - AWS servis metriklerinin Grafana Cloud'a aktarıldığını doğrula.
 
 ### Dashboards
@@ -45,7 +46,7 @@ Mevcut dashboard'ları yeniden kullan; eksik olanları tamamla.
 
 - `/api/health/live`, `/api/health/ready` ve `/api/health/status` endpoint'lerini doğrula.
 - Initial root invitation, email delivery, activation ve login akışını tamamla.
-- PostgreSQL writer/reader bağlantıları üzerinden temel yazma ve okuma işlemlerini doğrula.
+- API'nin writer'a `app_runtime` ile bağlandığını ve temel yazma, transaction ve pg-boss işlemlerini yapabildiğini doğrula. Reader bağlantısı kullanıldığında API'nin `app_replica` ile yalnız izinli nesneleri okuduğunu kontrol et.
 - Birden fazla ECS task arasında authentication, session, cache invalidation ve rate-limit davranışlarını kontrol et.
 - Gerçek client IP tespitini ve sahte `X-Forwarded-For` header'ıyla rate-limit bypass yapılamadığını doğrula.
 - pg-boss job publishing, consumption ve email delivery akışlarını doğrula.

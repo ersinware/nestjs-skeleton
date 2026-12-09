@@ -68,7 +68,7 @@ type StorageProviderError = {
  * @returns Whether the operation failed due to storage unavailability.
  */
 export function isStorageUnavailable(error: unknown): boolean {
-    for (let current = error; typeof current === 'object' && current !== null; ) {
+    for (let current = error; typeof current === 'object' && current !== null;) {
         const providerError = current as StorageProviderError;
 
         if (

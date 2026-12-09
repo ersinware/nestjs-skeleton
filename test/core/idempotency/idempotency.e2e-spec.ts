@@ -135,7 +135,11 @@ describe('PostgreSQL request idempotency', () => {
 
     afterEach(async () => {
         try {
-            await database?.execute(sql`DROP TABLE IF EXISTS public.idempotency_probe`);
+            try {
+                await module?.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT).deleteQueue(queueName);
+            } finally {
+                await database?.execute(sql`DROP TABLE IF EXISTS public.idempotency_probe`);
+            }
         } finally {
             await module?.close();
         }

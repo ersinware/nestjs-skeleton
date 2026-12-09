@@ -1,26 +1,16 @@
-# Inputs shared by the development and production builds.
+# Inputs required by the API and migration build targets.
 **
-!src/
+!drizzle/*.sql
+!drizzle/meta/_journal.json
+!src/**/*.ts
+!drizzle.config.ts
 !nest-cli.json
 !package.json
 !package-lock.json
 !tsconfig.build.json
 !tsconfig.json
 
-# Exclude tests and local credentials even inside the source tree.
-**/.aws
-**/.git
+# Exclude tests and nested dependencies inside the source tree.
 **/node_modules
-**/.ssh
-**/.env
-**/.env.*
-**/*.key
-**/.npmrc
-**/*.p12
-**/*.pem
-**/*.pfx
-**/*.ppk
-**/.secrets
 **/*.spec.ts
 **/*.test.ts
-**/.vars

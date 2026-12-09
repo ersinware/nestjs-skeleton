@@ -310,6 +310,44 @@ describe('eslint.config.mjs', () => {
                     'boundaries/dependencies',
                 ]);
             });
+
+            it.each([
+                ['src/db-migrate.cli.ts', 'src/core/config'],
+                ['src/db-migrate.cli.ts', 'src/core/observability/logger'],
+                ['src/db-migrate.cli.ts', 'src/shared/exception'],
+                ['src/pg-boss-provision.cli.ts', 'src/core/config'],
+                ['src/pg-boss-provision.cli.ts', 'src/core/job-queue'],
+                ['src/pg-boss-provision.cli.ts', 'src/shared/domain/admin'],
+                ['src/pg-boss-provision.cli.ts', 'src/shared/domain/user'],
+                ['src/pg-boss-provision.cli.ts', 'src/module/admin/domain/job/admin-job-queue.enum'],
+                ['src/pg-boss-provision.cli.ts', 'src/module/user/domain/job/user-job-queue.enum'],
+            ])('allows migration CLI %s to import %s', async (filePath, target) => {
+                expect(await lintSource(filePath, `import '${target}';`)).toEqual([]);
+            });
+
+            it.each([
+                ['src/db-migrate.cli.ts', 'src/core/job-queue'],
+                ['src/db-migrate.cli.ts', 'src/module/admin/domain/job/admin-job-queue.enum'],
+                ['src/pg-boss-provision.cli.ts', 'src/module/admin/shared/admin-audit'],
+                ['src/pg-boss-provision.cli.ts', 'src/module/admin'],
+                ['src/core/http/probe.ts', 'src/db-migrate.cli'],
+                ['src/core/http/probe.ts', 'src/pg-boss-provision.cli'],
+            ])('denies %s access to %s around migration CLI boundaries', async (filePath, target) => {
+                expect(await lintSource(filePath, `import '${target}';`)).toEqual(['boundaries/dependencies']);
+            });
+
+            it.each([
+                ['db-migrate', 'pg-boss-provision'],
+                ['pg-boss-provision', 'db-migrate'],
+            ])('allows the %s CLI spec to import its own CLI file only', async (name, other) => {
+                expect(await lintSource(`src/${name}.cli.spec.ts`, `import 'src/${name}.cli';`)).toEqual([]);
+                expect(await lintSource(`src/${name}.cli.spec.ts`, `import 'src/${other}.cli';`)).toEqual([
+                    'boundaries/dependencies',
+                ]);
+                expect(await lintSource(`src/${other}.cli.ts`, `import 'src/${name}.cli';`)).toEqual([
+                    'boundaries/dependencies',
+                ]);
+            });
         });
 
         describe('import graph integrity', () => {

@@ -30,7 +30,7 @@ describe('JobQueueFeatureModule', () => {
         | ((jobs: PgBossJob<Job>[], transaction: Db) => Promise<void>);
 
     let /**
-         * Captures queue provisioning requests.
+         * Detects any attempt to create a queue.
          */
         createQueue: Mock<PgBoss['createQueue']>,
         /**
@@ -38,7 +38,7 @@ describe('JobQueueFeatureModule', () => {
          */
         getQueue: Mock<PgBoss['getQueue']>,
         /**
-         * Captures changes to stale queue settings.
+         * Detects any attempt to change a queue.
          */
         updateQueue: Mock<PgBoss['updateQueue']>,
         /**
@@ -98,6 +98,7 @@ describe('JobQueueFeatureModule', () => {
             data: { aggregateId: 'account', deliveryId: `delivery-${id}` },
             expireInSeconds: 60,
             heartbeatSeconds: null,
+            retryCount: 0,
             signal: new AbortController().signal,
         };
     }
@@ -119,12 +120,23 @@ describe('JobQueueFeatureModule', () => {
             notify: true,
             deadLetter: JOB_QUEUE_DEAD_LETTER,
             deferredCount: 0,
+            blockedCount: 0,
             queuedCount: 0,
             readyCount: 0,
             activeCount: 0,
             failedCount: 0,
             totalCount: 0,
+            completedDelta: 0,
+            failedDelta: 0,
+            createdDelta: 0,
+            deltaSeconds: null,
+            deltaOn: null,
+            waitBins: null,
+            runBins: null,
+            readyOldestSeconds: null,
             table: 'job',
+            paused: false,
+            pausedOn: null,
             createdOn: new Date('2026-01-01T00:00:00Z'),
             updatedOn: new Date('2026-01-01T00:00:00Z'),
             singletonsActive: null,
@@ -147,30 +159,44 @@ describe('JobQueueFeatureModule', () => {
         );
     });
 
-    describe('onApplicationBootstrap', () => {
-        it('honors a consumer’s exclusive policy and disables dead-letter routing', async () => {
-            getQueue.mockResolvedValueOnce(
-                createQueueResult({ name: JOB_QUEUE_DEAD_LETTER_REDRIVE, policy: 'exclusive' }),
-            );
+    describe('startup', () => {
+        it('verifies an exclusive queue with dead-letter routing disabled before its worker starts', async () => {
+            const queue = createQueueResult({ name: JOB_QUEUE_DEAD_LETTER_REDRIVE, policy: 'exclusive' });
+            delete queue.deadLetter;
+            getQueue.mockResolvedValueOnce(queue);
 
-            await createFeature({
+            const feature = createFeature({
                 name: JOB_QUEUE_DEAD_LETTER_REDRIVE,
                 queueOptions: { policy: 'exclusive', disableDeadLetter: true },
-            }).onApplicationBootstrap();
-
-            expect(createQueue).toHaveBeenCalledExactlyOnceWith(JOB_QUEUE_DEAD_LETTER_REDRIVE, {
-                policy: 'exclusive',
-                partition: false,
-                retryLimit: 10,
-                retryDelay: 15,
-                retryBackoff: true,
-                notify: true,
             });
-            expect(updateQueue).toHaveBeenCalledExactlyOnceWith(
-                JOB_QUEUE_DEAD_LETTER_REDRIVE,
-                expect.objectContaining({ deadLetter: null }),
-            );
+            await feature.onModuleInit();
+
+            expect(work).not.toHaveBeenCalled();
+
+            await feature.onApplicationBootstrap();
+
+            expect(getQueue).toHaveBeenCalledExactlyOnceWith(JOB_QUEUE_DEAD_LETTER_REDRIVE);
+            expect(createQueue).not.toHaveBeenCalled();
+            expect(updateQueue).not.toHaveBeenCalled();
+            expect(work).toHaveBeenCalledTimes(1);
         });
+
+        it.each([null, { policy: 'exclusive' }, { partition: true }, { retryLimit: 1 }, { notify: false }] as const)(
+            'rejects a missing or incompatible queue without writing or starting workers (%j)',
+            async (overrides) => {
+                getQueue.mockResolvedValueOnce(overrides === null ? null : createQueueResult(overrides));
+
+                await expect(createFeature().onModuleInit()).rejects.toThrow(SystemException);
+
+                expect(createQueue).not.toHaveBeenCalled();
+                expect(updateQueue).not.toHaveBeenCalled();
+                expect(work).not.toHaveBeenCalled();
+                expect(report).toHaveBeenCalledExactlyOnceWith(expect.any(SystemException), {
+                    class: JobQueueFeatureModule.name,
+                    method: 'onModuleInit',
+                });
+            },
+        );
 
         it.each([
             [JobQueueWorkerProfile.CRITICAL, 5],
@@ -200,20 +226,30 @@ describe('JobQueueFeatureModule', () => {
                 transactional: true,
                 workerOptions: { profile: JobQueueWorkerProfile.CRITICAL, localConcurrency: 1, batchSize: 2 },
             },
-        ])('rejects an invalid worker configuration before provisioning (%j)', async (overrides) => {
-            await expect(createFeature(overrides).onApplicationBootstrap()).rejects.toThrow(SystemException);
+        ])('rejects an invalid worker configuration before checking the queue (%j)', async (overrides) => {
+            await expect(createFeature(overrides).onModuleInit()).rejects.toThrow(SystemException);
+            expect(getQueue).not.toHaveBeenCalled();
             expect(createQueue).not.toHaveBeenCalled();
             expect(work).not.toHaveBeenCalled();
+            expect(report).toHaveBeenCalledExactlyOnceWith(expect.any(SystemException), {
+                class: JobQueueFeatureModule.name,
+                method: 'onModuleInit',
+            });
         });
 
-        it('propagates an outage during provisioning without registering a worker or reporting it again', async () => {
-            const error = Object.assign(new Error('Connection lost.'), { code: 'ECONNRESET' });
-            createQueue.mockRejectedValueOnce(error);
+        it.each([
+            new DependencyUnavailableException(),
+            Object.assign(new Error('Connection lost.'), { code: 'ECONNRESET' }),
+        ])(
+            'propagates an outage during queue verification without registering a worker or reporting it again (%s)',
+            async (error) => {
+                getQueue.mockRejectedValueOnce(error);
 
-            await expect(createFeature().onApplicationBootstrap()).rejects.toBe(error);
-            expect(work).not.toHaveBeenCalled();
-            expect(report).not.toHaveBeenCalled();
-        });
+                await expect(createFeature().onModuleInit()).rejects.toBe(error);
+                expect(work).not.toHaveBeenCalled();
+                expect(report).not.toHaveBeenCalled();
+            },
+        );
     });
 
     describe('nontransactional worker', () => {
@@ -224,8 +260,8 @@ describe('JobQueueFeatureModule', () => {
          */
         function getWorker(): (jobs: PgBossJob<Job>[]) => Promise<JobResult<Error>[]> {
             const handler = work.mock.calls[0]?.[2] as
-                | ((jobs: PgBossJob<Job>[]) => Promise<JobResult<Error>[]>)
-                | undefined;
+                ((jobs: PgBossJob<Job>[]) => Promise<JobResult<Error>[]>) | undefined;
+
             expect(handler).toBeDefined();
 
             return handler!;

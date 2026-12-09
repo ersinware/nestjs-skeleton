@@ -62,10 +62,7 @@ export class DatabaseCleaner {
 
             await client.query('BEGIN');
 
-            // The first queue-enabled app installs pg-boss after its scenario reset.
-            if (await boss.isInstalled()) {
-                await boss.deleteAllJobs();
-            }
+            await boss.deleteAllJobs();
 
             await client.query(`
                 DO $reset$ DECLARE
@@ -78,8 +75,7 @@ export class DatabaseCleaner {
                     WHERE namespace.nspname NOT IN ('information_schema', 'drizzle', '${JOB_QUEUE_SCHEMA}')
                       AND namespace.nspname !~ '^pg_'
                       AND relation.relkind IN ('r', 'p')
-                      AND NOT relation.relispartition
-                      AND relation.relname <> '__drizzle_migrations';
+                      AND NOT relation.relispartition;
                     IF tables IS NOT NULL THEN
                         EXECUTE 'TRUNCATE TABLE ' || tables;
                     END IF;

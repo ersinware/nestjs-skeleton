@@ -110,7 +110,8 @@ These rules also apply to contract tests that verify HTTP validation.
 
 ### Infrastructure
 
-- Use one disposable PostgreSQL, Redis, and S3-compatible stack dedicated to each run. Vitest and Schemathesis share it. Prepare the application schema and test bucket before running tests. The first queue-enabled test module initializes pg-boss. Remove CI infrastructure even on failure.
+- Use one disposable PostgreSQL, Redis, and S3-compatible stack dedicated to each run. Vitest and Schemathesis share it. Run `npm run db:migrate:init` and prepare the test bucket before running either suite. Remove CI infrastructure even on failure.
+- Use the disposable PostgreSQL service account for local and CI E2E setup, application connections, and cleanup. Verify production role grants separately when they are the behavior under test.
 - Run the [E2E workflow](../.github/workflows/e2e-test.yml) locally with `npm run ci:local`, or run `npm run test:e2e` against an equivalent stack using `.env.test`. Stop development services that share the configured ports and verify the endpoints and bucket belong to the test stack before a manual run.
 - Verify AWS-specific behavior against an explicitly selected, isolated AWS target.
 
@@ -129,6 +130,7 @@ These rules also apply to contract tests that verify HTTP validation.
 - In suites that exercise production modules directly, call `TestCleaner.registerForSuite()` before registering per-scenario module setup hooks.
 - Reset shared data while all scenario apps are closed. Reuse cleaner connections within each file and close them in `afterAll`. Each app or fixture owns and closes its clients. Let Nest's production shutdown hooks stop pg-boss.
 - Keep destructive cleaners in `test/shared/cleanup/`. Clear application rows, pg-boss jobs, Redis cache/session/rate-limit stores, and test-bucket objects and incomplete uploads. Preserve migration records, queue schemas and definitions, and required baseline configuration.
+- Create and remove temporary queues and tables in the suites that own them.
 - Fail the run if shutdown or reset fails or a write outcome remains uncertain.
 - For rate-limit tests, use production tracker identities, counter keys, and the real Redis-backed counter. Applications using the same Redis store within a scenario share quotas for matching counter keys.
 

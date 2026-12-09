@@ -20,6 +20,9 @@ jobs:
                   cache: 'npm'
                   node-version: '26.13.0'
 
+            - name: Install dependencies
+              run: npm ci
+
             - name: Cache TypeScript build results
               uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
               with:
@@ -28,9 +31,6 @@ jobs:
                   restore-keys: |
                       ${{ runner.os }}-ts-cache-${{ hashFiles('package-lock.json', 'tsconfig.json') }}-
                       ${{ runner.os }}-ts-cache-
-
-            - name: Install dependencies
-              run: npm ci
 
             - name: Build app & generate Swagger files
               run: npm run build:ci

@@ -23,7 +23,7 @@ describe('GET /api/v1/docs', () => {
                 .expect(200)
                 .expect('Content-Type', 'text/html; charset=utf-8'),
             scalarConfiguration = html.match(
-                /Scalar\.createApiReference\('#app',\s*(\{[\s\S]+?\})\s*\)\s*<\/script>/u,
+                /(?:Scalar\.)?\bcreateApiReference\('#app',\s*(\{[\s\S]+?\})\s*\)\s*<\/script>/u,
             )?.[1];
 
         expect(html).toContain('<!doctype html>');

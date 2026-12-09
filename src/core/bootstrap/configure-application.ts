@@ -63,15 +63,25 @@ function setupDocumentation(app: NestFastifyApplication) {
     ACTIVE_VERSIONS.forEach((version) => {
         const path = `/${GLOBAL_PREFIX}/${VERSION_PREFIX}${version}/${ROUTE_DOCS}`;
 
-        // Scalar's handler calls the Express-style `res.send`, which Fastify's raw middleware
-        // response lacks — shim it before the handler runs.
+        // Scalar calls Express-style response methods on Fastify's raw middleware response.
         app.use(
             path,
             (
                 _req: IncomingMessage,
-                res: ServerResponse & { send?: (body: unknown) => ServerResponse },
+                res: ServerResponse & {
+                    send?: (body: unknown) => ServerResponse;
+                    type?: (contentType: string) => ServerResponse;
+                },
                 next: () => void,
             ) => {
+                if (typeof res.type !== 'function') {
+                    res.type = (contentType: string) => {
+                        res.setHeader('Content-Type', contentType);
+
+                        return res;
+                    };
+                }
+
                 if (typeof res.send !== 'function') {
                     res.send = (body: unknown) => {
                         res.setHeader('Content-Type', 'text/html; charset=utf-8');

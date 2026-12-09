@@ -42,6 +42,8 @@ The source architecture has three pillars; root composition/bootstrap files are 
 - `src/core/`: technical capabilities and wiring; no business/domain logic.
 - `src/module/`: bounded contexts organized by context → layer → role.
 
+Root migration CLIs are composition entry points. Queue provisioning may read module-owned queue vocabulary directly.
+
 Create only needed module parts; omit `domain/` when the context owns no aggregate.
 
 ```text
@@ -82,4 +84,6 @@ Facade eligibility: [Module Isolation](#module-isolation). Listener/consumer pla
 ## Container Infrastructure
 
 - Keep workstation-only infrastructure in `local/` and sidecar image definitions and shared configuration in `docker/`. Both Compose modes are local. The production mode rehearses the production image.
-- Limit the API build context to inputs required by the development and production targets. Keep local configuration and credentials outside the context.
+- Limit the root build context to inputs required by the development, production, and migration targets. Keep local configuration and credentials outside the context.
+- Specify container users as numeric UID:GID pairs. Keep deployed code and configuration read-only for that identity, including their parent directories; grant write access only to required working directories.
+- Keep migration tooling and CLIs out of the production API image; build the dedicated migration target from the compiled CLIs and build-stage dependencies.

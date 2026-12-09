@@ -72,30 +72,6 @@ jobs:
                   docker start "$storage_container"
                   curl --retry 30 --retry-delay 1 --retry-connrefused --retry-max-time 30 --connect-timeout 1 --silent --show-error --output /dev/null http://127.0.0.1:8333/
 
-            - name: Prepare S3 test bucket
-              run: |
-                  docker run --rm -i --network host -e S3_ENDPOINT_URL=http://127.0.0.1:8333 --entrypoint /bin/sh \
-                    amazon/aws-cli:2.34.0@sha256:97cc5f847898f54432492c128408c62e0df2153d9ad36573be8e5a03826123b0 \
-                    -s storage-test < script/seaweedfs/setup.sh
-
-            - name: Cache Vitest E2E results
-              uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
-              with:
-                  path: ${{ github.workspace }}/.vitest-cache-e2e
-                  key: ${{ runner.os }}-vitest-e2e-${{ hashFiles('package-lock.json') }}-${{ github.run_id }}
-                  restore-keys: |
-                      ${{ runner.os }}-vitest-e2e-${{ hashFiles('package-lock.json') }}-
-                      ${{ runner.os }}-vitest-e2e-
-
-            - name: Cache Schemathesis results
-              uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
-              with:
-                  path: ${{ github.workspace }}/.hypothesis
-                  key: ${{ runner.os }}-schemathesis-${{ hashFiles('package-lock.json') }}-${{ github.run_id }}
-                  restore-keys: |
-                      ${{ runner.os }}-schemathesis-${{ hashFiles('package-lock.json') }}-
-                      ${{ runner.os }}-schemathesis-
-
             - name: Setup Node.js
               uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
               with:
@@ -114,8 +90,40 @@ jobs:
             - name: Lint Swagger contract
               run: npm run lint:contract
 
-            - name: Push database schema
-              run: npm run db:push -- --force
+            - name: Apply migrations and provision queues
+              run: npm run db:migrate:init
+
+            - name: Check pg-boss schema
+              env:
+                  PGBOSS_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+              run: npm run pg-boss:doctor
+
+            - name: Start SeaweedFS
+              run: |
+                  storage_container=$(docker create \
+                    --network host \
+                    chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d \
+                    server -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.telemetry=false -filer -s3 \
+                    -s3.config=/etc/seaweedfs/s3.json -s3.port.iceberg=0 -s3.port.lance=0)
+                  echo "STORAGE_CONTAINER=$storage_container" >> "$GITHUB_ENV"
+                  docker cp script/seaweedfs/s3.json "$storage_container:/etc/seaweedfs/s3.json"
+                  docker start "$storage_container"
+                  curl --retry 30 --retry-delay 1 --retry-connrefused --retry-max-time 30 --connect-timeout 1 --silent --show-error --output /dev/null http://127.0.0.1:8333/
+
+            - name: Prepare S3 test bucket
+              run: |
+                  docker run --rm -i --network host -e S3_ENDPOINT_URL=http://127.0.0.1:8333 --entrypoint /bin/sh \
+                    amazon/aws-cli:2.34.0@sha256:97cc5f847898f54432492c128408c62e0df2153d9ad36573be8e5a03826123b0 \
+                    -s storage-test < script/seaweedfs/setup.sh
+
+            - name: Cache Vitest E2E results
+              uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+              with:
+                  path: ${{ github.workspace }}/.vitest-cache-e2e
+                  key: ${{ runner.os }}-vitest-e2e-${{ hashFiles('package-lock.json') }}-${{ github.run_id }}
+                  restore-keys: |
+                      ${{ runner.os }}-vitest-e2e-${{ hashFiles('package-lock.json') }}-
+                      ${{ runner.os }}-vitest-e2e-
 
             - name: Run end-to-end tests
               run: npm run test:e2e
@@ -127,6 +135,15 @@ jobs:
 
             - name: Install Schemathesis
               run: pip install schemathesis
+
+            - name: Cache Schemathesis results
+              uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+              with:
+                  path: ${{ github.workspace }}/.hypothesis
+                  key: ${{ runner.os }}-schemathesis-${{ hashFiles('package-lock.json') }}-${{ github.run_id }}
+                  restore-keys: |
+                      ${{ runner.os }}-schemathesis-${{ hashFiles('package-lock.json') }}-
+                      ${{ runner.os }}-schemathesis-
 
             - name: Run dynamic contract tests
               run: |

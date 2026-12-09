@@ -11,8 +11,20 @@ jobs:
             - name: Check out code
               uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
+            - name: Setup Node.js
+              uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+              with:
+                  cache: 'npm'
+                  node-version: '26.13.0'
+
             - name: Check for Shadow APIs
               run: npm run check:shadow-api
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Check for vulnerabilities
+              run: npm run audit
 
             - name: Cache linter results
               uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
@@ -25,6 +37,16 @@ jobs:
                       ${{ runner.os }}-lint-cache-${{ hashFiles('package-lock.json', '.prettierrc', 'eslint.config.mjs') }}-
                       ${{ runner.os }}-lint-cache-
 
+            - name: Format check
+              run: npm run format:check
+
+            - name: Check Drizzle migrations
+              env:
+                  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+              run: |
+                  npm run drizzle:check
+                  npm run drizzle:generate:check
+
             - name: Cache TypeScript build results
               uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
               with:
@@ -33,28 +55,6 @@ jobs:
                   restore-keys: |
                       ${{ runner.os }}-ts-cache-${{ hashFiles('package-lock.json', 'tsconfig.json') }}-
                       ${{ runner.os }}-ts-cache-
-
-            - name: Setup Node.js
-              uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-              with:
-                  cache: 'npm'
-                  node-version: '26.13.0'
-
-            - name: Install dependencies
-              run: npm ci
-
-            - name: Check Drizzle migrations
-              env:
-                  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-              run: |
-                  npm run db:check
-                  npm run db:generate:check
-
-            - name: Check for vulnerabilities
-              run: npm run audit
-
-            - name: Format check
-              run: npm run format:check
 
             - name: Type check
               run: npm run test:type

@@ -36,7 +36,7 @@
 - Keep application environment keys in the same order across `.env` files, `ENV`, and `EnvironmentVariables`.
 - Read application configuration through `ConfigService` + `ENV`: typed `getOrThrow` for required values and `get` for optional values. Optional environment fields use `?:` + `@IsOptional()`; when empty means unset, normalize with `@Transform(emptyToUndefined)` and account for raw `''` fallback in pre-validation readers.
 - Within a provider, read configuration keys used at multiple code sites once into constructor-initialized `private readonly` fields.
-- Direct `process.env` reads are limited to pre-DI instrumentation/tracing and `core/config` env-file/trust-proxy resolution. Interpret them fail-safe without duplicating boot validation.
+- Direct `process.env` reads are limited to pre-DI instrumentation/tracing and `core/config` pre-DI/CLI helpers (env-file, trust-proxy, and migration database-URL resolution). Keep bootstrap reads fail-safe without duplicating boot validation; fail fast when a standalone CLI requires the value.
 
 ## Route Constants
 

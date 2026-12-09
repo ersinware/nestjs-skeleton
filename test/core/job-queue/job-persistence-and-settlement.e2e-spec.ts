@@ -17,10 +17,11 @@ import {
 import { JOB_QUEUE_DEAD_LETTER, JOB_QUEUE_DEAD_LETTER_REDRIVE, JobQueueModule, type Job } from 'src/core/job-queue';
 import { JobQueueDatabaseAdapter } from 'src/core/job-queue/adapter/job-queue-database.adapter';
 import { TOKEN_JOB_QUEUE_CLIENT } from 'src/core/job-queue/job-queue-client.token';
-import { provisionJobQueue } from 'src/core/job-queue/job-queue-provisioner';
+import { JOB_QUEUE_PROVISION_DEFAULT_OPTIONS } from 'src/core/job-queue/job-queue-provision-options';
+import { provisionJobQueue, verifyJobQueue } from 'src/core/job-queue/job-queue-provisioner';
 import { TOKEN_JOB_QUEUE_WRITER_PORT, type IJobQueueWriterPort } from 'src/core/job-queue/port/job-queue-writer.port';
 import { TOKEN_ERROR_REPORTER_PORT, type IErrorReporterPort } from 'src/core/observability/error-reporter';
-import { ExceptionKind } from 'src/shared/exception';
+import { ExceptionKind, SystemException } from 'src/shared/exception';
 import {
     CHILD_QUEUE,
     FAILURE_AGGREGATE_ID,
@@ -84,8 +85,10 @@ describe('Job persistence and settlement', () => {
         transaction = module.get<ITransactionPort>(TOKEN_TRANSACTION_PORT);
 
         await boss.createQueue(CHILD_QUEUE, { policy: 'standard' });
+        await provisionJobQueue(boss, PROBE_QUEUE, JOB_QUEUE_PROVISION_DEFAULT_OPTIONS);
+        await provisionJobQueue(boss, SETTLEMENT_QUEUE, JOB_QUEUE_PROVISION_DEFAULT_OPTIONS);
         await database.execute(sql`
-            CREATE TABLE IF NOT EXISTS public.job_queue_transaction_probe (
+            CREATE TABLE public.job_queue_transaction_probe (
                 id text PRIMARY KEY DEFERRABLE INITIALLY DEFERRED
             )
         `);
@@ -94,7 +97,20 @@ describe('Job persistence and settlement', () => {
     });
 
     afterEach(async () => {
-        await module?.close();
+        try {
+            if (module) {
+                try {
+                    for (const queue of [PROBE_QUEUE, SETTLEMENT_QUEUE, CHILD_QUEUE]) {
+                        await boss.offWork(queue);
+                        await boss.deleteQueue(queue);
+                    }
+                } finally {
+                    await database.execute(sql`DROP TABLE IF EXISTS public.job_queue_transaction_probe`);
+                }
+            }
+        } finally {
+            await module?.close();
+        }
     });
 
     it('reconciles an existing queue without recreating its definition or deleting its jobs', async () => {
@@ -121,6 +137,25 @@ describe('Job persistence and settlement', () => {
         expect(await boss.findJobs(CHILD_QUEUE, { id: jobId })).toMatchObject([
             { id: jobId, state: 'created', data: { deliveryId: 'retained' } },
         ]);
+        await expect(
+            verifyJobQueue(boss, CHILD_QUEUE, { policy: 'standard', disableDeadLetter: false, notify: true }),
+        ).resolves.toBeUndefined();
+    });
+
+    it('rejects missing or drifted queues during read-only verification without mutating them', async () => {
+        const missingQueue = 'test.missing-verification-queue';
+
+        await expect(verifyJobQueue(boss, missingQueue, JOB_QUEUE_PROVISION_DEFAULT_OPTIONS)).rejects.toThrow(
+            SystemException,
+        );
+        expect(await boss.getQueue(missingQueue)).toBeNull();
+
+        await boss.updateQueue(CHILD_QUEUE, { retryLimit: 1, notify: false, deadLetter: null });
+
+        await expect(verifyJobQueue(boss, CHILD_QUEUE, JOB_QUEUE_PROVISION_DEFAULT_OPTIONS)).rejects.toThrow(
+            SystemException,
+        );
+        expect(await boss.getQueue(CHILD_QUEUE)).toMatchObject({ retryLimit: 1, notify: false });
     });
 
     it('commits producer writes and enqueued jobs together, leaving neither after rollback', async () => {

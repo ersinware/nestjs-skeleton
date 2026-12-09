@@ -6,17 +6,12 @@
 import { BeforeApplicationShutdown, Inject, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PgBoss } from 'pg-boss';
-import { ENV, Environment } from 'src/core/config';
+import { ENV } from 'src/core/config';
 import { createDatabasePool, isDatabaseUnavailable } from 'src/core/database';
 import { JobQueueDatabaseAdapter } from 'src/core/job-queue/adapter/job-queue-database.adapter';
-import {
-    JOB_QUEUE_DEAD_LETTER,
-    JOB_QUEUE_DEAD_LETTER_OPTIONS,
-    JOB_QUEUE_DEAD_LETTER_REDRIVE,
-    JOB_QUEUE_DEAD_LETTER_REDRIVE_OPTIONS,
-} from 'src/core/job-queue/dead-letter-queue.constant';
+import { JOB_QUEUE_DEAD_LETTER, JOB_QUEUE_DEAD_LETTER_OPTIONS } from 'src/core/job-queue/dead-letter-queue.constant';
 import { TOKEN_JOB_QUEUE_CLIENT } from 'src/core/job-queue/job-queue-client.token';
-import { provisionJobQueue } from 'src/core/job-queue/job-queue-provisioner';
+import { verifyJobQueue } from 'src/core/job-queue/job-queue-provisioner';
 import {
     ErrorReporterModule,
     TOKEN_ERROR_REPORTER_PORT,
@@ -48,12 +43,11 @@ import { ExceptionKind, isExceptionOfKind } from 'src/shared/exception';
             provide: TOKEN_JOB_QUEUE_CLIENT,
             useFactory: async (
                 jobQueueDatabaseAdapter: JobQueueDatabaseAdapter,
-                configService: ConfigService,
                 errorReporterPort: IErrorReporterPort,
             ): Promise<PgBoss> => {
                 const boss = new PgBoss({
                     db: jobQueueDatabaseAdapter,
-                    migrate: configService.getOrThrow<Environment>(ENV.NODE_ENV) !== Environment.PRODUCTION,
+                    migrate: false,
                     schedule: false,
                     useListenNotify: true,
                 });
@@ -69,14 +63,7 @@ import { ExceptionKind, isExceptionOfKind } from 'src/shared/exception';
 
                 try {
                     await boss.start();
-                    await provisionJobQueue(boss, JOB_QUEUE_DEAD_LETTER, {
-                        ...JOB_QUEUE_DEAD_LETTER_OPTIONS,
-                        notify: false,
-                    });
-                    await provisionJobQueue(boss, JOB_QUEUE_DEAD_LETTER_REDRIVE, {
-                        ...JOB_QUEUE_DEAD_LETTER_REDRIVE_OPTIONS,
-                        notify: true,
-                    });
+                    await verifyJobQueue(boss, JOB_QUEUE_DEAD_LETTER, JOB_QUEUE_DEAD_LETTER_OPTIONS);
 
                     return boss;
                 } catch (error) {
@@ -98,7 +85,7 @@ import { ExceptionKind, isExceptionOfKind } from 'src/shared/exception';
                     throw error;
                 }
             },
-            inject: [JobQueueDatabaseAdapter, ConfigService, TOKEN_ERROR_REPORTER_PORT],
+            inject: [JobQueueDatabaseAdapter, TOKEN_ERROR_REPORTER_PORT],
         },
     ],
     exports: [TOKEN_JOB_QUEUE_CLIENT, JobQueueDatabaseAdapter],

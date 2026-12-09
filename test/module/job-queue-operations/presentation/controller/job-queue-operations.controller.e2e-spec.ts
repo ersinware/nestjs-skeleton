@@ -29,7 +29,7 @@ import { expectHttpErrorResponse, expectRateLimitedResponse } from 'test/shared/
 import { openAdminSession, openUserSession } from 'test/shared/session-token.fixture';
 import { TestApp } from 'test/shared/test-app';
 import { uuidv7 } from 'uuidv7';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('Job queue operations HTTP', () => {
     const /**
@@ -51,7 +51,11 @@ describe('Job queue operations HTTP', () => {
         /**
          * Discards selected failed redrive operations.
          */
-        discardRedrivePath = `${redrivePath}/discard`;
+        discardRedrivePath = `${redrivePath}/discard`,
+        /**
+         * Tracks temporary source queues owned by the scenario.
+         */
+        sourceQueues = new Set<string>();
 
     let /**
          * Supertest client for the scenario's listening application.
@@ -72,6 +76,7 @@ describe('Job queue operations HTTP', () => {
      * @param queue Isolated fixture queue name.
      */
     async function createSourceQueue(queue: string) {
+        sourceQueues.add(queue);
         await boss.createQueue(queue, { retryLimit: 0, deadLetter: JOB_QUEUE_DEAD_LETTER });
     }
 
@@ -151,6 +156,16 @@ describe('Job queue operations HTTP', () => {
         http = request(await testApp.getUrl());
         boss = testApp.get(TOKEN_JOB_QUEUE_CLIENT);
         database = testApp.get(TOKEN_DATABASE_CLIENT);
+    });
+
+    afterEach(async () => {
+        try {
+            for (const queue of sourceQueues) {
+                await boss.deleteQueue(queue);
+            }
+        } finally {
+            sourceQueues.clear();
+        }
     });
 
     describe('Listings', () => {

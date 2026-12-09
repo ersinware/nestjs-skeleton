@@ -1,6 +1,8 @@
 {
     "js/ts.tsdk.path": "node_modules/typescript/lib",
-    "typescript.tsdk": "node_modules/typescript/lib",
+    "files.associations": {
+        ".dockerignore": "plaintext"
+    },
     "editor.formatOnSave": true,
     "editor.defaultFormatter": "esbenp.prettier-vscode",
     "[typescript]": {
@@ -12,6 +14,7 @@
     "[json]": {
         "editor.defaultFormatter": "esbenp.prettier-vscode"
     },
+    "prettier.prettierPath": "./node_modules/prettier",
     "prettier.requireConfig": true,
     "prettier.resolveGlobalModules": false,
     "eslint.enable": true,

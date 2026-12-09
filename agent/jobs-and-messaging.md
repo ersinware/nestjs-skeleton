@@ -49,7 +49,8 @@
 
 ## Deployment
 
-- Production application startup must not migrate the pg-boss schema. Apply job-queue schema changes explicitly before rollout.
-- pg-boss owns its schema; application migration tooling must not manage pg-boss-owned objects.
-- Application and pg-boss migrations must target the same logical primary database.
-- Keep migration privileges separate from runtime application privileges.
+- In every environment, apply Drizzle migrations, pg-boss migrations, and queue provisioning via `npm run db:migrate:init` before starting the application; both migration tools must target the same primary database. Runtime verifies persisted queue configuration before starting workers.
+- Manage the `pgboss` schema only through pg-boss tooling, never Drizzle. Preserve pending jobs during queue provisioning.
+- Keep queue names and options shared between runtime and [the provisioning CLI](../src/pg-boss-provision.cli.ts); register new queue enums and custom queue options in both.
+- Keep migration and queue-definition privileges separate from runtime data access in production ([Persistence & Transactions](data-and-state.md#persistence--transactions)). Review `pgboss` runtime grants on every pg-boss upgrade (including supervision and retention) and apply required grants before rollout; owner-only maintenance such as index rebuilds runs under the migration identity.
+- Serialize release migrations and preserve compatibility with the preceding release during rollout and rollback. Check pg-boss schema compatibility before changing its version, including whether the previous application can start against the migrated schema.

@@ -4,6 +4,7 @@
  */
 
 export { parseTtlToSeconds } from 'src/core/config/duration.util';
+export { resolveDatabaseUrl } from 'src/core/config/environment/database-url';
 export { resolveEnvFilePath } from 'src/core/config/environment/env-file.util';
 export { ENV } from 'src/core/config/environment/env.constant';
 export { validateConfig } from 'src/core/config/environment/env.validation';

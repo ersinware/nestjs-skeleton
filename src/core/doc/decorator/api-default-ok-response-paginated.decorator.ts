@@ -106,8 +106,7 @@ function getModelExample(target: Type<unknown>): Readonly<Record<string, unknown
     properties.forEach((propKeyCol: string) => {
         const propKey = propKeyCol.startsWith(':') ? propKeyCol.slice(1) : propKeyCol,
             meta = Reflect.getMetadata('swagger/apiModelProperties', target.prototype as object, propKey) as
-                | SwaggerPropertyMetadata
-                | undefined;
+                SwaggerPropertyMetadata | undefined;
 
         if (!meta) {
             return;

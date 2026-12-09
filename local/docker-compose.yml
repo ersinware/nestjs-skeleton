@@ -137,7 +137,7 @@ services:
             - ./docker/otel-collector/config.yml:/etc/otelcol/config.yml:ro
             - ./local/otel-collector/docker-logs.yml:/etc/otelcol/docker-logs.yml:ro
             - /var/lib/docker/containers:/var/lib/docker/containers:ro
-            - otel_collector_data:/var/lib/otelcol
+            - otel_collector_data:/var/lib/otel-col
         networks: [api-network]
 
 networks:

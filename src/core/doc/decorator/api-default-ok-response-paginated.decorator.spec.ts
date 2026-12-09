@@ -38,8 +38,7 @@ describe('ApiDefaultOkResponsePaginated', () => {
         ApiDefaultOkResponsePaginated({ message: 'Profiles retrieved.', model })({ list }, 'list', { value: list });
 
         const responses = Reflect.getMetadata(DECORATORS.API_RESPONSE, list) as
-                | Readonly<Record<number, { readonly type?: Type<unknown> }>>
-                | undefined,
+                Readonly<Record<number, { readonly type?: Type<unknown> }>> | undefined,
             response = responses?.[HttpStatus.OK],
             schema = response?.type;
 

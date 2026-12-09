@@ -13,6 +13,7 @@ import { AggregationTemporality, InstrumentType, PeriodicExportingMetricReader }
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { SentryContextManager } from '@sentry/nestjs';
 import { ENV, Environment, RUNTIME_FLAG } from 'src/core/config';
+import type { LogPayload } from 'src/core/observability/logger';
 
 /**
  * Exports observable gauges only when they record a measurement during collection.
@@ -82,8 +83,26 @@ if (
      * belongs to Nest's shutdown hooks, and exiting here would cut that cleanup mid-flight.
      */
     function handleShutdown() {
-        // console over a logger: runs outside (and possibly after) the DI container's lifetime.
-        otelSDK.shutdown().catch((error) => console.error('Error shutting down OpenTelemetry SDK', error));
+        void otelSDK.shutdown().catch(async (error: unknown) => {
+            // Defer loading Nest to the shutdown path so the SDK can instrument application imports.
+            const { Logger: NestLogger } = await import('@nestjs/common');
+            new NestLogger('OpenTelemetry').error(
+                createLogPayload({
+                    message: 'Error shutting down OpenTelemetry SDK',
+                    error,
+                }),
+            );
+        });
+    }
+
+    /**
+     * Identifies diagnostics from the OpenTelemetry shutdown hook.
+     *
+     * @param logPayload Message and diagnostic fields
+     * @returns The telemetry log payload
+     */
+    function createLogPayload(logPayload: Required<Pick<LogPayload, 'message' | 'error'>>): LogPayload {
+        return { ...logPayload, class: 'tracing.ts', method: handleShutdown.name };
     }
 
     // `once`, not `on`: Nest's shutdown hooks re-raise the signal after cleanup so the process

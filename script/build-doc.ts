@@ -19,6 +19,8 @@ import type { LogPayload } from 'src/core/observability/logger';
  * generates the OpenAPI document per active version, and writes the artifacts to dist/docs.
  */
 async function bootstrap() {
+    const logger = new NestLogger('BuildSwagger');
+
     let app: NestFastifyApplication | undefined;
 
     try {
@@ -27,8 +29,6 @@ async function bootstrap() {
             abortOnError: false,
             preview: true,
         });
-
-        const logger = new NestLogger('BuildSwagger');
 
         app.enableVersioning({ type: VersioningType.URI, defaultVersion: DEFAULT_API_VERSION }).setGlobalPrefix(
             GLOBAL_PREFIX,
@@ -62,36 +62,24 @@ async function bootstrap() {
         process.exit(0);
     } catch (error) {
         const _error = error instanceof Error ? error : new Error(String(error), { cause: error });
-
-        new NestLogger('BuildSwagger').error(createLogPayload({ message: _error.message, error: _error }));
+        logger.error(
+            createLogPayload({
+                message: _error.message,
+                error: _error,
+            }),
+        );
 
         process.exit(1);
     }
 
     /**
-     * Stamps the script's origin onto a log entry so both loggers emit the same shape.
+     * Identifies logs from OpenAPI and Scalar artifact generation.
      *
-     * @param entry.message Message emitted by this log entry.
-     * @param entry.error Original failure included when the entry reports an error.
-     * @param entry.data Additional structured log data.
-     * @returns The origin-stamped payload accepted by both loggers.
+     * @param logPayload Message and diagnostic fields
+     * @returns The documentation build log payload
      */
-    function createLogPayload({
-        message,
-        error,
-        data,
-    }: {
-        readonly message: string;
-        readonly error?: Error;
-        readonly data?: Readonly<Record<string, unknown>>;
-    }): LogPayload {
-        return {
-            class: 'build-doc.ts',
-            method: bootstrap.name,
-            message,
-            error,
-            ...(data && { data }),
-        };
+    function createLogPayload(logPayload: Pick<LogPayload, 'message' | 'error' | 'data'>): LogPayload {
+        return { ...logPayload, class: 'build-doc.ts', method: bootstrap.name };
     }
 }
 

@@ -64,6 +64,10 @@ describe('Worker notifications and polling', { timeout: 15_000 }, () => {
          */
         nodes: Pick<WorkerNode, 'boss' | 'adapter'>[] = [],
         /**
+         * Tracks temporary queues across all worker nodes in the scenario.
+         */
+        queues = new Set<string>(),
+        /**
          * Shortens fallback scenarios while exercising pg-boss polling on real timers.
          */
         fallbackPollingOptions = { pollingIntervalSeconds: 0.5, notifyPollingIntervalSeconds: 0.5 } as const;
@@ -109,7 +113,7 @@ describe('Worker notifications and polling', { timeout: 15_000 }, () => {
                     },
                 );
             }),
-            boss = new PgBoss({ db: adapter, schedule: false, useListenNotify: true });
+            boss = new PgBoss({ db: adapter, migrate: false, schedule: false, useListenNotify: true });
 
         boss.on('error', () => {});
         nodes.push({ boss, adapter });
@@ -138,6 +142,7 @@ describe('Worker notifications and polling', { timeout: 15_000 }, () => {
      */
     async function createQueue(boss: PgBoss): Promise<string> {
         const queue = `test.notify.${randomUUID()}`;
+        queues.add(queue);
         await boss.createQueue(queue, { notify: true });
 
         return queue;
@@ -164,13 +169,26 @@ describe('Worker notifications and polling', { timeout: 15_000 }, () => {
 
     afterEach(async () => {
         try {
-            for (const node of nodes) {
-                await node.boss.stop();
+            for (const queue of queues) {
+                for (const { boss } of nodes) {
+                    await boss.offWork(queue);
+                }
+
+                await nodes[0]?.boss.deleteQueue(queue);
             }
         } finally {
             try {
-                await Promise.all(nodes.map((node) => node.adapter.close()));
+                await Promise.all(
+                    nodes.map(async ({ boss, adapter }) => {
+                        try {
+                            await boss.stop();
+                        } finally {
+                            await adapter.close();
+                        }
+                    }),
+                );
             } finally {
+                queues.clear();
                 nodes.length = 0;
                 await module?.close();
             }
