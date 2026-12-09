@@ -146,3 +146,7 @@ These rules also apply to contract tests that verify HTTP validation.
 
 - Mirror source ownership and roles under `test/`. Place endpoint suites at the mirrored controller path and core or cross-module suites under their owning source path. Keep shared infrastructure and cross-owner fixtures in `test/shared/` and suite-local fixtures near their suites.
 - Use `<source-file-name>.e2e-spec.ts` for suites targeting a source file, keeping its role suffix. Use descriptive kebab-case names ending in `.e2e-spec.ts` for workflows and independent integration guarantees.
+
+## CI Workflows
+
+- Run prerequisite checks as early as their dependencies allow, before unrelated setup, expensive work, or publishing. Define step-specific values and restore caches or provision dependencies immediately before their first use. Keep cleanup effective on failure.
