@@ -43,7 +43,10 @@ export class SendAdminRefreshReuseNoticeCommandHandler implements ICommandHandle
             });
         } catch (error) {
             if (isExceptionOfKind(error, ExceptionKind.RESOURCE_CONFLICT)) {
-                throw new TerminalJobException(EMAIL_DELIVERY_PAYLOAD_CONFLICT_MESSAGE, { cause: error });
+                throw new TerminalJobException(EMAIL_DELIVERY_PAYLOAD_CONFLICT_MESSAGE, {
+                    cause: error,
+                    context: { class: this.constructor.name, method: this.execute.name },
+                });
             }
 
             throw error;

@@ -84,13 +84,17 @@ export class FinalizeAdminAvatarCommandHandler implements ICommandHandler<Finali
 
         switch (deliveryState) {
             case AvatarDeliveryState.MISSING:
-                throw new TerminalJobException('The admin has no attached avatar.');
+                throw new TerminalJobException('The admin has no attached avatar.', {
+                    context: { class: this.constructor.name, method: this.execute.name },
+                });
             case AvatarDeliveryState.SUPERSEDED:
                 return;
             case AvatarDeliveryState.FINALIZED:
                 // Never recopy a source recreated through a still-valid PUT URL after cleanup.
                 if ((await this.findObject(destinationKey)) === null) {
-                    throw new TerminalJobException('The attached permanent admin avatar object is missing.');
+                    throw new TerminalJobException('The attached permanent admin avatar object is missing.', {
+                        context: { class: this.constructor.name, method: this.execute.name },
+                    });
                 }
 
                 await this.storagePort.deleteObject(sourceKey);

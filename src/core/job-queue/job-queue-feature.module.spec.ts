@@ -327,10 +327,20 @@ describe('JobQueueFeatureModule', () => {
         );
 
         it.each([
-            { error: new SystemException('Unexpected system failure.'), status: 'failed' },
+            {
+                error: new SystemException('Unexpected system failure.', {
+                    context: { class: 'JobQueueFeatureModuleSpec', method: 'consume' },
+                }),
+                status: 'failed',
+            },
             { error: new Error('Unexpected runtime failure.'), status: 'failed' },
             { error: Object.assign(new Error('Connection lost.'), { code: 'ECONNRESET' }), status: 'failed' },
-            { error: new TerminalJobException('Permanent failure.'), status: 'deadletter' },
+            {
+                error: new TerminalJobException('Permanent failure.', {
+                    context: { class: 'JobQueueFeatureModuleSpec', method: 'consume' },
+                }),
+                status: 'deadletter',
+            },
         ])('returns $status and reports $error with delivery correlation', async ({ error, status }) => {
             consume.mockRejectedValueOnce(error);
             await createFeature().onApplicationBootstrap();
@@ -373,7 +383,9 @@ describe('JobQueueFeatureModule', () => {
 
     describe('transactional worker', () => {
         it('passes the transaction through and propagates terminal failures to pg-boss', async () => {
-            const error = new TerminalJobException('Permanent failure.');
+            const error = new TerminalJobException('Permanent failure.', {
+                context: { class: 'JobQueueFeatureModuleSpec', method: 'consume' },
+            });
             consume.mockRejectedValueOnce(error);
             await createFeature({ transactional: true }).onApplicationBootstrap();
 

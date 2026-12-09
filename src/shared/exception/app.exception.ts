@@ -60,6 +60,17 @@ export type AppExceptionOptions = ErrorOptions & {
 };
 
 /**
+ * Options accepted by diagnostic exceptions (`SystemException` and `TerminalJobException`) where
+ * forensic origin `context` is mandatory and refusal `audit` metadata does not apply.
+ */
+export type DiagnosticExceptionOptions = ErrorOptions & {
+    /**
+     * Forensic metadata for observability adapters; never rendered to a client.
+     */
+    readonly context: ExceptionContext;
+};
+
+/**
  * Base class every application exception extends. Carries a transport-neutral `kind` instead of any
  * protocol status, so throwing code stays ignorant of HTTP (or any other transport). Protocol
  * adapters recognize the taxonomy by `kind` through {@link isAppException}.

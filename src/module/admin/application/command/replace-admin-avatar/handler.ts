@@ -85,7 +85,9 @@ export class ReplaceAdminAvatarCommandHandler implements ICommandHandler<Replace
 
         switch (deliveryState) {
             case AvatarDeliveryState.MISSING:
-                throw new TerminalJobException('The admin has no attached avatar.');
+                throw new TerminalJobException('The admin has no attached avatar.', {
+                    context: { class: this.constructor.name, method: this.execute.name },
+                });
             case AvatarDeliveryState.SUPERSEDED:
                 await Promise.all(
                     [sourceKey, destinationKey, ...obsoleteKeys].map((key) => this.storagePort.deleteObject(key)),
@@ -95,7 +97,9 @@ export class ReplaceAdminAvatarCommandHandler implements ICommandHandler<Replace
             case AvatarDeliveryState.FINALIZED:
                 // Never recopy a source recreated through a still-valid PUT URL after cleanup.
                 if ((await this.findObject(destinationKey)) === null) {
-                    throw new TerminalJobException('The attached permanent admin avatar object is missing.');
+                    throw new TerminalJobException('The attached permanent admin avatar object is missing.', {
+                        context: { class: this.constructor.name, method: this.execute.name },
+                    });
                 }
 
                 await Promise.all([...obsoleteKeys, sourceKey].map((key) => this.storagePort.deleteObject(key)));

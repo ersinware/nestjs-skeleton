@@ -10,7 +10,7 @@ export {
     isExceptionOfKind,
     isExceptionWithAudit,
 } from 'src/shared/exception/app.exception';
-export type { ExceptionContext } from 'src/shared/exception/app.exception';
+export type { DiagnosticExceptionOptions, ExceptionContext } from 'src/shared/exception/app.exception';
 export {
     DependencyUnavailableException,
     DependencyUnavailableMessage,

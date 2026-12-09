@@ -11,6 +11,8 @@ import {
     isExceptionWithAudit,
 } from 'src/shared/exception/app.exception';
 import { ExceptionKind } from 'src/shared/exception/exception-kind.enum';
+import { SystemException } from 'src/shared/exception/system.exception';
+import { TerminalJobException } from 'src/shared/exception/terminal-job.exception';
 import { describe, expect, it } from 'vitest';
 
 describe('AppException', () => {
@@ -55,6 +57,25 @@ describe('AppException', () => {
         expect(exception.cause).toBe(cause);
         expect(exception.context).toBeUndefined();
         expect(exception.audit).toBeUndefined();
+    });
+
+    describe('diagnostic exceptions', () => {
+        it.each([
+            { Exception: SystemException, kind: ExceptionKind.SYSTEM },
+            { Exception: TerminalJobException, kind: ExceptionKind.TERMINAL_JOB },
+        ])('retains diagnostic context and cause without refusal audit for $Exception.name', ({ Exception, kind }) => {
+            const cause = new Error('Underlying driver fault.'),
+                context = { class: 'ExampleConsumer', method: 'consume', deliveryId: 'del-1' } as const,
+                error = new Exception('Internal processing fault.', { cause, context });
+
+            expect(error).toBeInstanceOf(Error);
+            expect(error.name).toBe(Exception.name);
+            expect(error.kind).toBe(kind);
+            expect(error.message).toBe('Internal processing fault.');
+            expect(error.context).toStrictEqual(context);
+            expect(error.cause).toBe(cause);
+            expect(error.audit).toBeUndefined();
+        });
     });
 
     describe('isAppException', () => {

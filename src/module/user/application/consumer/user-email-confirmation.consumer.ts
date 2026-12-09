@@ -45,7 +45,9 @@ export class UserEmailConfirmationConsumer implements IJobConsumer {
     async consume(job: Job) {
         const recipientName = job.payload?.['recipientName'];
         if (typeof recipientName !== 'string') {
-            throw new TerminalJobException('The email confirmation job has an invalid recipient name.');
+            throw new TerminalJobException('The email confirmation job has an invalid recipient name.', {
+                context: { class: this.constructor.name, method: this.consume.name },
+            });
         }
 
         await this.commandPipeline.execute(

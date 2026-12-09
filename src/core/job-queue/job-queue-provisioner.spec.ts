@@ -122,7 +122,10 @@ describe('job-queue-provisioner', () => {
         it('rejects when a created queue still cannot be read back', async () => {
             getQueue.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
 
-            await expect(provisionJobQueue(boss, 'email', options)).rejects.toThrow(SystemException);
+            await expect(provisionJobQueue(boss, 'email', options)).rejects.toMatchObject({
+                name: SystemException.name,
+                context: { class: 'job-queue-provisioner.ts', method: 'getQueue' },
+            });
             expect(create).toHaveBeenCalledTimes(1);
             expect(updateQueue).not.toHaveBeenCalled();
         });
@@ -139,7 +142,10 @@ describe('job-queue-provisioner', () => {
             async (override) => {
                 getQueue.mockResolvedValueOnce(createQueueResult(override));
 
-                await expect(provisionJobQueue(boss, 'email', options)).rejects.toThrow(SystemException);
+                await expect(provisionJobQueue(boss, 'email', options)).rejects.toMatchObject({
+                    name: SystemException.name,
+                    context: { class: 'job-queue-provisioner.ts', method: 'assertQueueTopology' },
+                });
                 expect(create).not.toHaveBeenCalled();
                 expect(updateQueue).not.toHaveBeenCalled();
             },
@@ -204,7 +210,10 @@ describe('job-queue-provisioner', () => {
         it('rejects a missing queue without creating or updating it', async () => {
             getQueue.mockResolvedValueOnce(null);
 
-            await expect(verifyJobQueue(boss, 'email', options)).rejects.toThrow(SystemException);
+            await expect(verifyJobQueue(boss, 'email', options)).rejects.toMatchObject({
+                name: SystemException.name,
+                context: { class: 'job-queue-provisioner.ts', method: 'getQueue' },
+            });
             expect(create).not.toHaveBeenCalled();
             expect(updateQueue).not.toHaveBeenCalled();
         });
@@ -220,7 +229,14 @@ describe('job-queue-provisioner', () => {
         ] as const)('rejects immutable or mutable drift (%j) without mutating the queue', async (overrides) => {
             getQueue.mockResolvedValueOnce(createQueueResult(overrides));
 
-            await expect(verifyJobQueue(boss, 'email', options)).rejects.toThrow(SystemException);
+            await expect(verifyJobQueue(boss, 'email', options)).rejects.toMatchObject({
+                name: SystemException.name,
+                context: {
+                    class: 'job-queue-provisioner.ts',
+                    method:
+                        'policy' in overrides || 'partition' in overrides ? 'assertQueueTopology' : 'verifyJobQueue',
+                },
+            });
             expect(create).not.toHaveBeenCalled();
             expect(updateQueue).not.toHaveBeenCalled();
         });
@@ -230,7 +246,10 @@ describe('job-queue-provisioner', () => {
 
             await expect(
                 verifyJobQueue(boss, 'redrive', { policy: 'exclusive', disableDeadLetter: true, notify: true }),
-            ).rejects.toThrow(SystemException);
+            ).rejects.toMatchObject({
+                name: SystemException.name,
+                context: { class: 'job-queue-provisioner.ts', method: 'verifyJobQueue' },
+            });
             expect(create).not.toHaveBeenCalled();
             expect(updateQueue).not.toHaveBeenCalled();
         });

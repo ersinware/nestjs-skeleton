@@ -106,7 +106,9 @@ describe('SendAdminInviteCommandHandler', () => {
     });
 
     it('propagates signing failures without attempting to send the message', async () => {
-        const error = new SystemException('Unable to sign the delivery proof.');
+        const error = new SystemException('Unable to sign the delivery proof.', {
+            context: { class: 'JwtService', method: 'sign' },
+        });
         sign.mockRejectedValueOnce(error);
 
         await expect(handler.execute(command)).rejects.toBe(error);

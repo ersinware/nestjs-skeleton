@@ -24,7 +24,9 @@ export function resolveDatabaseUrl(): string {
 
     const databaseUrl = process.env[ENV.DATABASE_URL];
     if (!databaseUrl) {
-        throw new SystemException(`${ENV.DATABASE_URL} environment variable is not defined.`);
+        throw new SystemException(`${ENV.DATABASE_URL} environment variable is not defined.`, {
+            context: { class: 'database-url.ts', method: resolveDatabaseUrl.name },
+        });
     }
 
     return existsSync('/.dockerenv') ? databaseUrl : databaseUrl.replace('@postgres:', '@127.0.0.1:');

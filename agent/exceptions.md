@@ -14,7 +14,7 @@
 
 ## Metadata & Refusal Audit
 
-- `context` follows `ExceptionContext`, is only for system/unexpected-fault diagnostics, and stays separate from logger/audit vocabulary. `AppException.audit` carries optional refusal action/reason independently of `kind` and `context`; neither metadata surface reaches clients.
+- `context` follows `ExceptionContext`, is only for system/unexpected-fault diagnostics, and stays separate from logger/audit vocabulary; `SystemException` and `TerminalJobException` require `context` (and omit `audit`). `AppException.audit` carries optional refusal action/reason independently of `kind` and `context`; neither metadata surface reaches clients.
 - Handlers wrap every aggregate call, including factories, validation, and finalization, in refusal-audit handling even when it currently emits no audit metadata. If `isExceptionWithAudit(error)` matches, await the audit with `{ markExceptionAsAudited: error }`, then rethrow the same error; audit failure propagates. Durability: [Audit](observability.md#audit).
 - Throwers do not log; reporting belongs to the handling boundary ([Observability](observability.md#observability)).
 

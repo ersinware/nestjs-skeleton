@@ -27,7 +27,7 @@
 - Used once → inline; reused → named variable, unless each use requires a fresh read.
 - Declare local variables close to their first use. Defer external reads and other work until prerequisite actions and checks have succeeded. Read state before an operation only when its earlier value is needed for a decision or comparison.
 - Group consecutive local declarations of the same kind (`const` or `let`) into one declaration with comma-separated declarators.
-- For diagnostic class names, use `this.constructor.name` for the current instance, `instance.constructor.name` for another instance, and class/function `.name` when no instance exists.
+- For diagnostic class names, use `this.constructor.name` for the current instance, `instance.constructor.name` for another instance, `ClassName.name` when no instance exists, and the file name (e.g. `'login.util.ts'`) for standalone functions or CLI scripts without an owning class.
 
 ## Environment & Configuration
 

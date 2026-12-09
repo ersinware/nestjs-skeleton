@@ -83,7 +83,10 @@ describe('db-migrate CLI', () => {
                 class: 'db-migrate.cli.ts',
                 method: 'migrate',
                 message: 'Database migration failed.',
-                error: expect.objectContaining({ cause }) as unknown,
+                error: expect.objectContaining({
+                    cause,
+                    context: { class: 'db-migrate.cli.ts', method: 'migrate' },
+                }) as unknown,
             }),
         );
     });

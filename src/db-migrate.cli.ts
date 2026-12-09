@@ -24,7 +24,10 @@ function migrate(): number {
         result = spawnSync('npm', ['run', 'db:migrate:apply'], { env, stdio: 'inherit' });
 
     if (result.status === null) {
-        throw new SystemException('Database migration did not complete.', { cause: result.error });
+        throw new SystemException('Database migration did not complete.', {
+            cause: result.error,
+            context: { class: 'db-migrate.cli.ts', method: migrate.name },
+        });
     }
 
     return result.status;

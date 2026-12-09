@@ -4,7 +4,7 @@
  */
 
 import { serializeError } from 'src/core/observability/logger/error-serializer';
-import { ExceptionKind, SystemException } from 'src/shared/exception';
+import { ExceptionKind, InvalidInputException, SystemException } from 'src/shared/exception';
 import { describe, expect, it } from 'vitest';
 
 describe('serializeError', () => {
@@ -52,10 +52,10 @@ describe('serializeError', () => {
 
     it('omits missing application context and retains a falsy non-Error cause', () => {
         const cause = false,
-            error = new SystemException('Unexpected result.', { cause });
+            error = new InvalidInputException('Unexpected result.', { cause });
 
         expect(serializeError(error)).toStrictEqual({
-            type: 'SystemException',
+            type: 'InvalidInputException',
             message: error.message,
             stack: error.stack,
             cause,

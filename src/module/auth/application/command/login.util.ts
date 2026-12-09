@@ -278,6 +278,6 @@ function rejectUnexpectedLoginResult(sessionResult: never): never {
     void sessionResult;
 
     throw new SystemException('Login received an unexpected session outcome.', {
-        context: { class: login.name, method: login.name },
+        context: { class: 'login.util.ts', method: rejectUnexpectedLoginResult.name },
     });
 }

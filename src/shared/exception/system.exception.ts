@@ -3,7 +3,7 @@
  * @description Exception signalling an unexpected internal system failure, together with its client-safe message vocabulary.
  */
 
-import { AppException, type AppExceptionOptions } from 'src/shared/exception/app.exception';
+import { AppException, type DiagnosticExceptionOptions } from 'src/shared/exception/app.exception';
 import { ExceptionKind } from 'src/shared/exception/exception-kind.enum';
 
 /**
@@ -26,9 +26,9 @@ export class SystemException extends AppException {
      * Creates the exception.
      *
      * @param message The diagnostic description of the failure, for the log and Sentry; the client always receives {@link SystemMessage.DEFAULT}
-     * @param options The underlying cause and optional diagnostic or audit metadata
+     * @param options The required forensic origin context and optional underlying cause
      */
-    constructor(message: string = SystemMessage.DEFAULT, options?: AppExceptionOptions) {
+    constructor(message: string, options: DiagnosticExceptionOptions) {
         super(message, options);
     }
 }

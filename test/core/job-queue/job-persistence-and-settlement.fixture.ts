@@ -96,7 +96,9 @@ export class TransactionalProbeConsumer implements IJobConsumer {
         }
 
         if (job.aggregateId === 'terminal') {
-            throw new TerminalJobException('Intentional transactional terminal failure.');
+            throw new TerminalJobException('Intentional transactional terminal failure.', {
+                context: { class: this.constructor.name, method: this.consume.name },
+            });
         }
     }
 }
@@ -132,13 +134,21 @@ export class SettlementProbeConsumer implements IJobConsumer {
         }
 
         if (job.aggregateId === 'terminal') {
-            return Promise.reject(new TerminalJobException('Intentional terminal failure.'));
+            return Promise.reject(
+                new TerminalJobException('Intentional terminal failure.', {
+                    context: { class: this.constructor.name, method: this.consume.name },
+                }),
+            );
         }
 
         if (job.aggregateId === 'dependency-unavailable') {
             return Promise.reject(new DependencyUnavailableException());
         }
 
-        return Promise.reject(new SystemException('Intentional retryable failure.'));
+        return Promise.reject(
+            new SystemException('Intentional retryable failure.', {
+                context: { class: this.constructor.name, method: this.consume.name },
+            }),
+        );
     }
 }

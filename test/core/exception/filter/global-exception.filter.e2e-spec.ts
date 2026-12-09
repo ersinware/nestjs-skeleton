@@ -233,8 +233,18 @@ describe('GlobalExceptionFilter', () => {
 
     it.each([
         { name: 'unexpected exception', error: new Error('Private runtime error') },
-        { name: 'taxonomy system exception', error: new SystemException('Private diagnostic') },
-        { name: 'terminal job exception', error: new TerminalJobException('Private queue diagnostic') },
+        {
+            name: 'taxonomy system exception',
+            error: new SystemException('Private diagnostic', {
+                context: { class: 'ExceptionTriggerController', method: 'fail' },
+            }),
+        },
+        {
+            name: 'terminal job exception',
+            error: new TerminalJobException('Private queue diagnostic', {
+                context: { class: 'ExceptionTriggerController', method: 'fail' },
+            }),
+        },
         { name: 'framework server exception', error: new InternalServerErrorException('Private framework error') },
     ])('masks and reports a $name', async ({ error }) => {
         const reports = captureErrorReports();

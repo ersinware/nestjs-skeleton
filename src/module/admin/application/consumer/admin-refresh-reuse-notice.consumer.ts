@@ -45,12 +45,16 @@ export class AdminRefreshReuseNoticeConsumer implements IJobConsumer {
     async consume(job: Job) {
         const recipientEmail = job.payload?.['recipientEmail'];
         if (typeof recipientEmail !== 'string') {
-            throw new TerminalJobException('The refresh-reuse notice job has an invalid recipient address.');
+            throw new TerminalJobException('The refresh-reuse notice job has an invalid recipient address.', {
+                context: { class: this.constructor.name, method: this.consume.name },
+            });
         }
 
         const recipientName = job.payload?.['recipientName'];
         if (typeof recipientName !== 'string') {
-            throw new TerminalJobException('The refresh-reuse notice job has an invalid recipient name.');
+            throw new TerminalJobException('The refresh-reuse notice job has an invalid recipient name.', {
+                context: { class: this.constructor.name, method: this.consume.name },
+            });
         }
 
         await this.commandPipeline.execute(

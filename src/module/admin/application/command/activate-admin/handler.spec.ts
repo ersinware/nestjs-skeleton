@@ -218,7 +218,9 @@ describe('ActivateAdminCommandHandler', () => {
     });
 
     it('preserves unmarked system faults without refusal audit', async () => {
-        const error = new SystemException('Broken aggregate contract');
+        const error = new SystemException('Broken aggregate contract', {
+            context: { class: 'Admin', method: 'activate' },
+        });
 
         vi.spyOn(admin, 'activate').mockImplementationOnce(() => {
             throw error;

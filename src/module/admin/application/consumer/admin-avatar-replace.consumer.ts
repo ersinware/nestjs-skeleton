@@ -46,7 +46,9 @@ export class AdminAvatarReplaceConsumer implements IJobConsumer {
         const previousAvatarId = job.payload?.['previousAvatarId'];
 
         if (typeof previousAvatarId !== 'string' || previousAvatarId.length === 0) {
-            throw new TerminalJobException('The avatar replacement job is missing its previous avatar identity.');
+            throw new TerminalJobException('The avatar replacement job is missing its previous avatar identity.', {
+                context: { class: this.constructor.name, method: this.consume.name },
+            });
         }
 
         await this.commandPipeline.execute(

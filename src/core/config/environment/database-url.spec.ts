@@ -55,15 +55,21 @@ describe('resolveDatabaseUrl', () => {
     });
 
     it('throws SystemException when DATABASE_URL is missing or empty', () => {
+        const expectedError = {
+            context: { class: 'database-url.ts', method: 'resolveDatabaseUrl' },
+        };
+
         vi.stubEnv(ENV.DATABASE_URL, undefined);
 
         expect(() => resolveDatabaseUrl()).toThrow(SystemException);
+        expect(() => resolveDatabaseUrl()).toThrow(expect.objectContaining(expectedError));
         expect(loadEnvFile).not.toHaveBeenCalled();
 
         exists.mockImplementation((path) => path === '.env.test');
         vi.stubEnv(ENV.DATABASE_URL, '');
 
         expect(() => resolveDatabaseUrl()).toThrow(SystemException);
+        expect(() => resolveDatabaseUrl()).toThrow(expect.objectContaining(expectedError));
         expect(loadEnvFile).not.toHaveBeenCalled();
     });
 

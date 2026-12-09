@@ -3,9 +3,8 @@
  * @description Defines job failures that require intervention instead of automatic retries.
  */
 
-import { AppException, type AppExceptionOptions } from 'src/shared/exception/app.exception';
+import { AppException, type DiagnosticExceptionOptions } from 'src/shared/exception/app.exception';
 import { ExceptionKind } from 'src/shared/exception/exception-kind.enum';
-import { SystemMessage } from 'src/shared/exception/system.exception';
 
 /**
  * Signals an unrecoverable job failure for the queue boundary to settle terminally.
@@ -14,12 +13,12 @@ export class TerminalJobException extends AppException {
     override readonly kind = ExceptionKind.TERMINAL_JOB;
 
     /**
-     * Creates an actionable failure while retaining its underlying cause.
+     * Creates an actionable failure while retaining its forensic origin and optional cause.
      *
      * @param message Diagnostic description masked at HTTP boundaries
-     * @param options Underlying cause and optional diagnostic or audit metadata
+     * @param options Required forensic origin context and optional underlying cause
      */
-    constructor(message: string = SystemMessage.DEFAULT, options?: AppExceptionOptions) {
+    constructor(message: string, options: DiagnosticExceptionOptions) {
         super(message, options);
     }
 }
