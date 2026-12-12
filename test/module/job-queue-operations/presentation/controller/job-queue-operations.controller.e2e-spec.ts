@@ -703,10 +703,10 @@ describe('Job queue operations HTTP', () => {
                         .auth(token, { type: 'bearer' })
                         .set('Idempotency-Key', key)
                         .expect(202)
-                        .expect('Cache-Control', 'no-store')
-                        .expect('Content-Type', /application\/json/u);
+                        .expect('Cache-Control', 'no-store');
 
-                expect(response.body).toStrictEqual({ data: null });
+                expect(response.text).toBe('');
+                expect(response.headers['content-type']).toBeUndefined();
 
                 const records = await readAudit(database, actorId, redriveRequestedAction);
 
