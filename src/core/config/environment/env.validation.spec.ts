@@ -29,7 +29,6 @@ describe('validateConfig', () => {
 
         JOB_QUEUE_POOL_SIZE: 20,
         JOB_QUEUE_DLQ_MONITOR_ENABLED: true,
-        JOB_QUEUE_DLQ_SAMPLE_INTERVAL: 60,
 
         REDIS_CACHE_HOST: 'localhost',
         REDIS_CACHE_PORT: 6379,

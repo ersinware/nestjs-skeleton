@@ -74,7 +74,6 @@ describe('DeadLetterMonitor', () => {
         return new DeadLetterMonitor(
             new ConfigService({
                 [ENV.JOB_QUEUE_DLQ_MONITOR_ENABLED]: enabled,
-                [ENV.JOB_QUEUE_DLQ_SAMPLE_INTERVAL]: 60,
             }),
             port,
             { report },

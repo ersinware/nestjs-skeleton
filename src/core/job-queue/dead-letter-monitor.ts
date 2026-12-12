@@ -31,15 +31,15 @@ type DeadLetterSample = {
 };
 
 /**
+ * Delay between completed dead-letter monitoring samples.
+ */
+const SAMPLE_INTERVAL_MS = 60_000;
+
+/**
  * Keeps database sampling outside OpenTelemetry collection and reports monitor failures.
  */
 @Injectable()
 export class DeadLetterMonitor implements OnApplicationBootstrap, OnModuleDestroy {
-    /**
-     * Configured delay between completed samples, converted for Node timers.
-     */
-    private readonly sampleIntervalMs: number = 0;
-
     /**
      * Meter that owns the dead-letter instruments when monitoring is enabled.
      */
@@ -83,7 +83,7 @@ export class DeadLetterMonitor implements OnApplicationBootstrap, OnModuleDestro
     /**
      * Initializes the sampler with the existing queue metrics and error-reporting ports.
      *
-     * @param configService Supplies monitoring enablement and interval
+     * @param configService Supplies monitoring enablement
      * @param metricsPort Reads pg-boss statistics
      * @param errorReporterPort Reports monitoring failures
      * @param loggerPort Records dependency outage and recovery transitions
@@ -100,7 +100,6 @@ export class DeadLetterMonitor implements OnApplicationBootstrap, OnModuleDestro
         }
 
         this.meter = metrics.getMeter('job-queue');
-        this.sampleIntervalMs = configService.getOrThrow<number>(ENV.JOB_QUEUE_DLQ_SAMPLE_INTERVAL) * 1000;
 
         const readyCountGauge = this.meter.createObservableGauge('job_queue_dlq_ready_count'),
             redriveFailedGauge = this.meter.createObservableGauge('job_queue_redrive_failed_count');
@@ -251,7 +250,7 @@ export class DeadLetterMonitor implements OnApplicationBootstrap, OnModuleDestro
                 this.inFlight = undefined;
                 this.schedule();
             });
-        }, this.sampleIntervalMs);
+        }, SAMPLE_INTERVAL_MS);
 
         this.timer.unref();
     }
