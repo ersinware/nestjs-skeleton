@@ -93,21 +93,15 @@ export function translateDatabaseFailure(error: unknown): unknown {
 }
 
 /**
- * Reports whether the given error is (or wraps) a PostgreSQL unique-constraint violation. Walks the
- * `cause` chain because Drizzle wraps the driver error in its own query error before rethrowing.
+ * Identifies a PostgreSQL unique violation through the cause chain.
  *
  * @param error The error caught around a database write
- * @param constraint Optional owned constraint name to match
- * @returns True when a unique constraint was violated
+ * @returns The constraint name, true for an unnamed unique violation, or false for other errors
  */
-export function isUniqueViolation(error: unknown, constraint?: string): boolean {
+export function isUniqueViolation(error: unknown): string | boolean {
     for (let current = error; current instanceof Error; current = current.cause) {
-        if (
-            current instanceof DatabaseError &&
-            current.code === '23505' &&
-            (constraint === undefined || current.constraint === constraint)
-        ) {
-            return true;
+        if (current instanceof DatabaseError && current.code === '23505') {
+            return current.constraint ?? true;
         }
     }
 

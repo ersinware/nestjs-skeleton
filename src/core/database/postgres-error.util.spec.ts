@@ -9,13 +9,13 @@ import { DependencyUnavailableException, DependencyUnavailableMessage, Exception
 import { describe, expect, it } from 'vitest';
 
 describe('isUniqueViolation', () => {
-    it('accepts a PostgreSQL unique violation when no constraint name is supplied', () => {
+    it('returns true when the PostgreSQL unique violation has no constraint name', () => {
         expect(
             isUniqueViolation(Object.assign(new DatabaseError('Duplicate key', 0, 'error'), { code: '23505' })),
         ).toBe(true);
     });
 
-    it('finds the named constraint violation through multiple wrappers', () => {
+    it('returns the constraint name through multiple wrappers', () => {
         const constraint = 'profile_email_unique';
 
         expect(
@@ -28,30 +28,17 @@ describe('isUniqueViolation', () => {
                         }),
                     }),
                 }),
-                constraint,
             ),
-        ).toBe(true);
+        ).toBe(constraint);
     });
 
-    it('rejects a unique violation from a different constraint', () => {
+    it('returns false for a non-unique PostgreSQL violation with a constraint name', () => {
         expect(
             isUniqueViolation(
-                Object.assign(new DatabaseError('Duplicate key', 0, 'error'), {
-                    code: '23505',
-                    constraint: 'profile_handle_unique',
+                Object.assign(new DatabaseError('Check violation', 0, 'error'), {
+                    code: '23514',
+                    constraint: 'profile_email_check',
                 }),
-                'profile_email_unique',
-            ),
-        ).toBe(false);
-    });
-
-    it('rejects a different PostgreSQL violation even when the constraint name matches', () => {
-        const constraint = 'profile_email_unique';
-
-        expect(
-            isUniqueViolation(
-                Object.assign(new DatabaseError('Check violation', 0, 'error'), { code: '23514', constraint }),
-                constraint,
             ),
         ).toBe(false);
     });
@@ -59,6 +46,13 @@ describe('isUniqueViolation', () => {
     it('rejects an ordinary error carrying the same code', () => {
         expect(isUniqueViolation(Object.assign(new Error('Unexpected write error'), { code: '23505' }))).toBe(false);
     });
+
+    it.each([null, undefined, '23505', { code: '23505', constraint: 'profile_email_unique' }])(
+        'returns false for non-Error value %j',
+        (value) => {
+            expect(isUniqueViolation(value)).toBe(false);
+        },
+    );
 });
 
 describe('translateDatabaseFailure', () => {

@@ -184,13 +184,12 @@ describe('User HTTP mutations', () => {
 
         it('soft-deletes the current account and retires its existing session', async () => {
             const target = await seedUser(database),
-                token = await openUserSession(testApp, target.id, []),
-                idempotencyKey = randomUUID();
+                token = await openUserSession(testApp, target.id, []);
 
             await http
                 .delete(profilePath)
                 .auth(token, { type: 'bearer' })
-                .set(idempotencyHeader, idempotencyKey)
+                .set(idempotencyHeader, randomUUID())
                 .expect(204, '')
                 .expect('Cache-Control', 'no-store');
 
@@ -373,12 +372,12 @@ describe('User HTTP mutations', () => {
                 const account = await seedUser(database),
                     token = await openUserSession(testApp, account.id, []),
                     form = { name: 'Updated User', avatar: avatarDescriptor },
-                    initiation = await http
+                    response = await http
                         .post(avatarInitiatePath)
                         .auth(token, { type: 'bearer' })
                         .send(form)
                         .expect(200),
-                    plan = expectDataDto(initiation.body, ResponseSingleUploadInitiateDto);
+                    plan = expectDataDto(response.body, ResponseSingleUploadInitiateDto);
 
                 expect((await uploadAvatar(plan.request, avatarContents)).ok).toBe(true);
 
@@ -414,12 +413,12 @@ describe('User HTTP mutations', () => {
 
             for (const name of ['First Update', 'Second Update']) {
                 const form = { name, avatar: avatarDescriptor },
-                    initiation = await http
+                    response = await http
                         .post(avatarInitiatePath)
                         .auth(token, { type: 'bearer' })
                         .send(form)
                         .expect(200),
-                    plan = expectDataDto(initiation.body, ResponseSingleUploadInitiateDto);
+                    plan = expectDataDto(response.body, ResponseSingleUploadInitiateDto);
 
                 expect((await uploadAvatar(plan.request, avatarContents)).ok).toBe(true);
 

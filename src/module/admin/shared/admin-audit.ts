@@ -60,7 +60,7 @@ export const AdminAuditAction = {
     ADMIN_SESSIONS_REVOKED: defineAuditAction('ADMIN_SESSIONS_REVOKED'),
 
     /**
-     * Rejected admin activation; the record carries the reason the client never sees.
+     * An admin activation failed, with an internal reason when available.
      */
     ADMIN_ACTIVATION_FAILED: defineAuditAction('ADMIN_ACTIVATION_FAILED'),
 
@@ -75,7 +75,7 @@ export const AdminAuditAction = {
     ADMIN_UPDATE_FAILED: defineAuditAction('ADMIN_UPDATE_FAILED'),
 
     /**
-     * A banned admin could not receive a replacement invitation.
+     * An admin invitation could not be issued.
      */
     ADMIN_INVITATION_FAILED: defineAuditAction('ADMIN_INVITATION_FAILED'),
 

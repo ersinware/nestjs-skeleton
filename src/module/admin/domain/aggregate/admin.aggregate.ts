@@ -13,7 +13,13 @@ import { AdminAuditAction } from 'src/module/admin/shared/admin-audit';
 import { PrincipalAggregateRoot, type PermissionChange } from 'src/shared/domain/aggregate-root';
 import { DomainFailureAuditAction } from 'src/shared/domain/audit';
 import { AvatarDeliveryState } from 'src/shared/domain/avatar';
-import { Permission, PrincipalType, SessionRevocationReason, type Principal } from 'src/shared/domain/principal';
+import {
+    getHoldablePermissions,
+    Permission,
+    PrincipalType,
+    SessionRevocationReason,
+    type Principal,
+} from 'src/shared/domain/principal';
 import {
     AccessDeniedException,
     AccessDeniedMessage,
@@ -260,10 +266,49 @@ export class Admin extends PrincipalAggregateRoot {
     /**
      * Creates a passwordless admin and queues an invitation.
      *
-     * @param props The new identifier plus the initial properties, excluding lifecycle-managed fields
+     * @param props The new identifier and account identity
      * @returns The newly created aggregate
      */
     static create(props: Readonly<Pick<AdminSnapshot, 'id' | 'email' | 'name'>>): Admin {
+        const admin = Admin.createPending(props);
+
+        admin.addInvitationJob();
+
+        return admin;
+    }
+
+    /**
+     * Creates the initial pending root admin with all admin permissions and queues its invitation.
+     *
+     * @param props The new identifier and account identity
+     * @returns The newly created initial root aggregate
+     */
+    static createInitialRoot(props: Readonly<Pick<AdminSnapshot, 'id' | 'email' | 'name'>>): Admin {
+        const admin = Admin.createPending(props);
+
+        admin.applyPermissions(getHoldablePermissions(PrincipalType.ADMIN));
+        admin.addInvitationJob();
+
+        return admin;
+    }
+
+    /**
+     * Reconstitutes an existing Admin from its persisted state.
+     *
+     * @param snapshot The persisted aggregate state
+     * @returns The reconstituted aggregate
+     */
+    static reconstitute(snapshot: AdminSnapshot): Admin {
+        return new Admin(snapshot);
+    }
+
+    /**
+     * Initializes a passwordless admin with a fresh invitation before domain-specific setup.
+     *
+     * @param props The new identifier and account identity
+     * @returns The newly initialized pending aggregate
+     */
+    private static createPending(props: Readonly<Pick<AdminSnapshot, 'id' | 'email' | 'name'>>): Admin {
         const now = new Date(),
             admin = new Admin({
                 ...props,
@@ -287,19 +332,8 @@ export class Admin extends PrincipalAggregateRoot {
             });
 
         admin.issueInvitation();
-        admin.addInvitationJob();
 
         return admin;
-    }
-
-    /**
-     * Reconstitutes an existing Admin from its persisted state.
-     *
-     * @param snapshot The persisted aggregate state
-     * @returns The reconstituted aggregate
-     */
-    static reconstitute(snapshot: AdminSnapshot): Admin {
-        return new Admin(snapshot);
     }
 
     /**

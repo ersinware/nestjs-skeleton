@@ -12,7 +12,13 @@ import { AdminJobQueue } from 'src/module/admin/domain/job/admin-job-queue.enum'
 import { AdminAuditAction } from 'src/module/admin/shared/admin-audit';
 import { DomainFailureAuditAction } from 'src/shared/domain/audit';
 import { AvatarDeliveryState } from 'src/shared/domain/avatar';
-import { Permission, PrincipalType, SessionRevocationReason, type Principal } from 'src/shared/domain/principal';
+import {
+    getHoldablePermissions,
+    Permission,
+    PrincipalType,
+    SessionRevocationReason,
+    type Principal,
+} from 'src/shared/domain/principal';
 import { ExceptionKind } from 'src/shared/exception';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -66,6 +72,90 @@ describe('Admin', () => {
     });
 
     afterEach(() => vi.useRealTimers());
+
+    describe('initial root creation', () => {
+        it('creates a pending root with every admin permission and queues its invitation', () => {
+            const createdAt = new Date('2026-09-24T10:00:00.987Z'),
+                root = Admin.createInitialRoot(profile),
+                snapshot = root.toSnapshot();
+
+            expect(snapshot).toEqual({
+                id: profile.id,
+                email: profile.email,
+                name: profile.name,
+                password: null,
+                avatarKey: null,
+                inviteId: snapshot.inviteId,
+                inviteExpiresAt: new Date('2026-09-27T10:00:00.000Z'),
+                inviteRevocationVersion: 0,
+                pendingEmailRequestId: null,
+                pendingEmail: null,
+                pendingEmailExpiresAt: null,
+                pendingEmailRevocationVersion: null,
+                isBanned: false,
+                version: 0,
+                deletedAt: null,
+                permissions: getHoldablePermissions(PrincipalType.ADMIN),
+                sessionVersion: 1,
+                revocationVersion: 0,
+                createdAt,
+                updatedAt: createdAt,
+            });
+            expect(snapshot.inviteId).toEqual(expect.any(String));
+            expect(root.permissions).toContain(Permission.ADMIN_ROOT);
+            expect(root.pullJobs()).toEqual([
+                { aggregateId: root.id, deliveryId: snapshot.inviteId, queueName: AdminJobQueue.INVITE },
+            ]);
+        });
+
+        it('blocks administrative re-invitation and allows activation with full permissions', () => {
+            const root = Admin.createInitialRoot(profile),
+                inviteId = root.inviteId!,
+                inviteExpiresAt = root.inviteExpiresAt!,
+                inviteRevocationVersion = root.inviteRevocationVersion!;
+
+            root.pullJobs();
+
+            expect(() => root.reInvite(actor)).toThrow(
+                expect.objectContaining({
+                    kind: ExceptionKind.ACCESS_DENIED,
+                    audit: {
+                        action: AdminAuditAction.ADMIN_ADMINISTRATION_DENIED,
+                        reason: 'ROOT_TARGET',
+                    },
+                }),
+            );
+            expect(root.inviteId).toBe(inviteId);
+            expect(root.inviteExpiresAt).toEqual(inviteExpiresAt);
+            expect(root.inviteRevocationVersion).toBe(inviteRevocationVersion);
+            expect(root.pullJobs()).toEqual([]);
+
+            const avatarKey = buildAdminPendingAvatarKey(root.id, inviteId);
+
+            root.activate(
+                'initial-password-hash',
+                {
+                    sub: root.id,
+                    jti: inviteId,
+                    exp: inviteExpiresAt.getTime() / 1000,
+                    inviteRevocationVersion,
+                },
+                avatarKey,
+            );
+
+            expect(root.toSnapshot()).toMatchObject({
+                password: 'initial-password-hash',
+                avatarKey,
+                inviteId: null,
+                inviteExpiresAt: null,
+                inviteRevocationVersion: null,
+                permissions: getHoldablePermissions(PrincipalType.ADMIN),
+            });
+            expect(root.pullJobs()).toEqual([
+                { aggregateId: root.id, deliveryId: inviteId, queueName: AdminJobQueue.AVATAR_FINALIZE },
+            ]);
+        });
+    });
 
     describe('invitation and activation', () => {
         /**
@@ -154,7 +244,6 @@ describe('Admin', () => {
 
         it('checks a live invitation without consuming it, then activates once and queues avatar finalization', () => {
             const invitation = readInvitation(),
-                key = buildAdminPendingAvatarKey(pending.id, invitation.jti),
                 before = pending.toSnapshot();
 
             pending.pullJobs();
@@ -163,6 +252,7 @@ describe('Admin', () => {
             expect(pending.toSnapshot()).toEqual(before);
             expect(pending.pullJobs()).toEqual([]);
 
+            const key = buildAdminPendingAvatarKey(pending.id, invitation.jti);
             pending.activate('initial-hash', invitation, key);
 
             const active = pending.toSnapshot();

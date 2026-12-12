@@ -5,6 +5,7 @@
 
 import { eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { decode } from 'jsonwebtoken';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { JobWithMetadata, PgBoss } from 'pg-boss';
@@ -23,7 +24,7 @@ import type { PostUserRegistrationInitiateDto } from 'src/module/user/presentati
 import { UserAuditAction } from 'src/module/user/shared/user-audit';
 import { AVATAR_MAX_SIZE_BYTES } from 'src/shared/domain/avatar';
 import { Permission } from 'src/shared/domain/principal';
-import { DependencyUnavailableException } from 'src/shared/exception';
+import { DependencyUnavailableException, ResourceConflictMessage } from 'src/shared/exception';
 import request from 'supertest';
 import {
     avatarContents,
@@ -62,6 +63,10 @@ describe('User registration and activation', () => {
          * Endpoint that replaces a pending account's activation proof.
          */
         resendPath = '/api/v1/user/activation/resend',
+        /**
+         * Header used for replayable mutations.
+         */
+        idempotencyHeader = 'Idempotency-Key',
         /**
          * Maximum wait in milliseconds for a scenario's background job to settle.
          */
@@ -128,29 +133,30 @@ describe('User registration and activation', () => {
             expect(sendEmail).not.toHaveBeenCalled();
             expect((await uploadAvatar(plan.request, avatarContents)).ok).toBe(true);
 
-            const idempotencyKey = randomUUID(),
-                payload = { ...form, uploadToken: plan.uploadToken };
+            const payload = { ...form, uploadToken: plan.uploadToken };
 
             await expectHttpErrorResponse(http.post(registrationPath).send(payload), 400);
             await expectHttpErrorResponse(
-                http.post(registrationPath).set('Idempotency-Key', 'invalid').send(payload),
+                http.post(registrationPath).set(idempotencyHeader, 'invalid').send(payload),
                 400,
             );
 
             expect(await database.select().from(user)).toStrictEqual([]);
             expect(await readAuditRecordsByAction(database, UserAuditAction.USER_REGISTERED)).toStrictEqual([]);
 
+            const idempotencyKey = randomUUID();
+
             await http
                 .post(registrationPath)
-                .set('Idempotency-Key', idempotencyKey)
+                .set(idempotencyHeader, idempotencyKey)
                 .send({ ...payload, email: ` ${form.email} ` })
                 .expect(204, '')
                 .expect('Cache-Control', 'no-store');
-            await http.post(registrationPath).set('Idempotency-Key', idempotencyKey).send(payload).expect(204, '');
+            await http.post(registrationPath).set(idempotencyHeader, idempotencyKey).send(payload).expect(204, '');
             await expectHttpErrorResponse(
                 http
                     .post(registrationPath)
-                    .set('Idempotency-Key', idempotencyKey)
+                    .set(idempotencyHeader, idempotencyKey)
                     .send({ ...payload, name: 'Different User' }),
                 409,
             );
@@ -229,7 +235,7 @@ describe('User registration and activation', () => {
             await expectHttpErrorResponse(
                 http
                     .post(registrationPath)
-                    .set('Idempotency-Key', randomUUID())
+                    .set(idempotencyHeader, randomUUID())
                     .send({ ...invalidForm, uploadToken }),
                 400,
             );
@@ -243,7 +249,7 @@ describe('User registration and activation', () => {
                 payload = { ...form, uploadToken: plan.uploadToken };
 
             await expectHttpErrorResponse(
-                http.post(registrationPath).set('Idempotency-Key', randomUUID()).send(payload),
+                http.post(registrationPath).set(idempotencyHeader, randomUUID()).send(payload),
                 400,
             );
 
@@ -252,7 +258,7 @@ describe('User registration and activation', () => {
             await expectHttpErrorResponse(
                 http
                     .post(registrationPath)
-                    .set('Idempotency-Key', randomUUID())
+                    .set(idempotencyHeader, randomUUID())
                     .send({ ...payload, name: 'Different User' }),
                 400,
             );
@@ -274,7 +280,7 @@ describe('User registration and activation', () => {
                 [firstPlan, secondPlan].map(({ uploadToken }) =>
                     http
                         .post(registrationPath)
-                        .set('Idempotency-Key', randomUUID())
+                        .set(idempotencyHeader, randomUUID())
                         .send({ ...form, uploadToken }),
                 ),
             );
@@ -287,6 +293,32 @@ describe('User registration and activation', () => {
             expect(expectErrorDto(refused.body).statusCode).toBe(409);
             expect(await database.select().from(user)).toHaveLength(1);
             expect(await readAuditRecordsByAction(database, UserAuditAction.USER_REGISTERED)).toHaveLength(1);
+        });
+
+        it('returns a generic conflict when the registration identity is already claimed', async () => {
+            const sendEmail = vi.spyOn(testApp.get<IEmailerPort>(TOKEN_EMAILER_PORT), 'sendEmail').mockResolvedValue(),
+                plan = await initiateRegistration(),
+                claims = decode(plan.uploadToken);
+
+            assert(claims && typeof claims !== 'string' && claims.sub);
+
+            expect((await uploadAvatar(plan.request, avatarContents)).ok).toBe(true);
+
+            const account = await seedUser(database, { id: claims.sub, email: 'claimed-identity@example.test' }),
+                { error } = await expectHttpErrorResponse(
+                    http
+                        .post(registrationPath)
+                        .set(idempotencyHeader, randomUUID())
+                        .send({ ...form, uploadToken: plan.uploadToken }),
+                    409,
+                );
+
+            expect(error.message).toStrictEqual([ResourceConflictMessage.DEFAULT]);
+            expect(await database.select().from(user)).toStrictEqual([account]);
+            expect(await readAuditRecordsByAction(database, UserAuditAction.USER_REGISTERED)).toStrictEqual([]);
+            expect(await readJobs(UserJobQueue.ACTIVATION, account.id)).toStrictEqual([]);
+            expect(await readJobs(UserJobQueue.AVATAR_FINALIZE, account.id)).toStrictEqual([]);
+            expect(sendEmail).not.toHaveBeenCalled();
         });
 
         it.each(['audit', 'queue'] as const)(
@@ -310,7 +342,7 @@ describe('User registration and activation', () => {
                 await expectHttpErrorResponse(
                     http
                         .post(registrationPath)
-                        .set('Idempotency-Key', randomUUID())
+                        .set(idempotencyHeader, randomUUID())
                         .send({ ...form, uploadToken: plan.uploadToken }),
                     503,
                 );
@@ -344,7 +376,7 @@ describe('User registration and activation', () => {
 
             await http
                 .post(resendPath)
-                .set('Idempotency-Key', randomUUID())
+                .set(idempotencyHeader, randomUUID())
                 .send({ email: account.email })
                 .expect(204, '');
             await expect
@@ -365,7 +397,7 @@ describe('User registration and activation', () => {
 
             await http
                 .post(registrationPath)
-                .set('Idempotency-Key', randomUUID())
+                .set(idempotencyHeader, randomUUID())
                 .send({ ...form, uploadToken: plan.uploadToken })
                 .expect(204, '');
 
@@ -381,7 +413,7 @@ describe('User registration and activation', () => {
 
             await http
                 .post(resendPath)
-                .set('Idempotency-Key', randomUUID())
+                .set(idempotencyHeader, randomUUID())
                 .send({ email: ` ${form.email} ` })
                 .expect(204, '')
                 .expect('Cache-Control', 'no-store');
@@ -413,7 +445,7 @@ describe('User registration and activation', () => {
             await expectHttpErrorResponse(
                 http
                     .post(activationPath)
-                    .set('Idempotency-Key', randomUUID())
+                    .set(idempotencyHeader, randomUUID())
                     .send({ token: readEmailToken(firstEmail.body), password: form.password }),
                 400,
             );
@@ -422,13 +454,13 @@ describe('User registration and activation', () => {
 
             await expectHttpErrorResponse(http.post(activationPath).send(payload), 400);
             await expectHttpErrorResponse(
-                http.post(activationPath).set('Idempotency-Key', 'invalid').send(payload),
+                http.post(activationPath).set(idempotencyHeader, 'invalid').send(payload),
                 400,
             );
             await expectHttpErrorResponse(
                 http
                     .post(activationPath)
-                    .set('Idempotency-Key', randomUUID())
+                    .set(idempotencyHeader, randomUUID())
                     .send({ ...payload, password: 'Wrong-password!456' }),
                 400,
             );
@@ -442,11 +474,11 @@ describe('User registration and activation', () => {
 
             await http
                 .post(activationPath)
-                .set('Idempotency-Key', idempotencyKey)
+                .set(idempotencyHeader, idempotencyKey)
                 .send(payload)
                 .expect(204, '')
                 .expect('Cache-Control', 'no-store');
-            await http.post(activationPath).set('Idempotency-Key', idempotencyKey).send(payload).expect(204, '');
+            await http.post(activationPath).set(idempotencyHeader, idempotencyKey).send(payload).expect(204, '');
 
             expect(await database.select().from(user).where(eq(user.id, account.id))).toMatchObject([
                 { activationId: null, activationExpiresAt: null, activationRevocationVersion: null },
@@ -456,21 +488,23 @@ describe('User registration and activation', () => {
             ]);
 
             await expectHttpErrorResponse(
-                http.post(activationPath).set('Idempotency-Key', randomUUID()).send(payload),
+                http.post(activationPath).set(idempotencyHeader, randomUUID()).send(payload),
                 409,
             );
         });
 
         it('rejects valid activation proof after an administrator bans the pending account', async () => {
-            const { id, token } = await requestActivationProof(),
-                adminToken = await openAdminSession(testApp, uuidv7(), [Permission.USER_ACCOUNT_BAN]);
+            const { id, token } = await requestActivationProof();
 
-            await http.post(`/api/v1/user/${id}/ban`).auth(adminToken, { type: 'bearer' }).expect(204, '');
+            await http
+                .post(`/api/v1/user/${id}/ban`)
+                .auth(await openAdminSession(testApp, uuidv7(), [Permission.USER_ACCOUNT_BAN]), { type: 'bearer' })
+                .expect(204, '');
 
             const banned = await database.select().from(user).where(eq(user.id, id));
 
             await expectHttpErrorResponse(
-                http.post(activationPath).set('Idempotency-Key', randomUUID()).send({ token, password: form.password }),
+                http.post(activationPath).set(idempotencyHeader, randomUUID()).send({ token, password: form.password }),
                 403,
             );
 
@@ -492,14 +526,14 @@ describe('User registration and activation', () => {
             );
 
             await expectHttpErrorResponse(
-                http.post(activationPath).set('Idempotency-Key', idempotencyKey).send(payload),
+                http.post(activationPath).set(idempotencyHeader, idempotencyKey).send(payload),
                 503,
             );
 
             expect(await database.select().from(user).where(eq(user.id, id))).toStrictEqual(pending);
             expect(await readAuditRecordsByAction(database, UserAuditAction.USER_ACTIVATED)).toStrictEqual([]);
 
-            await http.post(activationPath).set('Idempotency-Key', idempotencyKey).send(payload).expect(204, '');
+            await http.post(activationPath).set(idempotencyHeader, idempotencyKey).send(payload).expect(204, '');
 
             expect(
                 await database.select({ activationId: user.activationId }).from(user).where(eq(user.id, id)),
@@ -514,7 +548,7 @@ describe('User registration and activation', () => {
                 payload = { token, password: form.password },
                 responses = await Promise.all(
                     [randomUUID(), randomUUID()].map((key) =>
-                        http.post(activationPath).set('Idempotency-Key', key).send(payload),
+                        http.post(activationPath).set(idempotencyHeader, key).send(payload),
                     ),
                 );
 
@@ -538,7 +572,7 @@ describe('User registration and activation', () => {
             [resendPath, { email: 'invalid' }],
             [resendPath, {}],
         ] as const)('rejects invalid activation input at %s: %j', async (path, payload) => {
-            await expectHttpErrorResponse(http.post(path).set('Idempotency-Key', randomUUID()).send(payload), 400);
+            await expectHttpErrorResponse(http.post(path).set(idempotencyHeader, randomUUID()).send(payload), 400);
 
             expect(await readAuditRecordsByAction(database, UserAuditAction.USER_ACTIVATED)).toStrictEqual([]);
             expect(await readAuditRecordsByAction(database, UserAuditAction.USER_ACTIVATION_REQUESTED)).toStrictEqual(
@@ -558,7 +592,7 @@ describe('User registration and activation', () => {
             for (const email of ['missing@example.test', active.email, banned.email]) {
                 await http
                     .post(resendPath)
-                    .set('Idempotency-Key', randomUUID())
+                    .set(idempotencyHeader, randomUUID())
                     .send({ email })
                     .expect(204, '')
                     .expect('Cache-Control', 'no-store');
@@ -579,14 +613,14 @@ describe('User registration and activation', () => {
         it('rate-limits an immediate resend to the same trimmed email target', async () => {
             await http
                 .post(resendPath)
-                .set('Idempotency-Key', randomUUID())
+                .set(idempotencyHeader, randomUUID())
                 .send({ email: form.email })
                 .expect(204, '');
 
             await expectRateLimitedResponse(
                 http
                     .post(resendPath)
-                    .set('Idempotency-Key', randomUUID())
+                    .set(idempotencyHeader, randomUUID())
                     .send({ email: ` ${form.email} ` }),
             );
 
@@ -604,7 +638,7 @@ describe('User registration and activation', () => {
 
     it('rejects a resend with a malformed idempotency header', async () => {
         await expectHttpErrorResponse(
-            http.post(resendPath).set('Idempotency-Key', 'invalid').send({ email: form.email }),
+            http.post(resendPath).set(idempotencyHeader, 'invalid').send({ email: form.email }),
             400,
         );
 

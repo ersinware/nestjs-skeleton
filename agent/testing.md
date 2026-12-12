@@ -13,6 +13,7 @@
 - Use the actual production class or function. Never recreate production logic in tests or substitute a test-only application for the production application.
 - Contract tests load the compiled application. Ensure test support resolves application imports to that same build so provider and module identities match.
 - Any bootstrapped test application must preserve the shared production application configuration and the request-path behavior under test. Do not omit or change routing, versioning, hooks, middleware, guards, auth-policy validation, or health/readiness behavior when they can affect the result.
+- `NODE_ENV=test` skips initial root provisioning; provisioning scenarios override `NODE_ENV` and supply a scenario-owned `INITIAL_ROOT_EMAIL` per test instance.
 - Do not weaken production security rules, limits, or invariants to make tests easier to pass. Resolve test collisions with test-owned data, identities, and isolated namespaces instead.
 
 ### Isolation & Determinism

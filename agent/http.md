@@ -23,7 +23,7 @@
 - Every GET/HEAD handler declares its cache policy at method level. Do not place cache-policy metadata on controller classes or non-GET/HEAD methods. Other methods and error responses are `no-store`.
 - Identity-scoped or audited responses must revalidate before reuse. Shared caching is only for identity-free, shareable data; freshness that can bypass the server requires an explicit decision and must not be used where guards or audit must run on every access.
 - ETags validate the serialized representation and may save response transfer, but they do not skip handler execution, authorization, audit, or application reads. Do not treat HTTP validation as application caching.
-- `204` and `304` responses remain bodyless.
+- `204`, `304`, and payloadless `202` responses remain bodyless.
 
 ## Request & Response Contracts
 

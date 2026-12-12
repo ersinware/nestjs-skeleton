@@ -81,8 +81,14 @@ export class AdminWriterAdapter implements IAdminWriterPort {
                     })
             ).rowCount;
         } catch (error) {
-            if (isUniqueViolation(error, 'admin_email_unique')) {
+            const violation = isUniqueViolation(error);
+
+            if (violation === 'admin_email_unique') {
                 throw new ResourceConflictException(ResourceConflictMessage.EMAIL_IN_USE, { cause: error });
+            }
+
+            if (violation !== false) {
+                throw new ResourceConflictException(ResourceConflictMessage.DEFAULT, { cause: error });
             }
 
             throw translateDatabaseFailure(error);

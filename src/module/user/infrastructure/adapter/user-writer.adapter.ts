@@ -99,11 +99,7 @@ export class UserWriterAdapter implements IUserWriterPort {
                     })
             ).rowCount;
         } catch (error) {
-            if (isUniqueViolation(error, 'user_email_unique')) {
-                throw new ResourceConflictException(ResourceConflictMessage.EMAIL_IN_USE, { cause: error });
-            }
-
-            throw translateDatabaseFailure(error);
+            throw this._translateDatabaseFailure(error);
         }
 
         // The optimistic lock refused: another request wrote the row between this handler's load
@@ -124,18 +120,30 @@ export class UserWriterAdapter implements IUserWriterPort {
         try {
             await this.database.insert(userSchema).values(user.toSnapshot());
         } catch (error) {
-            if (isUniqueViolation(error, 'user_email_unique')) {
-                throw new ResourceConflictException(ResourceConflictMessage.EMAIL_IN_USE, { cause: error });
-            }
-
-            if (isUniqueViolation(error, 'user_pkey')) {
-                throw new ResourceConflictException(ResourceConflictMessage.DEFAULT, { cause: error });
-            }
-
-            throw translateDatabaseFailure(error);
+            throw this._translateDatabaseFailure(error);
         }
 
         await this.jobQueueWriterPort.enqueue(user.pullJobs());
+    }
+
+    /**
+     * Maps uniqueness failures from writing the user row to account conflicts.
+     *
+     * @param error The error raised by the account write
+     * @returns The translated error for the caller to throw
+     */
+    private _translateDatabaseFailure(error: unknown): unknown {
+        const violation = isUniqueViolation(error);
+
+        if (violation === 'user_email_unique') {
+            return new ResourceConflictException(ResourceConflictMessage.EMAIL_IN_USE, { cause: error });
+        }
+
+        if (violation !== false) {
+            return new ResourceConflictException(ResourceConflictMessage.DEFAULT, { cause: error });
+        }
+
+        return translateDatabaseFailure(error);
     }
 
     /**

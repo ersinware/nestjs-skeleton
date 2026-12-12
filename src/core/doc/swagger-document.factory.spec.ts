@@ -171,10 +171,18 @@ describe('createSwaggerDocument', () => {
             });
         });
 
-        it.each([204, 304, 503])('keeps an explicitly bodyless %i response free of content', (status) => {
+        it.each([202, 204, 304, 503])('keeps an explicitly bodyless %i response free of content', (status) => {
             expect(transformResponses({ [status]: { description: 'Bodyless response.' } })?.[status]).toStrictEqual({
                 description: 'Bodyless response.',
             });
+        });
+
+        it('envelopes a 202 response when a schema is declared', () => {
+            const responses = transformResponses({
+                202: createJsonResponse({ type: 'object', properties: { id: { type: 'string' } } }),
+            });
+
+            expect(responses?.[202]).toHaveProperty(['content', 'application/json', 'schema', 'required'], ['data']);
         });
 
         it.each([

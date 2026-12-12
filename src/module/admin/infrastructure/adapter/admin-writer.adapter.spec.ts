@@ -149,16 +149,40 @@ describe('AdminWriterAdapter', () => {
             expect(enqueue).not.toHaveBeenCalled();
         });
 
-        it.each([
-            { failure: 'unexpected database error', error: new Error('Unexpected database failure.') },
-            {
-                failure: 'root uniqueness violation',
-                error: Object.assign(new DatabaseError('Duplicate root account.', 0, 'error'), {
+        it.each(['admin_root_unique_idx', 'admin_pkey', 'unrecognized_constraint', undefined])(
+            'reports a generic conflict for unique violation %s and hands off no jobs',
+            async (constraint) => {
+                const error = Object.assign(new DatabaseError('Duplicate key.', 0, 'error'), {
                     code: '23505',
-                    constraint: 'admin_root_unique_idx',
-                }),
+                    ...(constraint === undefined ? {} : { constraint }),
+                });
+                query.mockRejectedValueOnce(error);
+
+                await expect(adapter.save(admin)).rejects.toMatchObject({
+                    kind: ExceptionKind.RESOURCE_CONFLICT,
+                    message: ResourceConflictMessage.DEFAULT,
+                    cause: { cause: error },
+                });
+                expect(enqueue).not.toHaveBeenCalled();
             },
-        ])('leaves $failure unclassified and hands off no jobs', async ({ error }) => {
+        );
+
+        it('does not treat a non-unique email constraint violation as an account conflict', async () => {
+            const error = Object.assign(new DatabaseError('Check violation.', 0, 'error'), {
+                code: '23514',
+                constraint: 'admin_email_unique',
+            });
+            query.mockRejectedValueOnce(error);
+
+            const pending = adapter.save(admin);
+
+            await expect(pending).rejects.not.toHaveProperty('kind');
+            await expect(pending).rejects.toHaveProperty('cause', error);
+            expect(enqueue).not.toHaveBeenCalled();
+        });
+
+        it('leaves an unexpected database error unclassified and hands off no jobs', async () => {
+            const error = new Error('Unexpected database failure.');
             query.mockRejectedValueOnce(error);
 
             const pending = adapter.save(admin);

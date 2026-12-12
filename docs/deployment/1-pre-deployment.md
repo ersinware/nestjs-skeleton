@@ -234,10 +234,10 @@ Geçici PostgreSQL 18.7 üzerinde CI akışı `db:migrate:init` ve `pg-boss:doct
 
 **İlgili issue:** [#9 — Establish controlled root account provisioning and recovery](https://github.com/ersinware/nestjs-skeleton/issues/9) (yalnızca initial provisioning).
 
-- [Deployment Plan'da onaylanan startup akışını](2-deployment.md#32-postgresql-erişimi-ve-migration-taskı) lokal olarak doğrula ve gerekli hazırlığı tamamla. Root yoksa açıkça belirtilen e-posta adresi için mevcut admin invitation ve activation akışını kullan. Bu akış, veritabanı hazırlığı tamamlanıp uygulama başladığında devreye girer.
-- Root mevcutsa hesap oluşturma veya hesabı değiştirme. Eşzamanlı startup'larda single-root invariant'ını ve idempotency'yi koru.
-- Aktivasyon tamamlandığında root marker ve admin hesabının taşıyabileceği tüm izinleri sağla. Root yetkisi normal permission-management API'leriyle verilememeli.
-- Başarılı ve başarısız provisioning işlemlerini hassas veri içermeden audit et. Davet, aktivasyon, idempotency ve concurrency davranışlarını test et. Root recovery kapsam dışıdır.
+- Veritabanı hazırlığı tamamlandıktan sonra NestJS API startup'ında root e-posta adresini zorunlu `INITIAL_ROOT_EMAIL` ortam değişkeninden al. Adres eksik, boş veya geçersizse API başlangıcı başarısız olur. Adres admin hesaplarında kayıtlı değilse mevcut admin davet akışıyla yalnızca bu adrese davet gönder. [Deployment Plan, bölüm 3.2](2-deployment.md#32-postgresql-erişimi-ve-migration-taskı)
+- Adres zaten bir admin hesabına kayıtlıysa, aktivasyon durumu ve izinleri ne olursa olsun, davet gönderme ve hesabı değiştirme. Eşzamanlı startup'larda aynı adres için tek davet oluşturulmasını sağla ve single-root invariant'ını koru.
+- Root marker'ı ve tüm admin izinlerini hesap oluşturulurken, davet işiyle aynı transaction'da kaydet. Başka bir hesap zaten root ise transaction geri alınır ve API başlangıcı devam eder. Root hesabının giriş yapabilmesi için davet aktivasyonu tamamlanmalı. Root yetkisi normal permission-management API'leriyle verilememeli.
+- Başarılı provisioning işlemini hassas veri içermeden audit et. Kayıtsız adrese davet gönderilmesini, kayıtlı adrese davet gönderilmemesini, aktivasyonu ve eşzamanlı startup'larda davetin tekrarlanmamasını lokal olarak doğrula. Root recovery kapsam dışıdır.
 
 ## 14. Branch Management ve Protection
 

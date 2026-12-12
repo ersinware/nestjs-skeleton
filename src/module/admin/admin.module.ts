@@ -3,11 +3,11 @@
  * @description Wires the admin bounded context.
  */
 
-import { Module } from '@nestjs/common';
+import { Module, type OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { ENV } from 'src/core/config';
-import { CqrsPipelineModule } from 'src/core/cqrs';
+import { CommandPipeline, CqrsPipelineModule } from 'src/core/cqrs';
 import { DatabaseModule } from 'src/core/database';
 import { EmailModule } from 'src/core/email';
 import { IdempotencyModule } from 'src/core/idempotency';
@@ -34,6 +34,8 @@ import { InitiateAdminActivationCommandHandler } from 'src/module/admin/applicat
 import { InitiateAdminAvatarChangeCommandHandler } from 'src/module/admin/application/command/initiate-admin-avatar-change/handler';
 import { InitiateAdminEmailChangeCommandHandler } from 'src/module/admin/application/command/initiate-admin-email-change/handler';
 import { InviteAdminCommandHandler } from 'src/module/admin/application/command/invite-admin/handler';
+import { InviteRootAdminCommand } from 'src/module/admin/application/command/invite-root-admin/command';
+import { InviteRootAdminCommandHandler } from 'src/module/admin/application/command/invite-root-admin/handler';
 import { TOKEN_ADMIN_EMAIL_CHANGE_NOTIFICATION_WRITER_PORT } from 'src/module/admin/application/command/port/admin-email-change-notification-writer.port';
 import { TOKEN_ADMIN_WRITER_PORT } from 'src/module/admin/application/command/port/admin-writer.port';
 import { ReInviteAdminCommandHandler } from 'src/module/admin/application/command/re-invite-admin/handler';
@@ -113,6 +115,7 @@ import { AdminController } from 'src/module/admin/presentation/controller/admin.
     controllers: [AdminController],
     providers: [
         AdminFacade,
+        InviteRootAdminCommandHandler,
         InviteAdminCommandHandler,
         SendAdminInviteCommandHandler,
         SendAdminRefreshReuseNoticeCommandHandler,
@@ -170,4 +173,18 @@ import { AdminController } from 'src/module/admin/presentation/controller/admin.
     ],
     exports: [AdminFacade],
 })
-export class AdminModule {}
+export class AdminModule implements OnApplicationBootstrap {
+    /**
+     * Initializes the admin module's startup dependencies.
+     *
+     * @param commandPipeline Dispatches provisioning after CQRS registers its handlers
+     */
+    constructor(private readonly commandPipeline: CommandPipeline) {}
+
+    /**
+     * Runs initial root provisioning before the API starts serving traffic.
+     */
+    async onApplicationBootstrap() {
+        await this.commandPipeline.execute(new InviteRootAdminCommand());
+    }
+}

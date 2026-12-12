@@ -27,8 +27,7 @@ export interface IAdminWriterPort {
      * Persists the aggregate and its accumulated jobs in the caller's transaction.
      *
      * @param admin The aggregate to save
-     * @throws {ResourceConflictException} When the email address is already in use, or when the row
-     * was modified by another request since the aggregate was loaded (optimistic lock)
+     * @throws {ResourceConflictException} When the email or root authority is already held, or the loaded row changed concurrently
      * @throws {DependencyUnavailableException} When the database is unreachable
      * @throws {SystemException} When the queue does not accept every aggregate job
      */

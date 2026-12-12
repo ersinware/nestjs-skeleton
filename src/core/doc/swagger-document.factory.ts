@@ -122,20 +122,21 @@ function wrapSingleResponse(
 ) {
     if (!response || typeof response !== 'object') return;
 
+    // Error and 202 Accepted responses declared without a schema are body-less (e.g. readiness 503
+    // or payloadless 202): creating a `content` entry would document a JSON body that is never sent.
     const _response = response as Record<string, unknown>,
         _statusCode = parseInt(statusCode, 10),
-        isSuccessToWrap = _statusCode >= 200 && _statusCode < 300 && _statusCode !== 204,
-        isErrorToWrap = _statusCode >= 400 && _statusCode < 600;
+        existingSchema = (
+            _response['content'] as Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined
+        )?.['application/json']?.['schema'],
+        isSuccessToWrap =
+            _statusCode >= 200 &&
+            _statusCode < 300 &&
+            _statusCode !== 204 &&
+            (_statusCode !== 202 || Boolean(existingSchema)),
+        isErrorToWrap = _statusCode >= 400 && _statusCode < 600 && Boolean(existingSchema);
 
     if (!isSuccessToWrap && !isErrorToWrap) return;
-
-    // An error response declared without a schema is body-less (the readiness probe's 503):
-    // creating a `content` entry for it would document a JSON body that is never sent.
-    const existingSchema = (
-        _response['content'] as Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined
-    )?.['application/json']?.['schema'];
-
-    if (isErrorToWrap && !existingSchema) return;
 
     let content = _response['content'] as Record<string, unknown>;
     if (!content) {

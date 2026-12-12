@@ -57,6 +57,7 @@ describe('validateConfig', () => {
         JWT_REFRESH_SECRET: 'refresh-secret-at-least-32-bytes',
         JWT_INVITE_SECRET: 'invite-secret-at-least-32-bytes!',
         ADMIN_INVITE_URL: 'http://localhost:3001/admin/activate',
+        INITIAL_ROOT_EMAIL: 'root@example.test',
         JWT_ACTIVATION_SECRET: 'activation-secret-at-least-32-bytes',
         USER_ACTIVATION_URL: 'http://localhost:3001/user/activate',
         JWT_UPLOAD_SECRET: 'upload-proof-secret-at-least-32-bytes',
@@ -90,11 +91,13 @@ describe('validateConfig', () => {
 
     describe('environment value conversion', () => {
         it('converts raw environment strings to the application configuration', () => {
-            const rawConfig = Object.fromEntries(
-                Object.entries(validConfig).map(([key, value]) => [key, String(value)] as const),
-            );
-
-            expect(validateConfig(rawConfig)).toEqual(validConfig);
+            expect(
+                validateConfig(
+                    Object.fromEntries(
+                        Object.entries(validConfig).map(([key, value]) => [key, String(value)] as const),
+                    ),
+                ),
+            ).toEqual(validConfig);
         });
 
         it.each([
@@ -192,10 +195,23 @@ describe('validateConfig', () => {
     });
 
     describe('credential and activation settings', () => {
+        it('accepts a configured initial root email', () => {
+            expect(validateConfig(validConfig).INITIAL_ROOT_EMAIL).toBe('root@example.test');
+        });
+
+        it.each([undefined, null, '', ' ', 123, 'not-an-address', ' root@example.test '])(
+            'rejects an invalid initial root email %j',
+            (value) => {
+                expect(() => validateConfig({ ...validConfig, INITIAL_ROOT_EMAIL: value })).toThrow(
+                    'property INITIAL_ROOT_EMAIL has failed',
+                );
+            },
+        );
+
         it('accepts a signing secret with exactly 32 UTF-8 bytes', () => {
-            expect(validateConfig({ ...validConfig, JWT_ACCESS_SECRET: 'é'.repeat(16) }).JWT_ACCESS_SECRET).toBe(
-                'é'.repeat(16),
-            );
+            const secret = 'é'.repeat(16);
+
+            expect(validateConfig({ ...validConfig, JWT_ACCESS_SECRET: secret }).JWT_ACCESS_SECRET).toBe(secret);
         });
 
         it.each([

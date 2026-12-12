@@ -57,16 +57,6 @@ describe('UserWriterAdapter', () => {
          */
         user: User;
 
-    /**
-     * Supplies a PostgreSQL unique-constraint failure for the driver boundary.
-     *
-     * @param constraint Name reported by PostgreSQL
-     * @returns The driver error for the violated constraint
-     */
-    function createUniqueViolation(constraint: string): DatabaseError {
-        return Object.assign(new DatabaseError('Duplicate key', 0, 'error'), { code: '23505', constraint });
-    }
-
     beforeEach(() => {
         const database = drizzle({ client: new Pool() });
         pool = database.$client;
@@ -127,18 +117,6 @@ describe('UserWriterAdapter', () => {
             expect(enqueue).not.toHaveBeenCalled();
         });
 
-        it('reports an email collision and preserves the database cause', async () => {
-            const error = createUniqueViolation('user_email_unique');
-            query.mockRejectedValueOnce(error);
-
-            await expect(adapter.save(user)).rejects.toMatchObject({
-                kind: ExceptionKind.RESOURCE_CONFLICT,
-                message: ResourceConflictMessage.EMAIL_IN_USE,
-                cause: { cause: error },
-            });
-            expect(enqueue).not.toHaveBeenCalled();
-        });
-
         it('propagates an unexpected write failure without queueing jobs', async () => {
             const error = new Error('Unexpected database failure');
 
@@ -152,15 +130,20 @@ describe('UserWriterAdapter', () => {
         });
     });
 
-    describe('insert', () => {
+    describe.each(['save', 'insert'] as const)('%s persistence boundary', (write) => {
         it.each([
             ['user_email_unique', ResourceConflictMessage.EMAIL_IN_USE],
             ['user_pkey', ResourceConflictMessage.DEFAULT],
+            ['unrecognized_constraint', ResourceConflictMessage.DEFAULT],
+            [undefined, ResourceConflictMessage.DEFAULT],
         ])('maps a %s violation to the corresponding resource conflict', async (constraint, message) => {
-            const error = createUniqueViolation(constraint);
+            const error = Object.assign(new DatabaseError('Duplicate key', 0, 'error'), {
+                code: '23505',
+                ...(constraint === undefined ? {} : { constraint }),
+            });
             query.mockRejectedValueOnce(error);
 
-            await expect(adapter.insert(user)).rejects.toMatchObject({
+            await expect(adapter[write](user)).rejects.toMatchObject({
                 kind: ExceptionKind.RESOURCE_CONFLICT,
                 message,
                 cause: { cause: error },
@@ -168,20 +151,20 @@ describe('UserWriterAdapter', () => {
             expect(enqueue).not.toHaveBeenCalled();
         });
 
-        it('propagates a unique violation for an unrecognized constraint without queueing jobs', async () => {
-            const error = createUniqueViolation('unrecognized_constraint');
-
+        it('preserves a non-unique violation without queueing jobs', async () => {
+            const error = Object.assign(new DatabaseError('Check violation', 0, 'error'), {
+                code: '23514',
+                constraint: 'user_email_unique',
+            });
             query.mockRejectedValueOnce(error);
 
-            const pending = adapter.insert(user);
+            const pending = adapter[write](user);
 
             await expect(pending).rejects.not.toHaveProperty('kind');
             await expect(pending).rejects.toHaveProperty('cause', error);
             expect(enqueue).not.toHaveBeenCalled();
         });
-    });
 
-    describe.each(['save', 'insert'] as const)('%s persistence boundary', (write) => {
         it('queues the aggregate jobs only after the database write succeeds', async () => {
             let startWrite!: () => void, completeWrite!: (result: WriteResult) => void;
 

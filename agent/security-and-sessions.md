@@ -29,8 +29,9 @@
 - Administrative hierarchy is an additional domain restriction, never a substitute for the operation permission required by the endpoint.
 - An admin cannot administer itself; the root account cannot be administered; permission managers can be administered only by root. Only root may appoint or dismiss permission managers, and root authority cannot be granted through the normal API.
 - Exactly one root account may exist. Root provisioning or transfer occurs outside ordinary administrative mutations and must preserve permission, session, and audit invariants atomically.
+- Every API instance requires the same valid `INITIAL_ROOT_EMAIL`. Startup provisioning is insert-only and treats an existing address or root conflict as a no-op; only startup provisioning may assign initial root permissions, and login requires completed activation.
 - Permission replacement is a full-set operation. An unchanged set is a no-op; a real change retires access tokens but does not revoke refresh credentials.
-- Pending admins remain administrable, but self-service account mutations require completed activation.
+- Pending admins follow the same administration hierarchy as active admins. Self-service account mutations require completed activation.
 
 ## Sessions & Revocation
 

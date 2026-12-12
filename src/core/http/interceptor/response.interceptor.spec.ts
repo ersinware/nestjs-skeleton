@@ -53,6 +53,26 @@ describe('ResponseInterceptor', () => {
         ).resolves.toEqual({ data: null });
     });
 
+    it('keeps a payloadless 202 Accepted response bodyless', async () => {
+        await expect(
+            firstValueFrom(
+                interceptor.intercept(new ExecutionContextHost([{}, { statusCode: HttpStatus.ACCEPTED }]), {
+                    handle: () => of(undefined),
+                }),
+            ),
+        ).resolves.toBeUndefined();
+    });
+
+    it('envelopes a 202 Accepted response when a payload is returned', async () => {
+        await expect(
+            firstValueFrom(
+                interceptor.intercept(new ExecutionContextHost([{}, { statusCode: HttpStatus.ACCEPTED }]), {
+                    handle: () => of({ id: 'op-1' }),
+                }),
+            ),
+        ).resolves.toEqual({ data: { id: 'op-1' } });
+    });
+
     it('propagates the original handler error', async () => {
         const error = new Error('Handler failed.');
 

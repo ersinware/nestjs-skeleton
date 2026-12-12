@@ -34,7 +34,6 @@ describe('Admin root account uniqueness', () => {
         const database = module.get<NodePgDatabase>(TOKEN_DATABASE_CLIENT),
             rootId = uuidv7(),
             adminId = uuidv7(),
-            rejectedId = uuidv7(),
             rootPermissions = [Permission.ADMIN_ROOT] as const;
 
         await database.insert(admin).values([
@@ -44,15 +43,15 @@ describe('Admin root account uniqueness', () => {
 
         await expect(
             database.insert(admin).values({
-                id: rejectedId,
+                id: uuidv7(),
                 name: 'Second Root',
                 email: 'second-root@example.test',
                 permissions: rootPermissions,
             }),
-        ).rejects.toSatisfy((error: unknown) => isUniqueViolation(error, 'admin_root_unique_idx'));
+        ).rejects.toSatisfy((error: unknown) => isUniqueViolation(error) === 'admin_root_unique_idx');
         await expect(
             database.update(admin).set({ permissions: rootPermissions }).where(eq(admin.id, adminId)),
-        ).rejects.toSatisfy((error: unknown) => isUniqueViolation(error, 'admin_root_unique_idx'));
+        ).rejects.toSatisfy((error: unknown) => isUniqueViolation(error) === 'admin_root_unique_idx');
         expect(
             await database.select({ id: admin.id, permissions: admin.permissions }).from(admin).orderBy(asc(admin.id)),
         ).toStrictEqual([

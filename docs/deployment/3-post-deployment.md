@@ -45,7 +45,7 @@ Mevcut dashboard'ları yeniden kullan; eksik olanları tamamla.
 ## 3. Application & Integration Verification
 
 - `/api/health/live`, `/api/health/ready` ve `/api/health/status` endpoint'lerini doğrula.
-- Initial root invitation, email delivery, activation ve login akışını tamamla.
+- NestJS API startup'ında hesabın root ve tüm admin izinleriyle oluşturulduğunu doğrula. Davet e-postasının teslimini, aktivasyonu ve login'i kontrol et. Adres admin hesaplarına kaydedildikten sonra sonraki startup'larda yeni davet gönderilmediğini doğrula.
 - API'nin writer'a `app_runtime` ile bağlandığını ve temel yazma, transaction ve pg-boss işlemlerini yapabildiğini doğrula. Reader bağlantısı kullanıldığında API'nin `app_replica` ile yalnız izinli nesneleri okuduğunu kontrol et.
 - Birden fazla ECS task arasında authentication, session, cache invalidation ve rate-limit davranışlarını kontrol et.
 - Gerçek client IP tespitini ve sahte `X-Forwarded-For` header'ıyla rate-limit bypass yapılamadığını doğrula.

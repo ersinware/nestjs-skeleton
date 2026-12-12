@@ -3,11 +3,14 @@
  * @description Verifies the Admin mutation endpoints and their committed account, audit, and job effects.
  */
 
+import type { ValueProvider } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { and, eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { JobWithMetadata, PgBoss } from 'pg-boss';
+import { ENV, Environment, validateConfig } from 'src/core/config';
 import { TOKEN_DATABASE_CLIENT } from 'src/core/database';
 import { TOKEN_EMAILER_PORT, type IEmailerPort } from 'src/core/email';
 import { ResponseSingleUploadInitiateDto } from 'src/core/http';
@@ -24,9 +27,10 @@ import { AdminJobQueue } from 'src/module/admin/domain/job/admin-job-queue.enum'
 import { admin, emailChangeNotification } from 'src/module/admin/infrastructure/admin.schema';
 import { ResponseAdminDto } from 'src/module/admin/presentation/dto/response-admin.dto';
 import { AdminAuditAction } from 'src/module/admin/shared/admin-audit';
+import { ResponseTokensDto } from 'src/module/auth/presentation/dto/response-tokens.dto';
 import { AVATAR_MAX_SIZE_BYTES } from 'src/shared/domain/avatar';
-import { Permission, PrincipalAuditAction } from 'src/shared/domain/principal';
-import { DependencyUnavailableException, ExceptionKind } from 'src/shared/exception';
+import { getHoldablePermissions, Permission, PrincipalAuditAction, PrincipalType } from 'src/shared/domain/principal';
+import { DependencyUnavailableException, ExceptionKind, ResourceConflictException } from 'src/shared/exception';
 import request from 'supertest';
 import { seedAdmin } from 'test/module/admin/presentation/controller/admin-controller.fixture';
 import { readAudit } from 'test/shared/audit-query.util';
@@ -35,7 +39,7 @@ import { expectHttpErrorResponse } from 'test/shared/http-assertion.util';
 import { openAdminSession, openUserSession } from 'test/shared/session-token.fixture';
 import { TestApp } from 'test/shared/test-app';
 import { uuidv7 } from 'uuidv7';
-import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 describe('Admin HTTP mutations', () => {
     const /**
@@ -336,11 +340,15 @@ describe('Admin HTTP mutations', () => {
             { permissions: null, status: 400 },
         ])('rejects an invalid or forbidden replacement set $permissions', async ({ permissions, status }) => {
             const target = await seedAdmin(database),
-                actorId = uuidv7(),
-                token = await openAdminSession(testApp, actorId, [Permission.ADMIN_PERMISSION_MANAGE]);
+                actorId = uuidv7();
 
             await expectHttpErrorResponse(
-                http.put(`${path}/${target.id}/permission`).auth(token, { type: 'bearer' }).send({ permissions }),
+                http
+                    .put(`${path}/${target.id}/permission`)
+                    .auth(await openAdminSession(testApp, actorId, [Permission.ADMIN_PERMISSION_MANAGE]), {
+                        type: 'bearer',
+                    })
+                    .send({ permissions }),
                 status,
             );
 
@@ -357,11 +365,14 @@ describe('Admin HTTP mutations', () => {
             'enforces the ban hierarchy for target permissions $permissions and self=$self',
             async ({ permissions, self }) => {
                 const target = await seedAdmin(database, { permissions }),
-                    actorId = self ? target.id : uuidv7(),
-                    token = await openAdminSession(testApp, actorId, [Permission.ADMIN_ACCOUNT_BAN]);
+                    actorId = self ? target.id : uuidv7();
 
                 await expectHttpErrorResponse(
-                    http.post(`${path}/${target.id}/ban`).auth(token, { type: 'bearer' }),
+                    http
+                        .post(`${path}/${target.id}/ban`)
+                        .auth(await openAdminSession(testApp, actorId, [Permission.ADMIN_ACCOUNT_BAN]), {
+                            type: 'bearer',
+                        }),
                     403,
                 );
 
@@ -424,7 +435,7 @@ describe('Admin HTTP mutations', () => {
         /**
          * Observes delivery requests at the external email provider boundary.
          */
-        let sendEmail: MockInstance<IEmailerPort['sendEmail']>;
+        let sendEmail: Mock<IEmailerPort['sendEmail']>;
 
         /**
          * Invites an admin through HTTP and obtains the proof produced by its worker.
@@ -460,7 +471,302 @@ describe('Admin HTTP mutations', () => {
         }
 
         beforeEach(() => {
-            sendEmail = vi.spyOn(testApp.get<IEmailerPort>(TOKEN_EMAILER_PORT), 'sendEmail').mockResolvedValue();
+            sendEmail = vi.fn<IEmailerPort['sendEmail']>().mockResolvedValue(undefined);
+            vi.spyOn(testApp.get<IEmailerPort>(TOKEN_EMAILER_PORT), 'sendEmail').mockImplementation(sendEmail);
+        });
+
+        describe('Initial root provisioning', () => {
+            /**
+             * Enables provisioning for a scenario instance using disposable test configuration.
+             *
+             * @param email Address supplied to the provisioning handler
+             * @returns The scenario's ConfigService override
+             */
+            function rootConfigOverride(email: string): ValueProvider<ConfigService> {
+                return {
+                    provide: ConfigService,
+                    useValue: new ConfigService({
+                        ...validateConfig(process.env),
+                        [ENV.NODE_ENV]: Environment.DEVELOPMENT,
+                        [ENV.INITIAL_ROOT_EMAIL]: email,
+                    }),
+                };
+            }
+
+            /**
+             * Boots API instances with the same configured address and awaits their shutdown.
+             *
+             * @param email Address that the API instances receive at startup
+             * @param count Number of API instances to start together
+             */
+            async function startRootInstances(email: string, count = 1) {
+                for (const result of await Promise.allSettled(
+                    Array.from({ length: count }, async () => {
+                        const instance = await TestApp.startSecondApp({
+                            overrides: [
+                                rootConfigOverride(email),
+                                { provide: TOKEN_EMAILER_PORT, useValue: { sendEmail } satisfies IEmailerPort },
+                            ],
+                        });
+
+                        try {
+                            await request(await instance.getUrl())
+                                .get('/api/health/live')
+                                .expect(204, '');
+                        } finally {
+                            await instance.close();
+                        }
+                    }),
+                )) {
+                    if (result.status === 'rejected') {
+                        throw result.reason;
+                    }
+                }
+            }
+
+            /**
+             * Uses the delivered root invitation to prepare an activation with its uploaded avatar.
+             *
+             * @param email Address used to start provisioning
+             * @returns The posted activation form and its upload proof
+             */
+            async function prepareRootActivation(email: string): Promise<{
+                readonly token: string;
+                readonly password: string;
+                readonly avatar: typeof avatar;
+                readonly uploadToken: string;
+            }> {
+                await expect
+                    .poll(() => sendEmail.mock.calls.some(([message]) => message.to === email), {
+                        timeout: jobTimeout,
+                    })
+                    .toBe(true);
+
+                const message = sendEmail.mock.calls.find(([payload]) => payload.to === email)?.[0];
+                assert(message);
+
+                const form = { token: readEmailToken(message.body), password, avatar },
+                    response = await http
+                        .post(activationInitiatePath)
+                        .send(form)
+                        .expect(200)
+                        .expect('Cache-Control', 'no-store'),
+                    plan = expectDataDto(response.body, ResponseSingleUploadInitiateDto);
+
+                expect((await uploadAvatar(plan.request, avatarContents)).ok).toBe(true);
+
+                return { ...form, uploadToken: plan.uploadToken };
+            }
+
+            it('provisions a single pending root across concurrent startups and enables login after activation', async () => {
+                const email = 'initial-root@example.test';
+
+                await startRootInstances(email, 2);
+
+                const accounts = await database.select().from(admin),
+                    rootPermissions = getHoldablePermissions(PrincipalType.ADMIN);
+
+                expect(accounts).toMatchObject([{ email, password: null, permissions: rootPermissions }]);
+
+                const [account] = accounts;
+                assert(account);
+
+                const loginPath = '/api/v1/auth/admin/login';
+
+                await expectHttpErrorResponse(
+                    http.post(loginPath).set(idempotencyHeader, randomUUID()).send({ email, password }),
+                    401,
+                );
+
+                await http
+                    .post(activationCompletePath)
+                    .set(idempotencyHeader, randomUUID())
+                    .send(await prepareRootActivation(email))
+                    .expect(204, '')
+                    .expect('Cache-Control', 'no-store');
+
+                const response = await http
+                        .post(loginPath)
+                        .set(idempotencyHeader, randomUUID())
+                        .send({ email, password })
+                        .expect(200)
+                        .expect('Cache-Control', 'no-store'),
+                    { accessToken } = expectDataDto(response.body, ResponseTokensDto),
+                    profile = await http.get(profilePath).auth(accessToken, { type: 'bearer' }).expect(200);
+
+                expect(expectDataDto(profile.body, ResponseAdminDto)).toMatchObject({
+                    id: account.id,
+                    email,
+                    permissions: rootPermissions,
+                });
+
+                await startRootInstances(email);
+
+                expect(
+                    await testApp.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT).findJobs<Job>(AdminJobQueue.INVITE),
+                ).toMatchObject([
+                    { state: 'completed', data: { aggregateId: account.id, deliveryId: account.inviteId } },
+                ]);
+                expect(sendEmail).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({ to: email }),
+                    expect.objectContaining({ deliveryId: account.inviteId }),
+                );
+                expect(await readAdmin(account.id)).toMatchObject({
+                    email,
+                    inviteId: null,
+                    permissions: rootPermissions,
+                });
+
+                const actions = await database.select().from(audit).where(eq(audit.targetId, account.id));
+                for (const action of [AdminAuditAction.ADMIN_CREATED, AdminAuditAction.ADMIN_ACTIVATED]) {
+                    expect(actions.filter((entry) => entry.action === action)).toMatchObject([{ detail: null }]);
+                }
+            });
+
+            it('refuses to replace the pending root invitation through the ordinary re-invite endpoint', async () => {
+                const email = 'protected-root@example.test',
+                    actor = await seedAdmin(database, { permissions: [Permission.ADMIN_ACCOUNT_INVITE] });
+
+                await startRootInstances(email);
+
+                const [account] = await database.select().from(admin).where(eq(admin.email, email));
+                assert(account);
+
+                await expectHttpErrorResponse(
+                    http
+                        .post(`${path}/${account.id}/re-invite`)
+                        .auth(await openAdminSession(testApp, actor.id, actor.permissions), { type: 'bearer' })
+                        .set(idempotencyHeader, randomUUID()),
+                    403,
+                );
+
+                expect(await readAdmin(account.id)).toStrictEqual(account);
+                expect(await readJobs(AdminJobQueue.INVITE, account.id)).toMatchObject([
+                    { data: { deliveryId: account.inviteId } },
+                ]);
+                expect(await readAudit(database, actor.id, AdminAuditAction.ADMIN_ADMINISTRATION_DENIED)).toMatchObject(
+                    [{ targetId: account.id }],
+                );
+            });
+
+            it.each([
+                { password: null, permissions: [] },
+                { password: 'fixture-hash', permissions: [Permission.ADMIN_ACCOUNT_INVITE] },
+                { deletedAt: new Date('2026-10-07T08:00:00Z'), permissions: [] },
+            ])('leaves a registered address untouched when its account has state %j', async (state) => {
+                const account = await seedAdmin(database, { ...state, email: 'registered-root@example.test' });
+
+                await startRootInstances(account.email);
+
+                expect(await database.select().from(admin)).toStrictEqual([account]);
+                expect(await testApp.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT).findJobs(AdminJobQueue.INVITE)).toStrictEqual(
+                    [],
+                );
+                expect(sendEmail).not.toHaveBeenCalled();
+                expect(
+                    await database.select().from(audit).where(eq(audit.action, AdminAuditAction.ADMIN_CREATED)),
+                ).toStrictEqual([]);
+            });
+
+            it.each([
+                { label: 'unavailability', createError: () => new DependencyUnavailableException() },
+                { label: 'conflict', createError: () => new ResourceConflictException() },
+            ])(
+                'rolls back the account and queued invitation when the startup audit reports $label',
+                async ({ createError }) => {
+                    const email = 'retry-root@example.test',
+                        error = createError(),
+                        record = vi.fn<IAuditPort['record']>().mockRejectedValue(error);
+
+                    await expect(async () => {
+                        const app = await TestApp.startSecondApp({
+                            overrides: [
+                                rootConfigOverride(email),
+                                { provide: TOKEN_EMAILER_PORT, useValue: { sendEmail } satisfies IEmailerPort },
+                                { provide: TOKEN_AUDIT_PORT, useValue: { record } satisfies IAuditPort },
+                            ],
+                        });
+                        await app.close();
+                    }).rejects.toBe(error);
+
+                    expect(record).toHaveBeenCalledOnce();
+
+                    const attempt = record.mock.lastCall?.[0];
+                    assert(attempt?.targetId);
+
+                    expect(attempt).toStrictEqual({
+                        action: AdminAuditAction.ADMIN_CREATED,
+                        targetId: attempt.targetId,
+                    });
+                    expect(await database.select().from(admin)).toStrictEqual([]);
+                    expect(await readJobs(AdminJobQueue.INVITE, attempt.targetId)).toStrictEqual([]);
+                    expect(sendEmail).not.toHaveBeenCalled();
+                    expect(
+                        await database.select().from(audit).where(eq(audit.action, AdminAuditAction.ADMIN_CREATED)),
+                    ).toStrictEqual([]);
+
+                    await startRootInstances(email);
+
+                    expect(await database.select().from(admin)).toMatchObject([
+                        { email, password: null, permissions: getHoldablePermissions(PrincipalType.ADMIN) },
+                    ]);
+                },
+            );
+
+            it('rolls back the account and audit when the startup invitation queue fails', async () => {
+                const email = 'queue-retry-root@example.test',
+                    error = new DependencyUnavailableException(),
+                    enqueue = vi.fn<IJobQueueWriterPort['enqueue']>().mockRejectedValue(error);
+
+                await expect(async () => {
+                    await (
+                        await TestApp.startSecondApp({
+                            overrides: [
+                                rootConfigOverride(email),
+                                { provide: TOKEN_EMAILER_PORT, useValue: { sendEmail } satisfies IEmailerPort },
+                                {
+                                    provide: TOKEN_JOB_QUEUE_WRITER_PORT,
+                                    useValue: { enqueue } satisfies IJobQueueWriterPort,
+                                },
+                            ],
+                        })
+                    ).close();
+                }).rejects.toBe(error);
+
+                expect(enqueue).toHaveBeenCalledOnce();
+                expect(await database.select().from(admin)).toStrictEqual([]);
+                expect(await testApp.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT).findJobs(AdminJobQueue.INVITE)).toStrictEqual(
+                    [],
+                );
+                expect(
+                    await database.select().from(audit).where(eq(audit.action, AdminAuditAction.ADMIN_CREATED)),
+                ).toStrictEqual([]);
+                expect(sendEmail).not.toHaveBeenCalled();
+
+                await startRootInstances(email);
+
+                expect(await database.select().from(admin)).toMatchObject([
+                    { email, password: null, permissions: getHoldablePermissions(PrincipalType.ADMIN) },
+                ]);
+            });
+
+            it('starts without provisioning when another address already holds root', async () => {
+                const root = await seedAdmin(database, {
+                    password: 'fixture-hash',
+                    permissions: [Permission.ADMIN_ROOT],
+                });
+
+                await startRootInstances('another-root@example.test');
+
+                expect(await database.select().from(admin)).toStrictEqual([root]);
+                expect(await testApp.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT).findJobs(AdminJobQueue.INVITE)).toStrictEqual(
+                    [],
+                );
+                expect(sendEmail).not.toHaveBeenCalled();
+                expect(
+                    await database.select().from(audit).where(eq(audit.action, AdminAuditAction.ADMIN_CREATED)),
+                ).toStrictEqual([]);
+            });
         });
 
         it('replays an equivalent invitation without creating a second account or delivery', async () => {
@@ -706,8 +1012,8 @@ describe('Admin HTTP mutations', () => {
         it('commits only one of two concurrent activations using distinct request keys', async () => {
             const { account, token } = await inviteAdmin(),
                 form = { token, password, avatar },
-                initiation = await http.post(activationInitiatePath).send(form).expect(200),
-                plan = expectDataDto(initiation.body, ResponseSingleUploadInitiateDto);
+                response = await http.post(activationInitiatePath).send(form).expect(200),
+                plan = expectDataDto(response.body, ResponseSingleUploadInitiateDto);
 
             expect((await uploadAvatar(plan.request, avatarContents)).ok).toBe(true);
 
@@ -742,8 +1048,8 @@ describe('Admin HTTP mutations', () => {
         it.each(['audit', 'queue'] as const)('rolls back activation if the %s write fails', async (failure) => {
             const { account, token } = await inviteAdmin(),
                 form = { token, password, avatar },
-                initiation = await http.post(activationInitiatePath).send(form).expect(200),
-                plan = expectDataDto(initiation.body, ResponseSingleUploadInitiateDto);
+                response = await http.post(activationInitiatePath).send(form).expect(200),
+                plan = expectDataDto(response.body, ResponseSingleUploadInitiateDto);
 
             expect((await uploadAvatar(plan.request, avatarContents)).ok).toBe(true);
 
@@ -791,8 +1097,8 @@ describe('Admin HTTP mutations', () => {
         ])('rejects a prepared activation after $action', async ({ action, permission, status }) => {
             const { account, token } = await inviteAdmin(),
                 form = { token, password, avatar },
-                initiation = await http.post(activationInitiatePath).send(form).expect(200),
-                plan = expectDataDto(initiation.body, ResponseSingleUploadInitiateDto);
+                response = await http.post(activationInitiatePath).send(form).expect(200),
+                plan = expectDataDto(response.body, ResponseSingleUploadInitiateDto);
 
             expect((await uploadAvatar(plan.request, avatarContents)).ok).toBe(true);
 
@@ -830,8 +1136,8 @@ describe('Admin HTTP mutations', () => {
         it('refuses activation when a signed upload has not been used', async () => {
             const { account, token } = await inviteAdmin(),
                 form = { token, password, avatar },
-                initiation = await http.post(activationInitiatePath).send(form).expect(200),
-                { uploadToken } = expectDataDto(initiation.body, ResponseSingleUploadInitiateDto);
+                response = await http.post(activationInitiatePath).send(form).expect(200),
+                { uploadToken } = expectDataDto(response.body, ResponseSingleUploadInitiateDto);
 
             await expectHttpErrorResponse(
                 http
@@ -952,12 +1258,12 @@ describe('Admin HTTP mutations', () => {
                 const account = await seedActivatedAdmin(),
                     token = await openAdminSession(testApp, account.id, []),
                     form = { name: 'Updated Admin', avatar: replacementAvatar },
-                    initiation = await http
+                    response = await http
                         .post(avatarInitiatePath)
                         .auth(token, { type: 'bearer' })
                         .send(form)
                         .expect(200),
-                    plan = expectDataDto(initiation.body, ResponseSingleUploadInitiateDto);
+                    plan = expectDataDto(response.body, ResponseSingleUploadInitiateDto);
 
                 expect((await uploadAvatar(plan.request, replacementAvatarContents)).ok).toBe(true);
 

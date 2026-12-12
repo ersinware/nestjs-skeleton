@@ -44,5 +44,5 @@
 - `core/redis` owns driver-level factories and classifiers. Use the cache, session, or rate-limit concern's factory and connection policy for application connections in production and E2E.
 - Mutable aggregates use optimistic concurrency. Persistence must detect stale writes and fail rather than overwrite concurrent changes. Do not hold row locks across long-running application work. Append-only writes or atomic single-statement updates may omit aggregate versioning only when they do not depend on previously read mutable state.
 - Creation with replayable identities uses insert-only persistence, never upsert; existence prechecks do not replace unique constraints.
-- Map a PostgreSQL constraint violation to a business refusal only when its name matches a known constraint owned by the module. Pass unmatched errors to the [shared database error translator](exceptions.md#taxonomy--translation).
+- Use known module-owned constraint names for specific business refusals. Account writes map other unique violations, including violations without a constraint name, to a generic resource conflict. Pass errors without an applicable business mapping to the [shared database error translator](exceptions.md#taxonomy--translation).
 - Request-path caching degrades gracefully only for recognized Redis outages. Durable cache eviction propagates failures so the job can retry.

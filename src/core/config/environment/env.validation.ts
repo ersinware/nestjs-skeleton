@@ -488,6 +488,12 @@ export class EnvironmentVariables {
     readonly ADMIN_INVITE_URL!: string;
 
     /**
+     * Admin address used for initial root provisioning at API startup.
+     */
+    @IsEmail()
+    readonly INITIAL_ROOT_EMAIL!: string;
+
+    /**
      * Separate secret for signing activation tokens.
      */
     @IsString()

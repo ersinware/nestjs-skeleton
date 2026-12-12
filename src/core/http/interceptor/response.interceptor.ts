@@ -16,8 +16,8 @@ import { map } from 'rxjs/operators';
 export class ResponseInterceptor implements NestInterceptor {
     /**
      * Wraps the handler's output in `{ data }`, with a missing payload rendered as `data: null`.
-     * Bodyless statuses (204 No Content, 304 Not Modified) pass through untouched — an envelope
-     * would put a body on a response that must not carry one.
+     * Bodyless statuses (204 No Content, 304 Not Modified) pass through untouched, and payloadless
+     * 202 Accepted responses remain bodyless so they do not emit `{ data: null }`.
      *
      * @param context The execution context of the current request.
      * @param handler The handler continuing the request pipeline.
@@ -30,10 +30,12 @@ export class ResponseInterceptor implements NestInterceptor {
             return handler.handle();
         }
 
-        return handler.handle().pipe(
-            map((data: unknown) => ({
-                data: data ?? null,
-            })),
-        );
+        return handler
+            .handle()
+            .pipe(
+                map((data: unknown) =>
+                    response.statusCode === 202 && data === undefined ? undefined : { data: data ?? null },
+                ),
+            );
     }
 }
