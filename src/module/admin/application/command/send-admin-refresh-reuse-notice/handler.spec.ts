@@ -57,6 +57,7 @@ describe('SendAdminRefreshReuseNoticeCommandHandler', () => {
 
         await expect(handler.execute(command)).rejects.toMatchObject({
             kind: ExceptionKind.TERMINAL_JOB,
+            context: { class: SendAdminRefreshReuseNoticeCommandHandler.name, method: 'execute' },
             cause: error,
         });
     });

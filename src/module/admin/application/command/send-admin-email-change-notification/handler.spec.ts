@@ -87,6 +87,7 @@ describe('SendAdminEmailChangeNotificationCommandHandler', () => {
 
         await expect(handler.execute(command)).rejects.toMatchObject({
             kind: ExceptionKind.TERMINAL_JOB,
+            context: { class: SendAdminEmailChangeNotificationCommandHandler.name, method: 'execute' },
             cause: error,
         });
     });

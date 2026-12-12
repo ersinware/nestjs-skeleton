@@ -211,6 +211,47 @@ describe('DeadLetterMonitor', () => {
         expect(port.getDeadLetterReadyCount).toHaveBeenCalledTimes(2);
     });
 
+    it('waits a full minute after a slow sample completes before starting another', async () => {
+        let finishRead!: (count: number) => void;
+
+        monitor = createMonitor(true);
+        await monitor.onApplicationBootstrap();
+
+        port.getDeadLetterReadyCount.mockReturnValueOnce(
+            new Promise<number>((resolve) => {
+                finishRead = resolve;
+            }),
+        );
+
+        try {
+            await vi.advanceTimersByTimeAsync(60_000);
+
+            expect(port.getDeadLetterReadyCount).toHaveBeenCalledTimes(2);
+
+            await vi.advanceTimersByTimeAsync(60_000);
+
+            expect(port.getDeadLetterReadyCount).toHaveBeenCalledTimes(2);
+        } finally {
+            finishRead(5);
+        }
+
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(await observe()).toStrictEqual({
+            job_queue_dlq_ready_count: 5,
+            job_queue_redrive_failed_count: 1,
+        });
+
+        await vi.advanceTimersByTimeAsync(59_999);
+
+        expect(port.getDeadLetterReadyCount).toHaveBeenCalledTimes(2);
+
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(port.getDeadLetterReadyCount).toHaveBeenCalledTimes(3);
+        expect(port.getDeadLetterRedriveFailedCount).toHaveBeenCalledTimes(3);
+    });
+
     it('omits both gauges during failures and publishes the next complete sample', async () => {
         monitor = createMonitor(true);
         await monitor.onApplicationBootstrap();

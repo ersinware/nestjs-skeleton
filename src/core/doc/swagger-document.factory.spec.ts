@@ -182,7 +182,17 @@ describe('createSwaggerDocument', () => {
                 202: createJsonResponse({ type: 'object', properties: { id: { type: 'string' } } }),
             });
 
-            expect(responses?.[202]).toHaveProperty(['content', 'application/json', 'schema', 'required'], ['data']);
+            expect(responses?.[202]).toMatchObject({
+                content: {
+                    'application/json': {
+                        schema: {
+                            type: 'object',
+                            required: ['data'],
+                            properties: { data: { type: 'object', properties: { id: { type: 'string' } } } },
+                        },
+                    },
+                },
+            });
         });
 
         it.each([

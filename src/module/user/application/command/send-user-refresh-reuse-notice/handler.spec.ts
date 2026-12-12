@@ -57,6 +57,7 @@ describe('SendUserRefreshReuseNoticeCommandHandler', () => {
 
         await expect(handler.execute(command)).rejects.toMatchObject({
             kind: ExceptionKind.TERMINAL_JOB,
+            context: { class: SendUserRefreshReuseNoticeCommandHandler.name, method: 'execute' },
             cause: error,
         });
     });

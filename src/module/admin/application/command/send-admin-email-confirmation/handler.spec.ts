@@ -140,6 +140,7 @@ describe('SendAdminEmailConfirmationCommandHandler', () => {
 
         await expect(handler.execute(command)).rejects.toMatchObject({
             kind: ExceptionKind.TERMINAL_JOB,
+            context: { class: SendAdminEmailConfirmationCommandHandler.name, method: 'execute' },
             cause: error,
         });
     });

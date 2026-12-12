@@ -63,14 +63,14 @@ describe('ResponseInterceptor', () => {
         ).resolves.toBeUndefined();
     });
 
-    it('envelopes a 202 Accepted response when a payload is returned', async () => {
+    it.each([{ id: 'op-1' }, null, false])('envelopes the explicit 202 Accepted payload %j', async (payload) => {
         await expect(
             firstValueFrom(
                 interceptor.intercept(new ExecutionContextHost([{}, { statusCode: HttpStatus.ACCEPTED }]), {
-                    handle: () => of({ id: 'op-1' }),
+                    handle: () => of(payload),
                 }),
             ),
-        ).resolves.toEqual({ data: { id: 'op-1' } });
+        ).resolves.toStrictEqual({ data: payload });
     });
 
     it('propagates the original handler error', async () => {

@@ -5,12 +5,9 @@
 
 Açık iş paketleri kolaydan zora sıralanmıştır. Önkoşulu olan işler, zorluk seviyesinden bağımsız olarak önkoşulundan sonra gelir. 14. bölüm GitHub üzerinde uygulanır.
 
-| İş paketi                                                                                              | Zorluk   | Önkoşul            |
-| ------------------------------------------------------------------------------------------------------ | -------- | ------------------ |
-| [8. pg-boss provisioning ve ortak migration komutu](#8-pg-boss-provisioning-ve-ortak-migration-komutu) | Zor      | 3                  |
-| [9. PostgreSQL rolleri ve bootstrap](#9-postgresql-rolleri-ve-bootstrap)                               | Zor      | 8                  |
-| [13. Initial Root Provisioning](#13-initial-root-provisioning)                                         | Zor      | 10                 |
-| [14. Branch Management ve Protection](#14-branch-management-ve-protection)                             | Son adım | Proje hazırlıkları |
+| İş paketi                                                                  | Zorluk   | Önkoşul            |
+| -------------------------------------------------------------------------- | -------- | ------------------ |
+| [14. Branch Management ve Protection](#14-branch-management-ve-protection) | Son adım | Proje hazırlıkları |
 
 **PostgreSQL çalışma sırası:** Engine ve image pin'leri → ilk Drizzle migration'ı ve statik CI kontrolü → ortak migration komutu → rol ve grant hazırlığı → runtime ve E2E geçişi → migration image. AWS’de ilk sıra: lokal Terraform ile altyapı, imajlar ve task revision’ı → CloudShell’de rol SQL’i ve parolalar → ECS konsolunda ilk Migration task’ı → CloudShell’de grant SQL’i → GitHub Actions üzerinden aynı commit’in ilk API yayını. [Deployment Plan, bölüm 3.2](2-deployment.md#32-postgresql-erişimi-ve-migration-taskı)
 
@@ -183,6 +180,8 @@ Local development, local E2E, CI/E2E ve AWS ortamlarında aynı `npm run db:migr
 
 ## 9. PostgreSQL rolleri ve bootstrap
 
+**Durum: Tamamlandı.**
+
 - `app_migration` uygulama ve pg-boss schema migration'ları ile queue provisioning için gerekli yetkilere sahip olur.
 - `app_runtime` uygulama işlemleri, transaction, job yayınlama, tüketim ve pg-boss bakımı için gerekli minimum yetkilere sahip olur. Database owner, superuser ve DDL yetkisi verilmez.
 - `app_replica` yalnız gerekli schema ve nesneleri okuyabilir.
@@ -231,6 +230,8 @@ Geçici PostgreSQL 18.7 üzerinde CI akışı `db:migrate:init` ve `pg-boss:doct
 - Lokal doğrulamada 1.953 unit testi geçti. AOF açık ilk Valkey provasında 553 E2E testi ve ortak endpoint ile seçilen 160 E2E testi geçti. Mevcut bir S3 testi atlandı. Aynı image pin'i CI/E2E'ye taşındı. Son Compose ayarında AOF'un kapalı olduğu doğrulandı. Bu ayarla E2E doğrulaması pipeline çalıştırmasına bırakıldı.
 
 ## 13. Initial Root Provisioning
+
+**Durum: Tamamlandı.**
 
 **İlgili issue:** [#9 — Establish controlled root account provisioning and recovery](https://github.com/ersinware/nestjs-skeleton/issues/9) (yalnızca initial provisioning).
 

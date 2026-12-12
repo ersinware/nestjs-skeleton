@@ -121,6 +121,7 @@ describe('SendAdminInviteCommandHandler', () => {
 
         await expect(handler.execute(command)).rejects.toMatchObject({
             kind: ExceptionKind.TERMINAL_JOB,
+            context: { class: SendAdminInviteCommandHandler.name, method: 'execute' },
             cause: error,
         });
     });

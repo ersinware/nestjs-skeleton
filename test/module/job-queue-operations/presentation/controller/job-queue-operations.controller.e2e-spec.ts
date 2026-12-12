@@ -702,10 +702,9 @@ describe('Job queue operations HTTP', () => {
                         .post(redrivePath)
                         .auth(token, { type: 'bearer' })
                         .set('Idempotency-Key', key)
-                        .expect(202)
+                        .expect(202, '')
                         .expect('Cache-Control', 'no-store');
 
-                expect(response.text).toBe('');
                 expect(response.headers['content-type']).toBeUndefined();
 
                 const records = await readAudit(database, actorId, redriveRequestedAction);
@@ -750,8 +749,14 @@ describe('Job queue operations HTTP', () => {
                     },
                 ]);
 
-                await http.post(redrivePath).auth(token, { type: 'bearer' }).set('Idempotency-Key', key).expect(202);
+                const replay = await http
+                    .post(redrivePath)
+                    .auth(token, { type: 'bearer' })
+                    .set('Idempotency-Key', key)
+                    .expect(202, '')
+                    .expect('Cache-Control', 'no-store');
 
+                expect(replay.headers['content-type']).toBeUndefined();
                 expect((await boss.findJobs(JOB_QUEUE_DEAD_LETTER_REDRIVE)).map(({ id }) => id)).toStrictEqual([
                     redriveId,
                 ]);

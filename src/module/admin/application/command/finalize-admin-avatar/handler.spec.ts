@@ -296,7 +296,10 @@ describe('FinalizeAdminAvatarCommandHandler', () => {
             load.mockResolvedValue(createAdmin(destination));
             headObject.mockRejectedValueOnce(new ResourceNotFoundException());
 
-            await expect(handler.execute(command)).rejects.toMatchObject({ kind: ExceptionKind.TERMINAL_JOB });
+            await expect(handler.execute(command)).rejects.toMatchObject({
+                kind: ExceptionKind.TERMINAL_JOB,
+                context: { class: FinalizeAdminAvatarCommandHandler.name, method: 'execute' },
+            });
             expect(headObject).toHaveBeenCalledExactlyOnceWith(destination);
             expect(copyObject).not.toHaveBeenCalled();
             expect(save).not.toHaveBeenCalled();
@@ -346,7 +349,10 @@ describe('FinalizeAdminAvatarCommandHandler', () => {
     it('terminates delivery when the account has no attached avatar', async () => {
         load.mockResolvedValue(createAdmin(null));
 
-        await expect(handler.execute(command)).rejects.toMatchObject({ kind: ExceptionKind.TERMINAL_JOB });
+        await expect(handler.execute(command)).rejects.toMatchObject({
+            kind: ExceptionKind.TERMINAL_JOB,
+            context: { class: FinalizeAdminAvatarCommandHandler.name, method: 'execute' },
+        });
 
         expect(headObject).not.toHaveBeenCalled();
         expect(copyObject).not.toHaveBeenCalled();

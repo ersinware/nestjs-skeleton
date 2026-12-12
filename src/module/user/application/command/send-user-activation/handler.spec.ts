@@ -128,6 +128,7 @@ describe('SendUserActivationCommandHandler', () => {
 
         await expect(handler.execute(command)).rejects.toMatchObject({
             kind: ExceptionKind.TERMINAL_JOB,
+            context: { class: SendUserActivationCommandHandler.name, method: 'execute' },
             cause: error,
         });
     });

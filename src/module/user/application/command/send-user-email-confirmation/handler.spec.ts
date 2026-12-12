@@ -145,6 +145,7 @@ describe('SendUserEmailConfirmationCommandHandler', () => {
 
         await expect(handler.execute(command)).rejects.toMatchObject({
             kind: ExceptionKind.TERMINAL_JOB,
+            context: { class: SendUserEmailConfirmationCommandHandler.name, method: 'execute' },
             cause: error,
         });
     });
