@@ -3,11 +3,7 @@
 **Proje:** `nestjs-skeleton`  
 **Kapsam:** İlk AWS deployment'ından önce repository'de tamamlanacak hazırlıklar.
 
-Açık iş paketleri kolaydan zora sıralanmıştır. Önkoşulu olan işler, zorluk seviyesinden bağımsız olarak önkoşulundan sonra gelir. 14. bölüm GitHub üzerinde uygulanır.
-
-| İş paketi                                                                  | Zorluk   | Önkoşul            |
-| -------------------------------------------------------------------------- | -------- | ------------------ |
-| [14. Branch Management ve Protection](#14-branch-management-ve-protection) | Son adım | Proje hazırlıkları |
+Tüm pre-deployment iş paketleri tamamlandı.
 
 **PostgreSQL çalışma sırası:** Engine ve image pin'leri → ilk Drizzle migration'ı ve statik CI kontrolü → ortak migration komutu → rol ve grant hazırlığı → runtime ve E2E geçişi → migration image. AWS’de ilk sıra: lokal Terraform ile altyapı, imajlar ve task revision’ı → CloudShell’de rol SQL’i ve parolalar → ECS konsolunda ilk Migration task’ı → CloudShell’de grant SQL’i → GitHub Actions üzerinden aynı commit’in ilk API yayını. [Deployment Plan, bölüm 3.2](2-deployment.md#32-postgresql-erişimi-ve-migration-taskı)
 
@@ -241,6 +237,8 @@ Geçici PostgreSQL 18.7 üzerinde CI akışı `db:migrate:init` ve `pg-boss:doct
 - Başarılı provisioning işlemini hassas veri içermeden audit et. Kayıtsız adrese davet gönderilmesini, kayıtlı adrese davet gönderilmemesini, aktivasyonu ve eşzamanlı startup'larda davetin tekrarlanmamasını lokal olarak doğrula. Root recovery kapsam dışıdır.
 
 ## 14. Branch Management ve Protection
+
+**Durum: Tamamlandı.**
 
 ### Branch Akışı
 
