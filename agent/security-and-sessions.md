@@ -59,3 +59,8 @@
 - Rate-limit storage is required distributed security state. Do not retry an ambiguous counter mutation, use process-local fallback, or fail open when storage is unavailable.
 - A budget rejection returns 429 with `Retry-After`; recognized required-storage unavailability or timeout returns 503. Other failures preserve their normal exception semantics.
 - Do not run incompatible rate-limit mappings concurrently during rollout; code and policy changes that alter shared counter semantics must be deployed coherently.
+
+## Cloud & CI Identity
+
+- Use temporary credentials only (IAM Identity Center/SSO for operators, GitHub OIDC scoped to repository and deployment environment for CI/CD); do not create IAM users or static access keys.
+- Keep IAM roles separated by responsibility rather than sharing roles across CI, Terraform, ECS, or operator tasks. Scope `iam:PassRole` to explicit target role ARNs with `iam:PassedToService`, and constrain service trust policies with `aws:SourceAccount`.

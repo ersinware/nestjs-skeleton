@@ -10,6 +10,8 @@ on:
             SDK_REPO_PAT:
                 required: true
 
+permissions: {}
+
 jobs:
     publish:
         name: Publish

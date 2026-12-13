@@ -1,0 +1,12 @@
+project            = "nestjs-skeleton"
+environment        = "production"
+aws_region         = "eu-north-1"
+github_repository  = "ersinware/nestjs-skeleton"
+github_environment = "production"
+
+cloudshell_operator_principal_arns = [
+  "arn:aws:iam::<account_id>:role/aws-reserved/sso.amazonaws.com/eu-north-1/<sso_role_name>"
+]
+# Uncomment when Grafana Cloud is configured (Section 4):
+# grafana_aws_account_id = "123456789012" 
+# grafana_external_id    = "grafanacloud-a1b2c3d4-e5f6-7890-abcd-ef1234567890"

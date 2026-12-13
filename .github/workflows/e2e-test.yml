@@ -5,6 +5,9 @@ on:
 env:
     NODE_ENV: test
 
+permissions:
+    contents: read
+
 jobs:
     e2e-test:
         name: E2E tests

@@ -42,3 +42,10 @@
 
 - Keep reused route/path fragments with their owner ([Placement & Naming](architecture.md#placement--naming)).
 - `core/config` owns application-wide/version/health/docs fragments needed by composition-root and core consumers. Keep route-parameter constants beside the DTO they describe. When a constant names a DTO property, bind it with `satisfies keyof <Dto>` so renaming the property fails at compile time.
+
+## Terraform
+
+- Keep Terraform root-module inputs strict: required variables must omit `default` and enforce `validation` rules; only genuinely optional variables use `default = null`. Provide values via gitignored `terraform.tfvars` paired with a tracked `terraform.tfvars.example`; never hardcode or commit account-specific ARNs or real `*.tfvars`.
+- Name AWS resources `<project>-<environment>-<resource>` and keep provider `default_tags` limited to `Project` and `Environment`.
+- Omit the resource type from local Terraform identifiers (e.g., `aws_iam_role.ecs_execution`, not `ecs_execution_role`).
+- Disambiguate IAM policy identifiers by role: suffix `data "aws_iam_policy_document"` trust policies with `*_trust_policy`, permission policies with `*_permissions_policy`, and inline `aws_iam_role_policy` resources with `*_permissions`.

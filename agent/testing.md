@@ -151,3 +151,4 @@ These rules also apply to contract tests that verify HTTP validation.
 ## CI Workflows
 
 - Run prerequisite checks as early as their dependencies allow, before unrelated setup, expensive work, or publishing. Define step-specific values and restore caches or provision dependencies immediately before their first use. Keep cleanup effective on failure.
+- Pin every external `uses:` action to a full 40-character commit SHA, and declare explicit minimum `permissions:` on every workflow or job, including reusable `workflow_call` workflows (`permissions: {}` when `GITHUB_TOKEN` is unused).

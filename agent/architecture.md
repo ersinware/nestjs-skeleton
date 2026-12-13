@@ -87,3 +87,9 @@ Facade eligibility: [Module Isolation](#module-isolation). Listener/consumer pla
 - Limit the root build context to inputs required by the development, production, and migration targets. Keep local configuration and credentials outside the context.
 - Specify container users as numeric UID:GID pairs. Keep deployed code and configuration read-only for that identity, including their parent directories; grant write access only to required working directories.
 - Keep migration tooling and CLIs out of the production API image; build the dedicated migration target from the compiled CLIs and build-stage dependencies.
+
+## Cloud Infrastructure
+
+- Use plain Terraform with one-way root layering (`bootstrap → foundation → service`); do not introduce Terragrunt or HCP Terraform.
+- Parameterize every shared module in `infrastructure/modules/` with `account` and `environment`; never hardcode `production` or single-account values.
+- Use native S3 state locking and SSE-S3 encryption for all Terraform roots; do not add DynamoDB lock tables or custom KMS keys, and commit `.terraform.lock.hcl` per root module.
