@@ -191,7 +191,7 @@ Uygulama ve veri katmanlarını genel internetten izole etmek, origin bypass'ı 
 
 ---
 
-### [ ] 2.2. Secret management ve IAM
+### [x] 2.2. Secret management ve IAM
 
 #### Ön Koşul
 
@@ -218,14 +218,16 @@ State/log hijyeni tam korunmuş, servis bazlı ayrıştırılmış DB kimlik bil
 
 #### Eylem Planı
 
-- [ ] **1. [Proje]** `infrastructure/environments/production/foundation/` içinde RDS yönetici parolasını ve eksik rol bağlantı URL'lerini (32 karakterlik kriptografik rastgele parolalarla) SSM `SecureString` olarak mevcut secret'ları ezmeden üreten hazırlık mekanizmasını, `ephemeral.aws_ssm_parameter` ve `master_password_wo` referanslarıyla tanımla.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **2. [Proje]** ECS execution role IAM policy'lerini her task/container'ın yalnızca kendi yetkili olduğu SSM parameter ARN'lerini okuyabileceği şekilde kısıtla (`app_migration` → Migration task; `app_runtime` + `app_replica` → API; Grafana token'ları → yalnız ilgili sidecar).
+- [x] **1. [Proje]** `infrastructure/environments/production/foundation/` içinde RDS yönetici parolasını ve eksik rol bağlantı URL'lerini (32 karakterlik kriptografik rastgele parolalarla) SSM `SecureString` olarak mevcut secret'ları ezmeden üreten hazırlık mekanizmasını, `ephemeral.aws_ssm_parameter` ve `master_password_wo` referanslarıyla tanımla.
+    - **Yapılanlar:** `infrastructure/script/ensure-ssm-secrets.sh` (`--mode pre-rds|post-rds`, `--no-overwrite`, `Standard` tier, `SecureString` / `alias/aws/ssm`, secret değerlerini stdout/stderr'e yazmadan) idempotent hazırlık script'i oluşturuldu; `pre-rds` modu 32 karakterlik RDS-uyumlu `db/master-password` ve 7 `app/{hashing-key,jwt-*}` (`openssl rand -hex 32`) parametresini, `post-rds` modu ise 32 karakterlik RFC 3986 unreserved parolalı `db/{migration,runtime,replica}-url` parametrelerini üretecek şekilde hazırlandı. `infrastructure/modules/foundation/` kompozisyon kök modülü (`./network` + `./secrets-iam`) oluşturuldu (`network` modülü `infrastructure/modules/foundation/network/` altına taşındı) ve `infrastructure/environments/production/foundation/terragrunt.hcl` içine `before_hook "ensure_pre_rds_secrets"` (`plan`/`apply` öncesi) eklendi. Canlı `apply` ile `54` yönetilen kaynak (`51 module.network.*` + `3 module.secrets_iam.*`) ve `6` `data` kaynağı kuruldu; `before_hook` idempotency'si (`[SKIP] ... (already exists)`) canlıda doğrulandı.
+    - **Kalanlar:** `post-rds` (`db/{migration,runtime,replica}-url`) parametrelerinin üretimi ve RDS üzerinde `ephemeral.aws_ssm_parameter` → `master_password_wo` bağlantısı RDS cluster'ı ile birlikte Bölüm `2.4. PostgreSQL`'de tamamlanacak.
+- [x] **2. [Proje]** ECS execution role IAM policy'lerini her task/container'ın yalnızca kendi yetkili olduğu SSM parameter ARN'lerini okuyabileceği şekilde kısıtla (`app_migration` → Migration task; `app_runtime` + `app_replica` → API; Grafana token'ları → yalnız ilgili sidecar).
     - **Doğrulama:** `terragrunt --working-dir infrastructure/environments/production/foundation show -json` çıktısında düz metin parola veya connection URL bulunmadığını doğrula. IAM policy'lerde `ssm:GetParameters` / `ssm:GetParameter` yetkilerinin `*` yerine spesifik parameter ARN'lerine bağlı olduğunu doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [AWS]** Harici servis credential'larını (Grafana Cloud token'ları, SMTP/email, Sentry vb.) bir defaya mahsus güvenli şekilde AWS Systems Manager Parameter Store'a `SecureString` olarak ekle.
+    - **Yapılanlar:** `infrastructure/modules/bootstrap/iam.tf` içine task bazlı SSM izolasyonu için ayrı `ecs_migration_execution` rolü (`nestjs-skeleton-production-ecs-migration-execution-role`, `aws:SourceAccount` koşullu, `AmazonECSTaskExecutionRolePolicy`) eklendi, `iam:PassRole` hedef listesi 4 ECS rolünü kapsayacak şekilde güncellendi ve `bootstrap apply` ile canlıya alındı (`20` yönetilen kaynak). `infrastructure/modules/foundation/secrets-iam/` modülünde 3 rol için wildcard'sız (`*` yok) spesifik ARN'li inline `aws_iam_role_policy` kaynakları tanımlandı ve canlıda `aws iam get-role-policy` ile doğrulandı: `ecs-execution` (16 ARN; `db/master-password` ve `db/migration-url` yok), `ecs-migration-execution` (4 ARN: `db/migration-url` ve `observability/loki-{token,host,instance-id}`), `cloudshell-operator` (4 DB ARN'i; `app/*` ve `observability/*` yok). `terragrunt --working-dir infrastructure/environments/production/foundation show -json` canlı state JSON denetiminde `0` yasak kaynak (`aws_ssm_parameter`/`random_password`/`random_string`/`aws_secretsmanager_secret_version`) ve `0` düz metin secret sızıntısı doğrulandı.
+- [x] **3. [AWS]** Harici servis credential'larını (Grafana Cloud token'ları, SMTP/email, Sentry vb.) bir defaya mahsus güvenli şekilde AWS Systems Manager Parameter Store'a `SecureString` olarak ekle.
     - **Doğrulama:** `aws ssm describe-parameters --region eu-north-1` ile beklenen tüm `SecureString` parametrelerin `aws/ssm` key'i ile oluşturulduğunu (değerleri yazdırmadan) doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+    - **Yapılanlar:** Lokal `.env` dosyalarından (`local/.env`, `local/otel-collector/.env`) değerler log'a/terminale yazdırılmadan okunarak 4 hazır harici servis parametresi `--no-overwrite`, `Standard` tier ve `Project`/`Environment` tag'leriyle SSM Parameter Store'a (`eu-north-1`) eklendi: `app/email-api-key` (`SecureString`), `app/sentry-dsn` (`SecureString`), `observability/otlp-headers` (`SecureString`) ve `observability/otlp-endpoint` (`String`). `aws ssm describe-parameters` ile 12 canlı parametrenin tamamının (`11 SecureString` [`KeyId=alias/aws/ssm`, `Tier=Standard`] + `1 String` [`Tier=Standard`]) doğru metadata ile kayıtlı olduğu doğrulandı.
+    - **Kalanlar:** Fluent Bit için gereken `observability/loki-host` (`String`), `observability/loki-instance-id` (`String`) ve `observability/loki-token` (`SecureString`) parametreleri lokal `.env` dosyalarında bulunmadığından bu adımda atlandı; Bölüm `4.2` adım `5`'te Grafana Cloud üretim token'larıyla birlikte SSM Parameter Store'a eklenecek ve `observability/otlp-headers` üretim Collector token'ı ile güncellenecek.
 
 ---
 
@@ -931,7 +933,7 @@ Sınırlı token'larla izole telemetry hattı, tekrarlayan/çift loglama olmadan
 - [ ] **4. [Proje]** `agent/observability.md` dosyasında ortak telemetry forwarding politikasını belgele.
     - **Doğrulama:** `src/tracing.ts` testlerinin geçtiğini ve 15s override'ın kalktığını doğrula. Collector ve Fluent Bit config dosyalarında seçilen image sürümleriyle tüm parametre adlarının uyumlu olduğunu ve çift batching / çakışan input olmadığını doğrula. `agent/observability.md` içinde forwarding politikasının belgelendiğini doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **5. [Grafana Cloud]** Production için iki ayrı scoped Access Policy token'ı oluştur: Collector (`metrics:write`, `traces:write`) ve Fluent Bit (`logs:write`); okuma/yönetim yetkisi verme.
+- [ ] **5. [Grafana Cloud]** Production için iki ayrı scoped Access Policy token'ı oluştur: Collector (`metrics:write`, `traces:write`) ve Fluent Bit (`logs:write`); okuma/yönetim yetkisi verme. Ardından eksik olan Loki SSM parametrelerini (`/nestjs-skeleton/production/observability/loki-host` [`String`], `loki-instance-id` [`String`], `loki-token` [`SecureString`]) SSM Parameter Store'a ekle ve mevcut `observability/otlp-headers` değerini production Collector token'ıyla güncelle (`--overwrite`).
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 - [ ] **6. [Grafana Cloud]** Grafana Cloud CloudWatch Metric Scrape entegrasyonunu AWS IAM AssumeRole + External ID ile yapılandır (desteklenen servislerde 2 dakika).
     - **Doğrulama:** Token'ların yalnızca hedeflenen stack ve write scope'larıyla sınırlı olduğunu doğrula. Deployment sonrası Grafana Cloud'da metrics, traces, logs ve AWS CloudWatch metriklerinin aktığını doğrula.

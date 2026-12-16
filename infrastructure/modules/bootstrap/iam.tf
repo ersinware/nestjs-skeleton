@@ -28,6 +28,16 @@ resource "aws_iam_role_policy_attachment" "ecs_execution_managed" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
+resource "aws_iam_role" "ecs_migration_execution" {
+  name               = "${local.name_prefix}-ecs-migration-execution-role"
+  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust_policy.json
+}
+
+resource "aws_iam_role_policy_attachment" "ecs_migration_execution_managed" {
+  role       = aws_iam_role.ecs_migration_execution.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
 resource "aws_iam_role" "ecs_runtime" {
   name               = "${local.name_prefix}-ecs-runtime-role"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust_policy.json
@@ -42,6 +52,7 @@ resource "aws_iam_role" "ecs_migration" {
 locals {
   ecs_iam_role_arns = [
     aws_iam_role.ecs_execution.arn,
+    aws_iam_role.ecs_migration_execution.arn,
     aws_iam_role.ecs_runtime.arn,
     aws_iam_role.ecs_migration.arn,
   ]

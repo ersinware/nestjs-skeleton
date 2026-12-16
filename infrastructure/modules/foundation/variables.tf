@@ -1,0 +1,144 @@
+# Core
+variable "account" {
+  description = "Target 12-digit AWS account ID."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.account))
+    error_message = "account must be a 12-digit AWS account ID."
+  }
+}
+
+variable "project" {
+  description = "Project identifier used in resource naming and SSM parameter paths."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.project)) > 0
+    error_message = "project must be a non-empty string."
+  }
+}
+
+variable "environment" {
+  description = "Target deployment environment name."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.environment)) > 0
+    error_message = "environment must be a non-empty string."
+  }
+}
+
+variable "aws_region" {
+  description = "AWS region for foundation resources."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.aws_region))
+    error_message = "aws_region must be a valid AWS region identifier (e.g., eu-north-1)."
+  }
+}
+
+# Network
+variable "vpc_cidr" {
+  description = "IPv4 CIDR block for the VPC."
+  type        = string
+
+  validation {
+    condition     = can(cidrnetmask(var.vpc_cidr)) && can(cidrhost(var.vpc_cidr, 2)) && can(regex("/(1[6-9]|2[0-8])$", var.vpc_cidr))
+    error_message = "vpc_cidr must be a valid IPv4 CIDR block with a prefix length between /16 and /28."
+  }
+}
+
+variable "availability_zones" {
+  description = "Three distinct AWS Availability Zones within aws_region for the 3-AZ network topology."
+  type        = list(string)
+
+  validation {
+    condition = (
+      length(var.availability_zones) == 3 &&
+      length(distinct(var.availability_zones)) == 3 &&
+      alltrue([
+        for az in var.availability_zones :
+        startswith(az, var.aws_region) &&
+        length(az) == length(var.aws_region) + 1 &&
+        can(regex("^[a-z]$", substr(az, length(var.aws_region), 1)))
+      ])
+    )
+    error_message = "availability_zones must contain 3 distinct Availability Zones in aws_region (e.g., [\"eu-north-1a\", \"eu-north-1b\", \"eu-north-1c\"])."
+  }
+}
+
+variable "alb_subnet_cidrs" {
+  description = "Three distinct IPv4 CIDR blocks for the Internal ALB subnets, aligned with availability_zones."
+  type        = list(string)
+
+  validation {
+    condition = (
+      length(var.alb_subnet_cidrs) == 3 &&
+      length(distinct(var.alb_subnet_cidrs)) == 3 &&
+      alltrue([for cidr in var.alb_subnet_cidrs : can(cidrnetmask(cidr))])
+    )
+    error_message = "alb_subnet_cidrs must contain 3 distinct valid IPv4 CIDR blocks."
+  }
+}
+
+variable "ecs_subnet_cidrs" {
+  description = "Three distinct IPv4 CIDR blocks for the Private ECS subnets, aligned with availability_zones."
+  type        = list(string)
+
+  validation {
+    condition = (
+      length(var.ecs_subnet_cidrs) == 3 &&
+      length(distinct(var.ecs_subnet_cidrs)) == 3 &&
+      alltrue([for cidr in var.ecs_subnet_cidrs : can(cidrnetmask(cidr))])
+    )
+    error_message = "ecs_subnet_cidrs must contain 3 distinct valid IPv4 CIDR blocks."
+  }
+}
+
+variable "data_subnet_cidrs" {
+  description = "Three distinct IPv4 CIDR blocks for the Isolated Data subnets, aligned with availability_zones."
+  type        = list(string)
+
+  validation {
+    condition = (
+      length(var.data_subnet_cidrs) == 3 &&
+      length(distinct(var.data_subnet_cidrs)) == 3 &&
+      alltrue([for cidr in var.data_subnet_cidrs : can(cidrnetmask(cidr))])
+    )
+    error_message = "data_subnet_cidrs must contain 3 distinct valid IPv4 CIDR blocks."
+  }
+}
+
+variable "app_port" {
+  description = "TCP port on which the ECS API containers listen for traffic from the Internal ALB."
+  type        = number
+
+  validation {
+    condition     = var.app_port >= 1 && var.app_port <= 65535 && floor(var.app_port) == var.app_port
+    error_message = "app_port must be an integer between 1 and 65535."
+  }
+}
+
+variable "postgres_port" {
+  description = "TCP port used by the PostgreSQL cluster."
+  type        = number
+  default     = 5432
+
+  validation {
+    condition     = var.postgres_port >= 1 && var.postgres_port <= 65535 && floor(var.postgres_port) == var.postgres_port
+    error_message = "postgres_port must be an integer between 1 and 65535."
+  }
+}
+
+variable "valkey_port" {
+  description = "TCP port used by the ElastiCache for Valkey clusters."
+  type        = number
+  default     = 6379
+
+  validation {
+    condition     = var.valkey_port >= 1 && var.valkey_port <= 65535 && floor(var.valkey_port) == var.valkey_port
+    error_message = "valkey_port must be an integer between 1 and 65535."
+  }
+}

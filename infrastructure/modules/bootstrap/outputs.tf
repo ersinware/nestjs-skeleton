@@ -36,6 +36,11 @@ output "ecs_execution_role_arn" {
   value       = aws_iam_role.ecs_execution.arn
 }
 
+output "ecs_migration_execution_role_arn" {
+  description = "ARN of the ECS Migration task execution role."
+  value       = aws_iam_role.ecs_migration_execution.arn
+}
+
 output "ecs_runtime_role_arn" {
   description = "ARN of the ECS API runtime task role."
   value       = aws_iam_role.ecs_runtime.arn

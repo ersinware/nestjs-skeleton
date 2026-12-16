@@ -1,9 +1,25 @@
 include "root" {
-  path = find_in_parent_folders("root.hcl")
+  path   = find_in_parent_folders("root.hcl")
+  expose = true
 }
 
 terraform {
-  source = "../../../modules/network"
+  source = "../../../modules/foundation"
+
+  before_hook "ensure_pre_rds_secrets" {
+    commands = ["plan", "apply"]
+    execute = [
+      "${dirname(find_in_parent_folders("root.hcl"))}/script/ensure-ssm-secrets.sh",
+      "--mode",
+      "pre-rds",
+      "--project",
+      include.root.locals.project,
+      "--environment",
+      include.root.locals.environment,
+      "--region",
+      include.root.locals.aws_region,
+    ]
+  }
 }
 
 inputs = {
