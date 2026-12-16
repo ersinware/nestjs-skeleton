@@ -1,4 +1,14 @@
 # Core
+variable "account" {
+  description = "Target 12-digit AWS account ID."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.account))
+    error_message = "account must be a 12-digit AWS account ID."
+  }
+}
+
 variable "project" {
   description = "Project identifier used in resource naming and default tags."
   type        = string

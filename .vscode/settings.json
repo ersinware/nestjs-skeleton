@@ -1,7 +1,10 @@
 {
     "js/ts.tsdk.path": "node_modules/typescript/lib",
     "files.associations": {
-        ".dockerignore": "plaintext"
+        ".dockerignore": "plaintext",
+        "*.hcl": "terragrunt",
+        "*.hcl.example": "terragrunt",
+        ".terraform.lock.hcl": "hcl"
     },
     "editor.formatOnSave": true,
     "editor.defaultFormatter": "esbenp.prettier-vscode",
@@ -27,5 +30,8 @@
     },
     "[terraform-vars]": {
         "editor.defaultFormatter": "hashicorp.terraform"
+    },
+    "[terragrunt]": {
+        "editor.defaultFormatter": "Gruntwork.terragrunt-ls"
     }
 }

@@ -1,0 +1,56 @@
+locals {
+  project           = "nestjs-skeleton"
+  github_repository = "ersinware/nestjs-skeleton"
+
+  env_vars       = read_terragrunt_config(find_in_parent_folders("env.local.hcl"))
+  environment    = local.env_vars.locals.environment
+  aws_account_id = local.env_vars.locals.aws_account_id
+  aws_region     = local.env_vars.locals.aws_region
+
+  state_bucket = "${local.project}-${local.environment}-tfstate-${local.aws_account_id}"
+  state_key    = "${trimprefix(path_relative_to_include(), "environments/${local.environment}/")}/terraform.tfstate"
+}
+
+remote_state {
+  backend = "s3"
+
+  generate = {
+    path      = "backend.tf"
+    if_exists = "overwrite_terragrunt"
+  }
+
+  config = {
+    bucket                = local.state_bucket
+    key                   = local.state_key
+    region                = local.aws_region
+    encrypt               = true
+    use_lockfile          = true
+    disable_bucket_update = true
+  }
+}
+
+generate "provider" {
+  path      = "provider.tf"
+  if_exists = "overwrite_terragrunt"
+
+  contents = <<-EOF
+    provider "aws" {
+      region              = "${local.aws_region}"
+      allowed_account_ids = ["${local.aws_account_id}"]
+
+      default_tags {
+        tags = {
+          Project     = "${local.project}"
+          Environment = "${local.environment}"
+        }
+      }
+    }
+  EOF
+}
+
+inputs = {
+  account     = local.aws_account_id
+  project     = local.project
+  environment = local.environment
+  aws_region  = local.aws_region
+}

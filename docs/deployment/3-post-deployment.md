@@ -1,98 +1,122 @@
 # Post-Deployment Plan — nestjs-skeleton
 
-**Kapsam:** İlk AWS production deployment'ı sonrasında canlı altyapı sınırlarının, uygulama entegrasyonlarının, storage/CDN sözleşmelerinin, autoscaling ve observability mekanizmalarının doğrulanması.
+> **Güncellik ve Yaşam Döngüsü:** Bu dosya kalıcı bir ana plandır. Plan üzerinde çalışılırken tamamlanan başlık/adımlar (`[x]`), değişen kararlar, **Yapılanlar** ve **Kalanlar** anlık olarak işlenir; plan her zaman güncel durumu yansıtmalıdır. Kullanıcı onayı olmadan silinmez.
 
-**Genel Ön Koşul:** [1-pre-deployment.md](1-pre-deployment.md) ve [2-deployment.md](2-deployment.md) kapsamındaki kurulum ve kurulum-içi doğrulamalar tamamlanmış olmalıdır. [2-deployment.md](2-deployment.md) içinde tamamlanan temel altyapı, health check (`204`), Terraform/AWS kaynak varlığı ve ilk bağlantı kontrolleri bu dokümanda tekrarlanmaz.
+## Kapsam
 
-**Kapsam Dışı:** Resource/capacity testleri, HA/failover testleri, deployment/rollback/shutdown testleri, backup/restore testleri, ileri security hardening ve load/performance testing. (Monitoring kapsamında kaynak ve pool metriklerinin izlenmesi korunmuştur; ayrı yük/kapasite testleri yapılmaz.)
+İlk AWS production deployment'ı sonrasında canlı altyapı sınırlarının, uygulama entegrasyonlarının, storage/CDN sözleşmelerinin, autoscaling ve observability mekanizmalarının doğrulanması.
+
+## Kapsam Dışı
+
+Resource/capacity testleri, HA/failover testleri, deployment/rollback/shutdown testleri, backup/restore testleri, ileri security hardening ve load/performance testing. (Monitoring kapsamında kaynak ve pool metriklerinin izlenmesi korunmuştur; ayrı yük/kapasite testleri yapılmaz.)
+
+## Genel Ön Koşul
+
+[1-pre-deployment.md](1-pre-deployment.md) ve [2-deployment.md](2-deployment.md) kapsamındaki kurulum ve kurulum-içi doğrulamalar tamamlanmış olmalıdır. [2-deployment.md](2-deployment.md) içinde tamamlanan temel altyapı, health check (`204`), Terraform/AWS kaynak varlığı ve ilk bağlantı kontrolleri bu dokümanda tekrarlanmaz.
 
 ---
 
-## 1. Infrastructure Verification
+## [ ] 1. Infrastructure Verification
 
-**Durum:** Bekliyor.  
-**Ön Koşul:** [2-deployment.md](2-deployment.md) Bölüm 5.1 tamamlanmış olmalı.
+### Ön Koşul
 
-- **Özet:** Canlı deployment sonrasında release kayıtlarının tutarlılığı, origin bypass korumaları ve runtime secret/yetki izolasyonu negatif testlerle doğrulanır.
-- **Amaç:** İnternete kapalı olması gereken iç kaynaklara (internal ALB, private S3, RDS, Valkey) dışarıdan doğrudan erişilemediğini ve Terraform ile CD sahipliği arasında state çakışması olmadığını kanıtlamak.
-- **Kazanım:** Doğrulanmış sıfır origin bypass yüzeyi, temiz release izlenebilirliği ve secret sızıntısından arındırılmış runtime ortamı.
+[2-deployment.md](2-deployment.md) Bölüm 5.1 tamamlanmış olmalı.
 
-#### Teknik Kararlar ve Parametreler
+### Özet
+
+Canlı deployment sonrasında release kayıtlarının tutarlılığı, origin bypass korumaları ve runtime secret/yetki izolasyonu negatif testlerle doğrulanır.
+
+### Amaç
+
+İnternete kapalı olması gereken iç kaynaklara (internal ALB, private S3, RDS, Valkey) dışarıdan doğrudan erişilemediğini ve Terraform ile CD sahipliği arasında state çakışması olmadığını kanıtlamak.
+
+### Kazanım
+
+Doğrulanmış sıfır origin bypass yüzeyi, temiz release izlenebilirliği ve secret sızıntısından arındırılmış runtime ortamı.
+
+### Teknik Kararlar
 
 - Terraform ile CD arasındaki `ignore_changes = [task_definition, desired_count]` sahiplik ayrımı korunur; `foundation` ve `service` state'lerinde beklenmeyen altyapı drift'i bulunmamalıdır.
 - İlk production yayınının GitHub Actions kaydı aynı commit için operatörün başlattığı başarılı ECS Migration task'ıyla; sonraki yayınlar ise workflow tarafından başlatılan Migration task'ı ve ardından güncellenen API revision'ıyla eşleşmelidir.
 - Doğrudan internal ALB ve S3 bucket origin URL'lerine dışarıdan erişim engellenmiş olmalıdır; yalnızca CloudFront üzerinden erişim sağlanır.
 
-#### Eylem Planı
+### Eylem Planı
 
-##### Lokal Ortamda Yapılacaklar
-
-- Terraform `foundation` ve `service` state'leri ile canlı AWS kaynakları arasında beklenmeyen drift olmadığını `plan` üzerinden kontrol et (`ignore_changes` kapsamındaki alanlar hariç).
-- **Doğrulama:**
-    - `terraform -chdir=infrastructure/environments/production/foundation plan -detailed-exitcode` ve `service plan -detailed-exitcode` çıktılarının beklenmeyen değişiklik göstermediğini doğrula.
-
-##### GitHub Üzerinde Yapılacaklar
-
-- İlk production yayınının GitHub Actions workflow run kaydını aynı commit için çalıştırılan ECS Migration task kaydıyla (sonraki yayınlarda workflow'un başlattığı Migration task'ı ve API rollout sırasıyla) karşılaştır.
-- **Doğrulama:**
-    - Migration container'ının başarılı çıkışından sonra API servisinin güncellendiğinin GitHub Actions ve ECS kayıtlarında birebir eşleştiğini doğrula.
-
-##### AWS Üzerinde Yapılacaklar
-
-- İnternetten doğrudan S3 asset bucket endpoint'ine (`s3.eu-north-1.amazonaws.com` / bucket URL'si) istek atarak anonim erişimin reddedildiğini (`403 Forbidden`) test et.
-- Internal ALB'nin genel internete açık olmadığını ve RDS / Valkey endpoint'lerine VPC dışından erişilemediğini doğrula.
-- Çalışan API ve Migration task'larının log çıktılarında ve container ortamında yetkisiz veya düz metin secret sızıntısı olmadığını kontrol et.
-- **Doğrulama:**
-    - Doğrudan S3 bucket erişiminin `403` ile reddedildiğini, internal ALB/RDS/Valkey portlarına VPC dışından bağlantı kurulamadığını ve loglarda SSM secret değerlerinin yer almadığını doğrula.
+- [ ] **1. [Lokal]** Terragrunt/Terraform `foundation` ve `service` state'leri ile canlı AWS kaynakları arasında beklenmeyen drift olmadığını `plan` üzerinden kontrol et (`ignore_changes` kapsamındaki alanlar hariç).
+    - **Doğrulama:** `terragrunt --working-dir infrastructure/environments/production/foundation plan -detailed-exitcode` ve `terragrunt --working-dir infrastructure/environments/production/service plan -detailed-exitcode` çıktılarının beklenmeyen değişiklik göstermediğini doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **2. [GitHub]** İlk production yayınının GitHub Actions workflow run kaydını aynı commit için çalıştırılan ECS Migration task kaydıyla (sonraki yayınlarda workflow'un başlattığı Migration task'ı ve API rollout sırasıyla) karşılaştır.
+    - **Doğrulama:** Migration container'ının başarılı çıkışından sonra API servisinin güncellendiğinin GitHub Actions ve ECS kayıtlarında birebir eşleştiğini doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **3. [AWS]** İnternetten doğrudan S3 asset bucket endpoint'ine (`s3.eu-north-1.amazonaws.com` / bucket URL'si) istek atarak anonim erişimin reddedildiğini (`403 Forbidden`) test et.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **4. [AWS]** Internal ALB'nin genel internete açık olmadığını ve RDS / Valkey endpoint'lerine VPC dışından erişilemediğini doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **5. [AWS]** Çalışan API ve Migration task'larının log çıktılarında ve container ortamında yetkisiz veya düz metin secret sızıntısı olmadığını kontrol et.
+    - **Doğrulama:** Doğrudan S3 bucket erişiminin `403` ile reddedildiğini, internal ALB/RDS/Valkey portlarına VPC dışından bağlantı kurulamadığını ve loglarda SSM secret değerlerinin yer almadığını doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 
 ---
 
-## 2. Observability & Monitoring
+## [ ] 2. Observability & Monitoring
 
-### 2.1. Telemetry & Error Tracking
+### [ ] 2.1. Telemetry & Error Tracking
 
-**Durum:** Bekliyor.  
-**Ön Koşul:** [2-deployment.md](2-deployment.md) Bölüm 4.2 ve Bölüm 5.1 tamamlanmış olmalı.
+#### Ön Koşul
 
-- **Özet:** Log/trace korelasyonu (`trace_id`), Migration task logları, Fluent Bit diagnostic logları ve Sentry exception tracking'in canlı ortamda uçtan uca çalıştığı doğrulanır.
-- **Amaç:** Bir API isteği veya arka plan işinde hata oluştuğunda log, trace ve exception kayıtlarını tekil korelasyon üzerinden izleyebilmek.
-- **Kazanım:** Recursive logging olmadan çalışan log yönlendirmesi ve korelasyonlu hata/trace takibi.
+[2-deployment.md](2-deployment.md) Bölüm 4.2 ve Bölüm 5.1 tamamlanmış olmalı.
 
-#### Teknik Kararlar ve Parametreler
+#### Özet
+
+Log/trace korelasyonu (`trace_id`), Migration task logları, Fluent Bit diagnostic logları ve Sentry exception tracking'in canlı ortamda uçtan uca çalıştığı doğrulanır.
+
+#### Amaç
+
+Bir API isteği veya arka plan işinde hata oluştuğunda log, trace ve exception kayıtlarını tekil korelasyon üzerinden izleyebilmek.
+
+#### Kazanım
+
+Recursive logging olmadan çalışan log yönlendirmesi ve korelasyonlu hata/trace takibi.
+
+#### Teknik Kararlar
 
 - Temel metrics/traces/logs ve CloudWatch metrik akışının başlaması [2-deployment.md](2-deployment.md) Bölüm 4.2'de doğrulanır; bu adımda korelasyon, diagnostic loglar ve Sentry entegrasyonu kontrol edilir.
 - Fluent Bit diagnostic logları recursive logging oluşturmadan iletilir; ayrı internal metrics pipeline veya HTTP monitoring endpoint'i eklenmez.
 
 #### Eylem Planı
 
-##### Grafana Cloud Üzerinde Yapılacaklar
-
-- Canlı bir API isteği üzerinden üretilen trace kaydı ile Loki üzerindeki uygulama loglarının ortak `trace_id` üzerinden eşleştiğini kontrol et.
-- ECS Migration task loglarının ve Fluent Bit diagnostic loglarının recursive döngü oluşturmadan Loki'de göründüğünü incele.
-- **Doğrulama:**
-    - Grafana Explore üzerinde bir `trace_id` ile hem Tempo trace'ine hem ilgili Loki log satırlarına ulaşıldığını doğrula.
-    - Migration task loglarının ve Fluent Bit diagnostic loglarının tekrarlayan/sonsuz log üretmeden listelendiğini doğrula.
-
-##### Sentry Üzerinde Yapılacaklar
-
-- Kontrollü bir hata senaryosu veya test exception'ı üzerinden Sentry exception tracking akışının aktif olduğunu ve hassas veri sızdırmadığını kontrol et.
-- **Doğrulama:**
-    - Sentry projesinde `production` ortam etiketiyle exception kaydının oluştuğunu doğrula.
+- [ ] **1. [Grafana Cloud]** Canlı bir API isteği üzerinden üretilen trace kaydı ile Loki üzerindeki uygulama loglarının ortak `trace_id` üzerinden eşleştiğini kontrol et.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **2. [Grafana Cloud]** ECS Migration task loglarının ve Fluent Bit diagnostic loglarının recursive döngü oluşturmadan Loki'de göründüğünü incele.
+    - **Doğrulama:** Grafana Explore üzerinde bir `trace_id` ile hem Tempo trace'ine hem ilgili Loki log satırlarına ulaşıldığını doğrula. Migration task loglarının ve Fluent Bit diagnostic loglarının tekrarlayan/sonsuz log üretmeden listelendiğini doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **3. [Sentry]** Kontrollü bir hata senaryosu veya test exception'ı üzerinden Sentry exception tracking akışının aktif olduğunu ve hassas veri sızdırmadığını kontrol et.
+    - **Doğrulama:** Sentry projesinde `production` ortam etiketiyle exception kaydının oluştuğunu doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 
 ---
 
-### 2.2. Dashboards
+### [ ] 2.2. Dashboards
 
-**Durum:** Bekliyor.  
-**Ön Koşul:** Bölüm 2.1 tamamlanmış olmalı.
+#### Ön Koşul
 
-- **Özet:** Mevcut Grafana Cloud dashboard'ları yeniden kullanılır; eksik paneller tabloda belirtilen tüm uygulama ve AWS sinyallerini kapsayacak şekilde tamamlanır.
-- **Amaç:** Sistem sağlığını, bağlantı havuzu doygunluğunu ve kaynak tüketimini tek ekrandan izlenebilir hale getirmek.
-- **Kazanım:** Uygulama, Job Queue, ECS, ALB, PostgreSQL, Valkey ve CloudFront metriklerini kapsayan eksiksiz izleme panelleri.
+Bölüm 2.1 tamamlanmış olmalı.
 
-#### Teknik Kararlar ve Parametreler
+#### Özet
 
-Mevcut dashboard'ları yeniden kullan; eksik olanları tamamla.
+Mevcut Grafana Cloud dashboard'ları yeniden kullanılır; eksik paneller tabloda belirtilen tüm uygulama ve AWS sinyallerini kapsayacak şekilde tamamlanır.
+
+#### Amaç
+
+Sistem sağlığını, bağlantı havuzu doygunluğunu ve kaynak tüketimini tek ekrandan izlenebilir hale getirmek.
+
+#### Kazanım
+
+Uygulama, Job Queue, ECS, ALB, PostgreSQL, Valkey ve CloudFront metriklerini kapsayan eksiksiz izleme panelleri.
+
+#### Teknik Kararlar
+
+- Mevcut dashboard'ları yeniden kullan; eksik olanları tamamla.
 
 | Alan        | İzlenecek temel sinyaller                            |
 | ----------- | ---------------------------------------------------- |
@@ -106,52 +130,68 @@ Mevcut dashboard'ları yeniden kullan; eksik olanları tamamla.
 
 #### Eylem Planı
 
-##### Grafana Cloud Üzerinde Yapılacaklar
-
-- Mevcut dashboard'ları kontrol edip tablodaki 7 alanın tüm temel sinyallerini (DB connection pool saturation ve Valkey `eviction` / `rejected commands` / `CPU credits` dahil) gösterecek şekilde eksik panelleri ekle.
-- **Doğrulama:**
-    - Her 7 alan için dashboard panellerinin canlı veriyle (`No data` hatası olmadan) render edildiğini doğrula.
+- [ ] **1. [Grafana Cloud]** Mevcut dashboard'ları kontrol edip tablodaki 7 alanın tüm temel sinyallerini (DB connection pool saturation ve Valkey `eviction` / `rejected commands` / `CPU credits` dahil) gösterecek şekilde eksik panelleri ekle.
+    - **Doğrulama:** Her 7 alan için dashboard panellerinin canlı veriyle (`No data` hatası olmadan) render edildiğini doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 
 ---
 
-### 2.3. Alerting & Synthetic Monitoring
+### [ ] 2.3. Alerting & Synthetic Monitoring
 
-**Durum:** Bekliyor.  
-**Ön Koşul:** Bölüm 2.2 tamamlanmış olmalı.
+#### Ön Koşul
 
-- **Özet:** Kritik erişilebilirlik, hata oranı, kaynak tüketimi, DB bağlantı kapasitesi, replication lag ve job queue alarmları ile 60 saniyelik public HTTPS Synthetic Monitoring yapılandırılır ve free-tier limitleri kontrol edilir.
-- **Amaç:** Kesinti veya kapasite tükenmesi durumlarında proaktif bildirim almak ve ücretsiz Grafana Cloud kotası içinde kalmak.
-- **Kazanım:** Test edilmiş alert + resolved bildirim döngüsü ve sürekli dış erişilebilirlik denetimi.
+Bölüm 2.2 tamamlanmış olmalı.
 
-#### Teknik Kararlar ve Parametreler
+#### Özet
+
+Kritik erişilebilirlik, hata oranı, kaynak tüketimi, DB bağlantı kapasitesi, replication lag ve job queue alarmları ile 60 saniyelik public HTTPS Synthetic Monitoring yapılandırılır ve free-tier limitleri kontrol edilir.
+
+#### Amaç
+
+Kesinti veya kapasite tükenmesi durumlarında proaktif bildirim almak ve ücretsiz Grafana Cloud kotası içinde kalmak.
+
+#### Kazanım
+
+Test edilmiş alert + resolved bildirim döngüsü ve sürekli dış erişilebilirlik denetimi.
+
+#### Teknik Kararlar
 
 - Public HTTPS liveness endpoint'i (`https://nestjs-skeleton.ersinkaraer.com/api/health/live`) için 60 saniyelik Synthetic Monitoring yapılandırılır.
 - Grafana Cloud mevcut free-tier hedefi korunur.
 
 #### Eylem Planı
 
-##### Grafana Cloud Üzerinde Yapılacaklar
-
-- Kritik erişilebilirlik, 5xx hata oranı, CPU/RAM/heap/RSS tüketimi, DB bağlantı kapasitesi, PostgreSQL replication lag, Valkey bellek/eviction ve job queue failure/DLQ problemleri için Grafana alert rule'larını oluştur.
-- `https://nestjs-skeleton.ersinkaraer.com/api/health/live` (`204`) için 60 saniye aralıklı Synthetic Monitoring check'i kur.
-- Kontrollü bir test eşiği ile alarm tetiklenmesini ve ardından `Resolved` bildiriminin gelmesini test et; test sonrası eşiği normal değerine döndür.
-- Grafana Cloud kullanım ekranından ingestion ve active series tüketiminin free-tier limitleri içinde kaldığını kontrol et.
-- **Doğrulama:**
-    - Test alarmının hem `Firing` hem `Resolved` bildirimlerinin ulaştığını doğrula.
-    - Synthetic Monitoring'in `204` yanıtıyla `Up` durumda olduğunu ve Grafana Cloud kullanımının free-tier sınırları içinde bulunduğunu doğrula.
+- [ ] **1. [Grafana Cloud]** Kritik erişilebilirlik, 5xx hata oranı, CPU/RAM/heap/RSS tüketimi, DB bağlantı kapasitesi, PostgreSQL replication lag, Valkey bellek/eviction ve job queue failure/DLQ problemleri için Grafana alert rule'larını oluştur.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **2. [Grafana Cloud]** `https://nestjs-skeleton.ersinkaraer.com/api/health/live` (`204`) için 60 saniye aralıklı Synthetic Monitoring check'i kur.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **3. [Grafana Cloud]** Kontrollü bir test eşiği ile alarm tetiklenmesini ve ardından `Resolved` bildiriminin gelmesini test et; test sonrası eşiği normal değerine döndür.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **4. [Grafana Cloud]** Grafana Cloud kullanım ekranından ingestion ve active series tüketiminin free-tier limitleri içinde kaldığını kontrol et.
+    - **Doğrulama:** Test alarmının hem `Firing` hem `Resolved` bildirimlerinin ulaştığını doğrula. Synthetic Monitoring'in `204` yanıtıyla `Up` durumda olduğunu ve Grafana Cloud kullanımının free-tier sınırları içinde bulunduğunu doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 
 ---
 
-## 3. Application & Integration Verification
+## [ ] 3. Application & Integration Verification
 
-**Durum:** Bekliyor.  
-**Ön Koşul:** Bölüm 1 ve Bölüm 2 tamamlanmış olmalı.
+### Ön Koşul
 
-- **Özet:** Readiness/status endpoint'leri, ilk root admin davet akışı, writer/reader DB rol izolasyonu, pool saturation metrikleri, çoklu task arası auth/session/cache/rate-limit tutarlılığı, gerçek client IP / sahte XFF koruması, pg-boss/email akışı ve CloudFront API/TLS/HSTS davranışı canlı ortamda doğrulanır.
-- **Amaç:** Uygulamanın multi-task AWS ortamında veri tutarlılığı, güvenlik sınırları ve ağ protokolleriyle eksiksiz çalıştığını kanıtlamak.
-- **Kazanım:** Üretim trafiğine hazır, çoklu task tutarlılığı ve gerçek IP rate-limit koruması kanıtlanmış NestJS API servisi.
+Bölüm 1 ve Bölüm 2 tamamlanmış olmalı.
 
-#### Teknik Kararlar ve Parametreler
+### Özet
+
+Readiness/status endpoint'leri, ilk root admin davet akışı, writer/reader DB rol izolasyonu, pool saturation metrikleri, çoklu task arası auth/session/cache/rate-limit tutarlılığı, gerçek client IP / sahte XFF koruması, pg-boss/email akışı ve CloudFront API/TLS/HSTS davranışı canlı ortamda doğrulanır.
+
+### Amaç
+
+Uygulamanın multi-task AWS ortamında veri tutarlılığı, güvenlik sınırları ve ağ protokolleriyle eksiksiz çalıştığını kanıtlamak.
+
+### Kazanım
+
+Üretim trafiğine hazır, çoklu task tutarlılığı ve gerçek IP rate-limit koruması kanıtlanmış NestJS API servisi.
+
+### Teknik Kararlar
 
 - `/api/health/ready` ve `/api/health/status` inceleme amaçlıdır (otomatik task replacement'a bağlanmaz).
 - `INITIAL_ROOT_EMAIL` için yalnızca admin kayıtlı değilken tek seferlik davet gönderilir; sonraki task restart/startup'larında tekrar davet gönderilmez.
@@ -159,49 +199,53 @@ Mevcut dashboard'ları yeniden kullan; eksik olanları tamamla.
 - CloudFront API davranışı: `HTTPS` zorunlu, `TLSv1.2_2025`, HSTS aktif, `CachingDisabled`, `AllViewer`, error caching TTL `0` (custom error page dönüşümü yok).
 - `TRUST_PROXY` yalnızca doğrulanmış ALB/CloudFront CIDR'lerine güvenir; sahte `X-Forwarded-For` ile rate-limit bypass engellenir.
 
-#### Eylem Planı
+### Eylem Planı
 
-##### Canlı API ve Tarayıcı/HTTP İstemcisi Üzerinde Yapılacaklar
-
-- `/api/health/ready` ve `/api/health/status` endpoint'lerini çağırarak tüm bağımlılıkların (PostgreSQL writer/reader, Valkey cache/session/rate-limit, S3) sağlıklı raporlandığını kontrol et.
-- `http://nestjs-skeleton.ersinkaraer.com` isteğinin `HTTPS`'e yönlendiğini, yanıt header'larında HSTS (`Strict-Transport-Security`) bulunduğunu ve TLS `1.2+` (`TLSv1.2_2025`) ile el sıkışıldığını kontrol et.
-- İlk startup'ta `INITIAL_ROOT_EMAIL` adresine root admin davet e-postasının ulaştığını, aktivasyon ve login'in çalıştığını kontrol et; yeni bir task başlangıcında veya restart'ta aynı adrese tekrar davet gönderilmediğini doğrula.
-- Çoklu ECS task çalışırken login, session yenileme, logout/revocation, HTTP/Redis cache invalidation ve rate-limit sayaçlarının task'lar arasında tutarlı çalıştığını test et.
-- Sahte `X-Forwarded-For` header'ı göndererek rate-limit'in bypass edilemediğini ve audit/log kayıtlarında gerçek client IP'nin yakalandığını doğrula.
-- CloudFront üzerinden hata üreten bir istek (ör. `404` / `400`) göndererek error caching TTL'in `0` olduğunu ve uygulamanın orijinal JSON hata yanıtının custom error page ile değiştirilmediğini doğrula.
-- E-posta tetikleyen bir akışla (ör. davet/onay) pg-boss job publishing, worker consumption ve SMTP/email teslimatını uçtan uca test et.
-- **Doğrulama:**
-    - `/api/health/ready` ve `/api/health/status` yanıtlarının sağlıklı olduğunu, root admin aktivasyonunun tek seferlik çalıştığını doğrula.
-    - Çoklu task arası session/cache/rate-limit tutarlılığının ve sahte XFF engelinin çalıştığını doğrula.
-    - HTTP→HTTPS redirect, HSTS header ve orijinal error JSON yanıtının korunduğunu doğrula.
-    - pg-boss işinin tamamlanıp e-postanın teslim edildiğini doğrula.
-
-##### AWS Üzerinde Yapılacaklar
-
-- Test trafiği sırasında RDS writer/reader üzerindeki aktif bağlantıları incele.
-- **Doğrulama:**
-    - API'nin writer'a `app_runtime`, reader'a `app_replica` ile bağlandığını ve bağlantı sayılarının belirlenen bütçe dahilinde kaldığını doğrula.
-
-##### Grafana Cloud Üzerinde Yapılacaklar
-
-- Test trafiği sırasında dashboard'lardaki DB pool bekleme/saturation ile Valkey bellek/eviction/rejected commands metriklerini incele.
-- **Doğrulama:**
-    - Pool saturation ve Valkey eviction/rejected commands değerlerinin anormal kaynak baskısı göstermediğini doğrula.
+- [ ] **1. [Canlı API / HTTP]** `/api/health/ready` ve `/api/health/status` endpoint'lerini çağırarak tüm bağımlılıkların (PostgreSQL writer/reader, Valkey cache/session/rate-limit, S3) sağlıklı raporlandığını kontrol et.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **2. [Canlı API / HTTP]** `http://nestjs-skeleton.ersinkaraer.com` isteğinin `HTTPS`'e yönlendiğini, yanıt header'larında HSTS (`Strict-Transport-Security`) bulunduğunu ve TLS `1.2+` (`TLSv1.2_2025`) ile el sıkışıldığını kontrol et.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **3. [Canlı API / HTTP]** İlk startup'ta `INITIAL_ROOT_EMAIL` adresine root admin davet e-postasının ulaştığını, aktivasyon ve login'in çalıştığını kontrol et; yeni bir task başlangıcında veya restart'ta aynı adrese tekrar davet gönderilmediğini doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **4. [Canlı API / HTTP]** Çoklu ECS task çalışırken login, session yenileme, logout/revocation, HTTP/Redis cache invalidation ve rate-limit sayaçlarının task'lar arasında tutarlı çalıştığını test et.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **5. [Canlı API / HTTP]** Sahte `X-Forwarded-For` header'ı göndererek rate-limit'in bypass edilemediğini ve audit/log kayıtlarında gerçek client IP'nin yakalandığını doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **6. [Canlı API / HTTP]** CloudFront üzerinden hata üreten bir istek (ör. `404` / `400`) göndererek error caching TTL'in `0` olduğunu ve uygulamanın orijinal JSON hata yanıtının custom error page ile değiştirilmediğini doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **7. [Canlı API / HTTP]** E-posta tetikleyen bir akışla (ör. davet/onay) pg-boss job publishing, worker consumption ve SMTP/email teslimatını uçtan uca test et.
+    - **Doğrulama:** `/api/health/ready` ve `/api/health/status` yanıtlarının sağlıklı olduğunu, root admin aktivasyonunun tek seferlik çalıştığını doğrula. Çoklu task arası session/cache/rate-limit tutarlılığının ve sahte XFF engelinin çalıştığını doğrula. HTTP→HTTPS redirect, HSTS header ve orijinal error JSON yanıtının korunduğunu doğrula. pg-boss işinin tamamlanıp e-postanın teslim edildiğini doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **8. [AWS]** Test trafiği sırasında RDS writer/reader üzerindeki aktif bağlantıları incele.
+    - **Doğrulama:** API'nin writer'a `app_runtime`, reader'a `app_replica` ile bağlandığını ve bağlantı sayılarının belirlenen bütçe dahilinde kaldığını doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **9. [Grafana Cloud]** Test trafiği sırasında dashboard'lardaki DB pool bekleme/saturation ile Valkey bellek/eviction/rejected commands metriklerini incele.
+    - **Doğrulama:** Pool saturation ve Valkey eviction/rejected commands değerlerinin anormal kaynak baskısı göstermediğini doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 
 ---
 
-## 4. Object Storage & CDN Verification
+## [ ] 4. Object Storage & CDN Verification
 
-**Durum:** Bekliyor.  
-**Ön Koşul:** Bölüm 3 tamamlanmış olmalı.
+### Ön Koşul
+
+Bölüm 3 tamamlanmış olmalı.
 
 **İlgili issue:** [#19 — Prepare and validate production AWS avatar storage infrastructure](https://github.com/ersinware/nestjs-skeleton/issues/19).
 
-- **Özet:** Production storage adapter'ını kullanan izole real-AWS verification akışı hazırlanır; presigned/multipart upload, CORS, conditional write, pending `no-store` vs permanent `immutable` CDN cache, pending error cache etkileşimi, avatar lifecycle/cleanup ve güvenli hata gözlemlenebilirliği doğrulanır.
-- **Amaç:** Kullanıcı verilerinden izole şekilde S3 + CloudFront OAC + uygulama cache/temizlik sözleşmelerinin gerçek AWS ortamında birebir çalıştığını doğrulamak.
-- **Kazanım:** #19 issue gereksinimleri tam karşılanmış, cache zehirlenmesi veya overwrite riski olmayan güvenli avatar dağıtım hattı.
+### Özet
 
-#### Teknik Kararlar ve Parametreler
+Production storage adapter'ını kullanan izole real-AWS verification akışı hazırlanır; presigned/multipart upload, CORS, conditional write, pending `no-store` vs permanent `immutable` CDN cache, pending error cache etkileşimi, avatar lifecycle/cleanup ve güvenli hata gözlemlenebilirliği doğrulanır.
+
+### Amaç
+
+Kullanıcı verilerinden izole şekilde S3 + CloudFront OAC + uygulama cache/temizlik sözleşmelerinin gerçek AWS ortamında birebir çalıştığını doğrulamak.
+
+### Kazanım
+
+#19 issue gereksinimleri tam karşılanmış, cache zehirlenmesi veya overwrite riski olmayan güvenli avatar dağıtım hattı.
+
+### Teknik Kararlar
 
 - Verification akışı açıkça etkinleştirilmeli ve gerçek kullanıcı verilerinden tamamen izole olmalıdır.
 - CDN yalnızca `GET` ve `HEAD` viewer method'larına izin verir; yazma/silme/list yetkisi yoktur.
@@ -209,105 +253,128 @@ Mevcut dashboard'ları yeniden kullan; eksik olanları tamamla.
 - Asset hata cache'i pending object delivery'yi engellememelidir.
 - S3 lifecycle kuralları (pending 7 gün, incomplete multipart 1 gün, noncurrent 7 gün) AWS tarafından asenkron çalıştırılır.
 
-#### Eylem Planı
+### Eylem Planı
 
-##### Proje Üzerinde Yapılacaklar
-
-- Production storage adapter'ını kullanan, açıkça etkinleştirilen ve kullanıcı verilerinden izole real-AWS verification akışını / test betiğini hazırla.
-- **Doğrulama:**
-    - Verification akışının varsayılan CI/E2E koşularında kazara AWS'ye çıkmadığını ve izole test prefix/kullanıcı verisi kullandığını doğrula.
-
-##### AWS Üzerinde Yapılacaklar
-
-- Hazırlanan izole akışla presigned single `PUT` ve multipart upload (upload, completion ve abort) işlemlerini çalıştır.
-- CORS (izinli origin, `PUT`, `ETag` exposed, `300s`), signed header kısıtları, URL expiration (maksimum 5 dk) ve conditional write / overwrite protection davranışlarını test et.
-- `nestjs-skeleton-assets.ersinkaraer.com` üzerinden pending avatar (`no-store`) ve permanent avatar (`immutable`) `Cache-Control` header'larını doğrula; bir pending object henüz yüklenmeden önce istenip hata alındığında dahi yükleme sonrası pending delivery'nin engellenmediğini (error cache çakışması olmadığını) kontrol et.
-- CDN üzerinden `PUT`/`DELETE`/`POST` gibi `GET`/`HEAD` dışı method'ların reddedildiğini doğrula.
-- Avatar promotion, replacement ve background cleanup işlemlerini çalıştır; pending object expiration, incomplete multipart abort ve noncurrent version lifecycle kurallarının bucket üzerinde asenkron işleyişe uygun yapılandırıldığını ve storage hata loglarının hassas/imzalı URL veya credential sızdırmadığını kontrol et.
-- **Doğrulama:**
-    - Single PUT, multipart upload/abort, CORS ve conditional write testlerinin geçtiğini doğrula.
-    - Pending `no-store`, permanent `immutable`, hata sonrası pending delivery ve `GET`/`HEAD` dışı method reddinin çalıştığını doğrula.
-    - Promotion/replacement/cleanup işlemlerinin başarıyla tamamlandığını ve storage hata loglarında hassas veri olmadığını doğrula.
+- [ ] **1. [Proje]** Production storage adapter'ını kullanan, açıkça etkinleştirilen ve kullanıcı verilerinden izole real-AWS verification akışını / test betiğini hazırla.
+    - **Doğrulama:** Verification akışının varsayılan CI/E2E koşularında kazara AWS'ye çıkmadığını ve izole test prefix/kullanıcı verisi kullandığını doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **2. [AWS]** Hazırlanan izole akışla presigned single `PUT` ve multipart upload (upload, completion ve abort) işlemlerini çalıştır.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **3. [AWS]** CORS (izinli origin, `PUT`, `ETag` exposed, `300s`), signed header kısıtları, URL expiration (maksimum 5 dk) ve conditional write / overwrite protection davranışlarını test et.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **4. [AWS]** `nestjs-skeleton-assets.ersinkaraer.com` üzerinden pending avatar (`no-store`) ve permanent avatar (`immutable`) `Cache-Control` header'larını doğrula; bir pending object henüz yüklenmeden önce istenip hata alındığında dahi yükleme sonrası pending delivery'nin engellenmediğini (error cache çakışması olmadığını) kontrol et.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **5. [AWS]** CDN üzerinden `PUT`/`DELETE`/`POST` gibi `GET`/`HEAD` dışı method'ların reddedildiğini doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **6. [AWS]** Avatar promotion, replacement ve background cleanup işlemlerini çalıştır; pending object expiration, incomplete multipart abort ve noncurrent version lifecycle kurallarının bucket üzerinde asenkron işleyişe uygun yapılandırıldığını ve storage hata loglarının hassas/imzalı URL veya credential sızdırmadığını kontrol et.
+    - **Doğrulama:** Single PUT, multipart upload/abort, CORS ve conditional write testlerinin geçtiğini doğrula. Pending `no-store`, permanent `immutable`, hata sonrası pending delivery ve `GET`/`HEAD` dışı method reddinin çalıştığını doğrula. Promotion/replacement/cleanup işlemlerinin başarıyla tamamlandığını ve storage hata loglarında hassas veri olmadığını doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 
 ---
 
-## 5. Autoscaling Verification
+## [ ] 5. Autoscaling Verification
 
-**Durum:** Bekliyor.  
-**Ön Koşul:** Bölüm 3 tamamlanmış olmalı.
+### Ön Koşul
 
-- **Özet:** Kontrollü kaynak kullanımıyla ECS Target Tracking (CPU %60 / Memory %70), cooldown süreleri (60s out / 300s in), scale-out / scale-in sırasında HTTP/job sürekliliği ve 3 AZ dağılımı doğrulanır.
-- **Amaç:** Yük altında servisin otomatik büyüyüp 3 AZ'ye dengelenebildiğini ve yük düştüğünde minimum task sayısına (2) güvenli dönebildiğini doğrulamak.
-- **Kazanım:** Ölçeklenme sırasında kesintisiz HTTP/job işleyişi ve gereksiz kaynak israfını önleyen doğrulanmış scale-in davranışı.
+Bölüm 3 tamamlanmış olmalı.
 
-#### Teknik Kararlar ve Parametreler
+### Özet
+
+Kontrollü kaynak kullanımıyla ECS Target Tracking (CPU %60 / Memory %70), cooldown süreleri (60s out / 300s in), scale-out / scale-in sırasında HTTP/job sürekliliği ve 3 AZ dağılımı doğrulanır.
+
+### Amaç
+
+Yük altında servisin otomatik büyüyüp 3 AZ'ye dengelenebildiğini ve yük düştüğünde minimum task sayısına (2) güvenli dönebildiğini doğrulamak.
+
+### Kazanım
+
+Ölçeklenme sırasında kesintisiz HTTP/job işleyişi ve gereksiz kaynak israfını önleyen doğrulanmış scale-in davranışı.
+
+### Teknik Kararlar
 
 - Minimum task: `2`, Maximum task: `3`, Target Tracking: CPU `%60` / Memory `%70`, Scale-out cooldown: `60s`, Scale-in cooldown: `300s`.
 - Kapsam dışı notu gereği büyük ölçekli load/performance testi yapılmaz; yalnızca scaling tetikleyecek kadar sınırlı ve kontrollü kaynak kullanımı oluşturulur.
 
-#### Eylem Planı
+### Eylem Planı
 
-##### AWS Üzerinde Yapılacaklar
-
-- ECS servisinde ve Application Auto Scaling politikalarında min `2` / max `3` task, CPU `%60` / Memory `%70` ve `60s`/`300s` cooldown ayarlarını kontrol et.
-- Sınırlı ve kontrollü bir yük oluşturarak task sayısının `2` → `3` şeklinde scale-out olmasını tetikle; 3. task'ın üçüncü AZ'ye yerleştiğini, bu sırada HTTP isteklerinin ve background job'ların kesintisiz çalıştığını gözlemle.
-- Yükü durdurup scale-in cooldown sonrası servisin tekrar minimum task sayısına (`2`) döndüğünü izle.
-- **Doğrulama:**
-    - Task sayısının `2 → 3 → 2` döngüsünü hatasız tamamladığını, scaling sırasında `5xx` veya başarısız job oluşmadığını ve 3 task iken 3 farklı AZ'ye dağılım sağlandığını doğrula.
+- [ ] **1. [AWS]** ECS servisinde ve Application Auto Scaling politikalarında min `2` / max `3` task, CPU `%60` / Memory `%70` ve `60s`/`300s` cooldown ayarlarını kontrol et.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **2. [AWS]** Sınırlı ve kontrollü bir yük oluşturarak task sayısının `2` → `3` şeklinde scale-out olmasını tetikle; 3. task'ın üçüncü AZ'ye yerleştiğini, bu sırada HTTP isteklerinin ve background job'ların kesintisiz çalıştığını gözlemle.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **3. [AWS]** Yükü durdurup scale-in cooldown sonrası servisin tekrar minimum task sayısına (`2`) döndüğünü izle.
+    - **Doğrulama:** Task sayısının `2 → 3 → 2` döngüsünü hatasız tamamladığını, scaling sırasında `5xx` veya başarısız job oluşmadığını ve 3 task iken 3 farklı AZ'ye dağılım sağlandığını doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 
 ---
 
-## 6. Final Verification & Cost Management
+## [ ] 6. Final Verification & Cost Management
 
-**Durum:** Bekliyor.  
-**Ön Koşul:** Bölüm 1–5 tamamlanmış olmalı.
+### Ön Koşul
 
-- **Özet:** Tespit edilen sorunlar giderilip etkilenen kontroller tekrarlanır, test verileri temizlenir, AWS kredi bakiyesi ile gerçekleşen maliyetler kontrol edilir ve doğrulama sonuçları belgelenir.
-- **Amaç:** Canlı ortamı temiz bırakmak, 140 USD kredi sınırı içinde kalmak ve gerektiğinde bootstrap state'ini koruyarak kontrollü teardown kararını vermek.
-- **Kazanım:** Doğrulanmış ve belgelenmiş production durumu, temiz test sonrası ortam ve kontrollü maliyet yönetimi.
+Bölüm 1–5 tamamlanmış olmalı.
 
-#### Teknik Kararlar ve Parametreler
+### Özet
+
+Tespit edilen sorunlar giderilip etkilenen kontroller tekrarlanır, test verileri temizlenir, AWS kredi bakiyesi ile gerçekleşen maliyetler kontrol edilir ve doğrulama sonuçları belgelenir.
+
+### Amaç
+
+Canlı ortamı temiz bırakmak, 140 USD kredi sınırı içinde kalmak ve gerektiğinde bootstrap state'ini koruyarak kontrollü teardown kararını vermek.
+
+### Kazanım
+
+Doğrulanmış ve belgelenmiş production durumu, temiz test sonrası ortam ve kontrollü maliyet yönetimi.
+
+### Teknik Kararlar
 
 - Ücretli kaynaklar kredi sınırı (100 USD kullanım / 40 USD rezerv) içinde kontrollü kaldırılabilmeli; gerekli verilerin yedeği doğrulanmalı ve `bootstrap` state korunmalıdır.
 
-#### Eylem Planı
+### Eylem Planı
 
-##### Proje Üzerinde Yapılacaklar
-
-- Bölüm 1–5 sırasında tespit edilen problemleri gider, etkilenen doğrulama adımlarını tekrarla ve doğrulama sonuçlarını / ölçülen değerleri / varsa açık kalan problemleri belgeleyip arşivle.
-- **Doğrulama:**
-    - Açık kalan kritik hata olmadığını ve doğrulama raporunun tamamlandığını doğrula.
-
-##### AWS Üzerinde Yapılacaklar
-
-- Doğrulama sırasında oluşturulan tüm test kullanıcılarını, test avatarlarını/S3 objelerini ve geçici AWS kaynaklarını temizle.
-- AWS Billing & Cost Management üzerinden kalan kredi bakiyesini, gerçekleşen günlük/saatlik maliyetleri, Budget ve Cost Anomaly Detection bildirimlerini incele.
-- Kalan krediye göre güvenli yayın süresini hesapla; yayın sürdürülmeyecekse [2-deployment.md](2-deployment.md) kapsamındaki ters sıra (`service → foundation`) teardown akışını (`bootstrap` state'ini ve gerekli yedekleri koruyarak) uygula.
-- **Doğrulama:**
-    - Test verilerinin temizlendiğini, kredi bakiyesinin rezerv sınırı altına düşmediğini ve karar verilen durumun (yayında kalma veya kontrollü teardown) temiz tamamlandığını doğrula.
+- [ ] **1. [Proje]** Bölüm 1–5 sırasında tespit edilen problemleri gider, etkilenen doğrulama adımlarını tekrarla ve doğrulama sonuçlarını / ölçülen değerleri / varsa açık kalan problemleri belgeleyip arşivle.
+    - **Doğrulama:** Açık kalan kritik hata olmadığını ve doğrulama raporunun tamamlandığını doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **2. [AWS]** Doğrulama sırasında oluşturulan tüm test kullanıcılarını, test avatarlarını/S3 objelerini ve geçici AWS kaynaklarını temizle.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **3. [AWS]** AWS Billing & Cost Management üzerinden kalan kredi bakiyesini, gerçekleşen günlük/saatlik maliyetleri, Budget ve Cost Anomaly Detection bildirimlerini incele.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **4. [AWS]** Kalan krediye göre güvenli yayın süresini hesapla; yayın sürdürülmeyecekse [2-deployment.md](2-deployment.md) kapsamındaki ters sıra (`service → foundation`) teardown akışını (`bootstrap` state'ini ve gerekli yedekleri koruyarak) uygula.
+    - **Doğrulama:** Test verilerinin temizlendiğini, kredi bakiyesinin rezerv sınırı altına düşmediğini ve karar verilen durumun (yayında kalma veya kontrollü teardown) temiz tamamlandığını doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 
 ---
 
-## 7. Deployment Documentation Review
+## [ ] 7. Deployment Documentation Review
 
-**Durum:** Bekliyor.  
-**Ön Koşul:** Bölüm 6 tamamlanmış olmalı.
+### Ön Koşul
 
-- **Özet:** `docs/deployment/postgresql/README.md` incelenir; tüm deployment adımlarını uçtan uca tarif eden genel bir `README.md` (veya kalıcı deployment dokümantasyonu) gerekip gerekmediği değerlendirilir ve buna göre `postgresql/README.md`'nin korunması, başka bir `.md` dosyasına referans verecek şekilde güncellenmesi veya kaldırılması kararlaştırılır.
-- **Amaç:** Deployment sonrası repoda parçalı, güncel olmayan veya çakışan kurulum dokümantasyonu kalmamasını ve gelecekteki operatörler için tek, tutarlı bir başvuru akışı sunmak.
-- **Kazanım:** Gerçekleşen production kurulumuyla uyumlu, sade ve tekrarsız deployment dokümantasyonu.
+Bölüm 6 tamamlanmış olmalı.
 
-#### Teknik Kararlar ve Parametreler
+### Özet
+
+`docs/deployment/postgresql/README.md` incelenir; tüm deployment adımlarını uçtan uca tarif eden genel bir `README.md` (veya kalıcı deployment dokümantasyonu) gerekip gerekmediği değerlendirilir, `postgresql/README.md`'nin nihai durumu belirlenir ve [aws-production-checklist.md](aws-production-checklist.md) maddeleri gerçekleşen kurulumla karşılaştırılarak denetlenir.
+
+### Amaç
+
+Deployment sonrası repoda parçalı, güncel olmayan veya çakışan kurulum dokümantasyonu kalmamasını ve gelecekteki operatörler için tek, tutarlı bir başvuru akışı sunmak.
+
+### Kazanım
+
+Gerçekleşen production kurulumuyla uyumlu, sade ve tekrarsız deployment dokümantasyonu.
+
+### Teknik Kararlar
 
 - Kalıcı deployment dokümantasyonu yalnızca gerçekleşen, doğrulanmış adımları yansıtmalı; geçici plan/checklist artıklarıyla çakışmamalıdır.
 - `docs/deployment/postgresql/README.md` için nihai karar (koruma, yeni genel bir `.md` dosyasına referans verme veya silme) tüm deployment dokümantasyon yapısı birlikte değerlendirilerek verilir.
 
-#### Eylem Planı
+### Eylem Planı
 
-##### Proje Üzerinde Yapılacaklar
-
-- `docs/deployment/postgresql/README.md` dosyasının içeriğini ve güncelliğini incele.
-- Tüm deployment adımlarını kapsayan genel bir `README.md` (ör. `docs/deployment/README.md`) ihtiyacını değerlendir.
-- Değerlendirme sonucuna göre gerekli genel deployment dokümanını oluştur/güncelle ve `docs/deployment/postgresql/README.md` dosyasını ya sil ya da yeni `.md` dosyasına referans verecek şekilde düzenle.
-- **Doğrulama:**
-    - `docs/deployment/` altındaki dokümanlar arasında kırık bağlantı, çelişkili talimat veya gereksiz tekrar olmadığını doğrula.
+- [ ] **1. [Proje]** `docs/deployment/postgresql/README.md` dosyasının içeriğini ve güncelliğini incele.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **2. [Proje]** Tüm deployment adımlarını kapsayan genel bir `README.md` (ör. `docs/deployment/README.md`) ihtiyacını değerlendir.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **3. [Proje]** Değerlendirme sonucuna göre gerekli genel deployment dokümanını oluştur/güncelle ve `docs/deployment/postgresql/README.md` dosyasını ya sil ya da yeni `.md` dosyasına referans verecek şekilde düzenle.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **4. [Proje]** [aws-production-checklist.md](aws-production-checklist.md) içindeki tüm maddeleri gerçekleşen deployment ile karşılaştırarak gözden geçir; kasıtlı istisnaları (ör. Free Plan kısıtları) ve kurulum sırasında öğrenilen yeni kalıcı best practice'leri belgeye yansıt.
+    - **Doğrulama:** `docs/deployment/` altındaki dokümanlar arasında kırık bağlantı, çelişkili talimat veya gereksiz tekrar olmadığını ve [aws-production-checklist.md](aws-production-checklist.md) denetiminin tamamlandığını doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_

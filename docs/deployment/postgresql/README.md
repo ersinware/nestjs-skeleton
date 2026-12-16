@@ -1,10 +1,10 @@
 # PostgreSQL bootstrap and migrations
 
-The AWS steps below describe the planned Terraform and GitHub Actions deployment. Local development and CI run migrations directly against their own PostgreSQL instances.
+The AWS steps below describe the planned Terraform/Terragrunt and GitHub Actions deployment. Local development and CI run migrations directly against their own PostgreSQL instances.
 
 ## First AWS deployment
 
-1. **Prepare the first release from your workstation.** Use the CI-verified `main` commit and your AWS setup profile. Apply Terraform bootstrap, migrate its state to S3, then apply foundation. Foundation provisions the persistent RDS database and role URLs in SSM. Terraform invokes the build step to publish the ARM64 migration and Fluent Bit images to ECR, then registers the first ECS Migration task revision with both digests.
+1. **Prepare the first release from your workstation.** Use the CI-verified `main` commit and your AWS setup profile. Apply Terragrunt/Terraform bootstrap (with S3 remote state), then apply foundation. Foundation provisions the persistent RDS database and role URLs in SSM. Terraform invokes the build step to publish the ARM64 migration and Fluent Bit images to ECR, then registers the first ECS Migration task revision with both digests.
 
 2. **Connect to the writer.** Open [AWS CloudShell in the RDS VPC](https://docs.aws.amazon.com/cloudshell/latest/userguide/using-cshell-in-vpc.html) from the AWS console using the authorized operator security group. Use a private subnet with NAT access if you need to install the PostgreSQL client. Connect as the database owner with role creation privileges.
 

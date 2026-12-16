@@ -1,0 +1,5 @@
+locals {
+  cloudshell_operator_principal_arns = [
+    "arn:aws:iam::<aws_account_id>:role/aws-reserved/sso.amazonaws.com/eu-north-1/<sso_role_name>",
+  ]
+}

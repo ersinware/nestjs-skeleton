@@ -53,8 +53,11 @@ Desktop.ini
 .DS_Store
 Thumbs.db
 
-# Terraform state, lock/plugin caches, plans and sensitive variable files.
-**/.terraform/*
+# Terraform & Terragrunt state, caches, plans and sensitive local value files.
+.terraform/
+.terragrunt-cache/
+local.hcl
+*.local.hcl
 *.tfstate
 *.tfstate.*
 *.tfplan

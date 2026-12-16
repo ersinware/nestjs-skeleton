@@ -35,7 +35,7 @@ Before changing or reviewing an area, read every applicable topic guide below. F
 | Area                                                                                                                                        | Required guide                                                     |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Source/test architecture, boundaries, imports, placement, DI, CQRS, object-storage ownership, cloud infrastructure                          | [Architecture](agent/architecture.md)                              |
-| Code style, naming, JSDoc, types, environment/configuration, route constants, Terraform conventions                                         | [Coding Conventions](agent/coding-conventions.md)                  |
+| Code style, naming, JSDoc, types, environment/configuration, route constants, Terraform/Terragrunt conventions                              | [Coding Conventions](agent/coding-conventions.md)                  |
 | Aggregates, persistence, transactions, schemas, concurrency, caching, object-storage identity/lifecycle                                     | [Data & State](agent/data-and-state.md)                            |
 | Jobs, queues, cross-context mutations, reconciliation, cache invalidation                                                                   | [Jobs & Messaging](agent/jobs-and-messaging.md)                    |
 | Authentication, authorization, administration, credentials, sessions, rate limiting, email HTML, protected-object access, cloud/CI identity | [Security & Sessions](agent/security-and-sessions.md)              |
@@ -52,4 +52,4 @@ Use Conventional Commits: `<type>(<scope>): <summary>`; add an optional body and
 
 ## Reference Stack
 
-NestJS (SWC, Fastify); PostgreSQL (Drizzle, pg-boss); Redis; Vitest; Terraform (AWS). Verify specific packages, tooling, and versions against `package.json` and configuration rather than treating this list as exhaustive.
+NestJS (SWC, Fastify); PostgreSQL (Drizzle, pg-boss); Redis; Vitest; Terraform & Terragrunt (AWS). Verify specific packages, tooling, and versions against `package.json` and configuration rather than treating this list as exhaustive.
