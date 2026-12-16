@@ -231,7 +231,7 @@ State/log hijyeni tam korunmuş, servis bazlı ayrıştırılmış DB kimlik bil
 
 ---
 
-### [ ] 2.3. ECR, audit ve kaynak korumaları
+### [x] 2.3. ECR, audit ve kaynak korumaları
 
 #### Ön Koşul
 
@@ -258,16 +258,18 @@ Güvenli image deposu, harcama/audit görünürlüğü ve `terragrunt show -json
 
 #### Eylem Planı
 
-- [ ] **1. [Proje]** `infrastructure/environments/production/foundation/` içinde immutable tag ve Basic scan-on-push ayarlı ECR repository, CloudTrail temel audit, AWS Budgets ve Cost Anomaly Detection kaynaklarını tanımla.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **2. [Proje]** Deployment workflow / script katmanında saved plan JSON (`terragrunt show -json`) üzerinde `resource_changes[].change.actions` içinde korunan kaynaklar (PostgreSQL cluster, 3 Valkey replication group, kalıcı S3 bucket) için `delete` içeren işlemleri yakalayıp apply öncesi durduran kontrolü ekle.
+- [x] **1. [Proje]** `infrastructure/environments/production/foundation/` içinde immutable tag ve Basic scan-on-push ayarlı ECR repository, CloudTrail temel audit, AWS Budgets ve Cost Anomaly Detection kaynaklarını tanımla.
+    - **Yapılanlar:** `infrastructure/modules/foundation/ecr-audit/` (`versions.tf`, `variables.tf`, `locals.tf`, `ecr.tf`, `cloudtrail.tf`, `budgets.tf`, `outputs.tf`) paylaşılan modülü oluşturuldu ve `infrastructure/modules/foundation/` kompozisyon modülüne bağlandı: immutable tag (`IMMUTABLE`), Basic scan-on-push (`scan_on_push = true`), `AES256` ve `force_delete = false` ayarlı ECR deposu (`nestjs-skeleton-production-release`); ücretsiz ilk multi-region management-only CloudTrail (`include_global_service_events = true`, `enable_log_file_validation = true`) + Block Public Access (4/4) / `BucketOwnerEnforced` / `AES256` / TLS-only / `aws:SourceArn` + `aws:SourceAccount` bucket policy / 90 gün retention'lı CloudTrail S3 bucket'ı; `100 USD` aylık AWS Budget (`50%`/`80%`/`100%` `ACTUAL` + `80%` `FORECASTED`) ve `DIMENSIONAL`/`SERVICE` Cost Anomaly Detection monitor + `DAILY` (`>= 10 USD`) e-posta aboneliği _(AWS API gereği `EMAIL` abonelikleri `DAILY`/`WEEKLY` destekler; `IMMEDIATE` yalnızca SNS ile kullanılır)_. Operatör e-posta adresi için takip edilen `infrastructure/environments/production/foundation/local.hcl.example` şablonu ve gitignored `local.hcl` yapısı eklendi.
+    - **Kalanlar:** ECR repository lifecycle policy'si (untagged 7 gün + aktif ve önceki 5 başarılı release koruma) planlandığı gibi Bölüm `3.1`'de eklenecek.
+- [x] **2. [Proje]** Deployment workflow / script katmanında saved plan JSON (`terragrunt show -json`) üzerinde `resource_changes[].change.actions` içinde korunan kaynaklar (PostgreSQL cluster, 3 Valkey replication group, kalıcı S3 bucket) için `delete` içeren işlemleri yakalayıp apply öncesi durduran kontrolü ekle.
     - **Doğrulama:** ECR Terraform tanımında `image_tag_mutability = "IMMUTABLE"` ve `scan_on_push = true` olduğunu doğrula. `delete` içeren sentetik bir plan JSON'u üzerinde koruma kontrolünün başarısız çıkıp apply'ı durdurduğunu doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [AWS]** `foundation apply` sonrasında ECR deposunun, CloudTrail kaydının, AWS Budget uyarı eşiklerinin ve Cost Anomaly Detection aboneliğinin aktif olduğunu kontrol et.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **4. [AWS]** Önceden manuel oluşturulmuş geçici bütçe alarmları varsa, çift bildirimi önlemek için bunları kaldır veya kapsamlarını (hesap geneli vs. proje etiketi) açıkça ayır.
+    - **Yapılanlar:** Sıfır dış bağımlılıklı Node.js script'i `infrastructure/script/check-plan-guards.mjs` (`chmod +x`) ve Vitest birim testi `infrastructure/script/check-plan-guards.spec.ts` oluşturuldu (`eslint.config.mjs`, `eslint.config.spec.ts`, `vitest.config.mts`, `tsconfig.json`, `tsconfig.build.json` entegrasyonlarıyla). Korunan kaynak tiplerinde (`aws_rds_cluster`, `aws_rds_cluster_instance`, `aws_elasticache_replication_group`, `aws_s3_bucket`) `"delete"` içeren tüm aksiyonları (`["delete"]`, `["delete", "create"]`, `["create", "delete"]`) `exit 1` ile engeller, bozuk/eksik JSON'da fail-closed (`exit 2`) döner ve `before`/`after` değerlerini yazdırmaz. 19 Vitest birim testi ve gerçek saved plan JSON üzerinde canlı guard denetimi (`exit 0`, 66 resource change) geçti.
+    - **Kalanlar:** GitHub Actions deployment workflow'larından `check-plan-guards.mjs` çağrısının bağlanması Bölüm `5`'te yapılacak.
+- [x] **3. [AWS]** `foundation apply` sonrasında ECR deposunun, CloudTrail kaydının, AWS Budget uyarı eşiklerinin ve Cost Anomaly Detection aboneliğinin aktif olduğunu kontrol et.
+    - **Yapılanlar:** `foundation apply` hatasız tamamlandı (Free Plan SCP engeli oluşmadı); `terragrunt state list` çıktısında mevcut 54 yönetilen kaynağa ek 11 `module.ecr_audit.*` yönetilen kaynağı (toplam `65` yönetilen kaynak + `7` `data` kaynağı) doğrulandı. Salt-okunur AWS CLI kontrolleriyle ECR (`IMMUTABLE`, `scanOnPush: true`, `AES256`), CloudTrail (`IsLogging: true`, `LatestDeliveryError: null`), AWS Budgets (`nestjs-skeleton-production-monthly-budget`, `100.0 USD`, 4 eşik `NotificationState: OK`, `EMAIL` abonesi bağlı) ve Cost Anomaly Detection (`nestjs-skeleton-production-service-anomaly-monitor` `DIMENSIONAL`/`SERVICE` + `nestjs-skeleton-production-service-anomaly-alerts` `DAILY` `>= 10 USD`, `EMAIL` `Status: CONFIRMED`) doğrulandı _(not: Cost Anomaly Detection konsol arayüzü Free Plan hesabında kısıt mesajı gösterse de `ce:*` API üzerinde monitor ve `CONFIRMED` abonelik aktif olarak kayıtlıdır)_.
+- [x] **4. [AWS]** Önceden manuel oluşturulmuş geçici bütçe alarmları varsa, çift bildirimi önlemek için bunları kaldır veya kapsamlarını (hesap geneli vs. proje etiketi) açıkça ayır.
     - **Doğrulama:** `aws ecr describe-repositories --region eu-north-1` çıktısında immutable tag ve Basic scanning ayarlarını doğrula. AWS Budgets ve Cost Anomaly Detection bildirim e-posta adresinin onaylı olduğunu doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+    - **Yapılanlar:** Bölüm `1.1`'de manuel oluşturulmuş geçici `My Monthly Cost Budget` (`1.0 USD`) bütçesi `aws budgets delete-budget --region us-east-1` ile silindi; yeniden çalıştırılan `aws budgets describe-budgets` çıktısında hesapta yalnızca Terraform yönetimli `nestjs-skeleton-production-monthly-budget` (`100.0 USD`) bütçesinin kaldığı, Budget `EMAIL` abonesinin bağlı olduğu ve Cost Anomaly Detection `EMAIL` aboneliğinin `CONFIRMED` durumda olduğu doğrulandı.
 
 ---
 

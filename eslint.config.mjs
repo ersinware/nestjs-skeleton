@@ -58,7 +58,12 @@ export default tseslint.config(
          * rules keeps them linted — adding them to
          * `ignores` instead would exempt them from every rule.
          */
-        files: ['eslint.config.mjs', '.lintstagedrc.js', 'script/spectral-unicode.mjs'],
+        files: [
+            'eslint.config.mjs',
+            '.lintstagedrc.js',
+            'script/spectral-unicode.mjs',
+            'infrastructure/script/check-plan-guards.mjs',
+        ],
         extends: [tseslint.configs.disableTypeChecked],
         languageOptions: {
             parserOptions: {

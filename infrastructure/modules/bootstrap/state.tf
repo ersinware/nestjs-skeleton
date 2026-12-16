@@ -1,6 +1,6 @@
 # Terraform State S3 Bucket
 resource "aws_s3_bucket" "tfstate" {
-  bucket        = "${local.name_prefix}-tfstate-${local.account_id}"
+  bucket        = "${local.name_prefix}-tfstate-${var.account}"
   force_destroy = false
 }
 

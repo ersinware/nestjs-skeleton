@@ -13,7 +13,7 @@ data "aws_iam_policy_document" "ecs_tasks_trust_policy" {
     condition {
       test     = "StringEquals"
       variable = "aws:SourceAccount"
-      values   = [local.account_id]
+      values   = [var.account]
     }
   }
 }
@@ -139,7 +139,7 @@ data "aws_iam_policy_document" "github_image_build_permissions_policy" {
       "ecr:DescribeImages",
       "ecr:DescribeRepositories",
     ]
-    resources = ["arn:aws:ecr:${local.region}:${local.account_id}:repository/${local.name_prefix}-*"]
+    resources = ["arn:aws:ecr:${var.aws_region}:${var.account}:repository/${local.name_prefix}-*"]
   }
 }
 
@@ -168,10 +168,10 @@ data "aws_iam_policy_document" "github_deployment_permissions_policy" {
       "ecs:RegisterTaskDefinition",
     ]
     resources = [
-      "arn:aws:ecs:${local.region}:${local.account_id}:cluster/${local.name_prefix}-*",
-      "arn:aws:ecs:${local.region}:${local.account_id}:service/${local.name_prefix}-*/*",
-      "arn:aws:ecs:${local.region}:${local.account_id}:task/${local.name_prefix}-*/*",
-      "arn:aws:ecs:${local.region}:${local.account_id}:task-definition/${local.name_prefix}-*:*",
+      "arn:aws:ecs:${var.aws_region}:${var.account}:cluster/${local.name_prefix}-*",
+      "arn:aws:ecs:${var.aws_region}:${var.account}:service/${local.name_prefix}-*/*",
+      "arn:aws:ecs:${var.aws_region}:${var.account}:task/${local.name_prefix}-*/*",
+      "arn:aws:ecs:${var.aws_region}:${var.account}:task-definition/${local.name_prefix}-*:*",
     ]
   }
 

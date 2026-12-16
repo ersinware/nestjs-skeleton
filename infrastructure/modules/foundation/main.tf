@@ -23,3 +23,15 @@ module "secrets_iam" {
   environment = var.environment
   aws_region  = var.aws_region
 }
+
+module "ecr_audit" {
+  source = "./ecr-audit"
+
+  account                    = var.account
+  project                    = var.project
+  environment                = var.environment
+  aws_region                 = var.aws_region
+  alert_email                = var.alert_email
+  monthly_budget_limit_usd   = var.monthly_budget_limit_usd
+  cost_anomaly_threshold_usd = var.cost_anomaly_threshold_usd
+}

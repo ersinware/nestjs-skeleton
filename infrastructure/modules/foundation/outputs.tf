@@ -94,3 +94,39 @@ output "ssm_parameter_arns" {
   description = "Map of logical parameter keys to SSM Parameter Store ARNs."
   value       = module.secrets_iam.ssm_parameter_arns
 }
+
+# ECR, Audit & Budgets
+output "ecr_repository_name" {
+  description = "Name of the release ECR repository."
+  value       = module.ecr_audit.ecr_repository_name
+}
+
+output "ecr_repository_arn" {
+  description = "ARN of the release ECR repository."
+  value       = module.ecr_audit.ecr_repository_arn
+}
+
+output "ecr_repository_url" {
+  description = "URL of the release ECR repository."
+  value       = module.ecr_audit.ecr_repository_url
+}
+
+output "cloudtrail_arn" {
+  description = "ARN of the multi-region management-events CloudTrail."
+  value       = module.ecr_audit.cloudtrail_arn
+}
+
+output "cloudtrail_bucket_name" {
+  description = "Name of the S3 bucket storing CloudTrail audit logs."
+  value       = module.ecr_audit.cloudtrail_bucket_name
+}
+
+output "monthly_budget_name" {
+  description = "Name of the monthly AWS cost budget."
+  value       = module.ecr_audit.monthly_budget_name
+}
+
+output "cost_anomaly_monitor_arn" {
+  description = "ARN of the AWS Cost Anomaly Detection monitor."
+  value       = module.ecr_audit.cost_anomaly_monitor_arn
+}
