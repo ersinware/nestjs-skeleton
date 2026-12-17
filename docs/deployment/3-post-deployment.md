@@ -319,7 +319,7 @@ Tespit edilen sorunlar giderilip etkilenen kontroller tekrarlanır, test veriler
 
 ### Amaç
 
-Canlı ortamı temiz bırakmak, 140 USD kredi sınırı içinde kalmak ve gerektiğinde bootstrap state'ini koruyarak kontrollü teardown kararını vermek.
+Canlı ortamı temiz bırakmak, kredi sınırı içinde kalmak ve yayın sürdürülmeyecekse `bootstrap` state'ini koruyarak **sıfır depolama maliyeti dahil toplamda sıfır maliyet** hedefiyle kontrollü teardown kararını vermek.
 
 ### Kazanım
 
@@ -338,7 +338,11 @@ Doğrulanmış ve belgelenmiş production durumu, temiz test sonrası ortam ve k
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 - [ ] **3. [AWS]** AWS Billing & Cost Management üzerinden kalan kredi bakiyesini, gerçekleşen günlük/saatlik maliyetleri, Budget ve Cost Anomaly Detection bildirimlerini incele.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **4. [AWS]** Kalan krediye göre güvenli yayın süresini hesapla; yayın sürdürülmeyecekse [2-deployment.md](2-deployment.md) kapsamındaki ters sıra (`service → foundation`) teardown akışını (`bootstrap` state'ini ve gerekli yedekleri koruyarak) uygula.
+- [ ] **4. [AWS]** Kalan krediye göre güvenli yayın süresini hesapla; yayın sürdürülmeyecekse **sıfır depolama maliyeti dahil toplamda sıfır maliyet** hedefiyle [2-deployment.md](2-deployment.md) kapsamındaki ters sıra (`service → foundation`) teardown akışını (`bootstrap` state'ini koruyarak) uygula.
+    - **Not (RDS Durdurma vs. Komple Kaldırma):** RDS Multi-AZ DB Cluster geçici olarak durdurulsa (`stop-db-cluster`) bile AWS **en fazla 7 gün** kapalı kalmasına izin verir; 7. günün sonunda cluster **otomatik olarak yeniden başlar** ve saatlik compute ücreti tekrar yazmaya başlar. Uzun süreli/kalıcı kapatma ve tam maliyet sıfırlaması (sıfır depolama ve compute maliyeti) için durdurmak yerine komple kaldırma adımları izlenmelidir:
+        1. `service` katmanı kaldırıldıktan sonra `foundation` destroy öncesinde RDS için `deletion_protection = false` yapılıp uygulanır (`deletion_protection = true` ve `check-plan-guards.mjs` doğrudan silmeyi engeller).
+        2. `foundation` teardown çalıştırılır (`skip_final_snapshot = false` nedeniyle `nestjs-skeleton-production-postgres-final` snapshot'ı alınır).
+        3. Hedeflenen sıfır depolama maliyeti için teardown sonrası oluşan final RDS snapshot'ı (ve S3/ECR içerikleri gibi ücret yazabilecek tüm kalıntılar) ayrıca temizlenir.
     - **Doğrulama:** Test verilerinin temizlendiğini, kredi bakiyesinin rezerv sınırı altına düşmediğini ve karar verilen durumun (yayında kalma veya kontrollü teardown) temiz tamamlandığını doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 

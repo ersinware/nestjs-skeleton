@@ -130,3 +130,49 @@ output "cost_anomaly_monitor_arn" {
   description = "ARN of the AWS Cost Anomaly Detection monitor."
   value       = module.ecr_audit.cost_anomaly_monitor_arn
 }
+
+# RDS PostgreSQL
+output "rds_cluster_id" {
+  description = "Identifier of the RDS PostgreSQL Multi-AZ DB Cluster."
+  value       = module.rds.cluster_id
+}
+
+output "rds_cluster_arn" {
+  description = "ARN of the RDS PostgreSQL Multi-AZ DB Cluster."
+  value       = module.rds.cluster_arn
+}
+
+output "rds_writer_endpoint" {
+  description = "Writer endpoint of the RDS PostgreSQL Multi-AZ DB Cluster."
+  value       = module.rds.writer_endpoint
+}
+
+output "rds_reader_endpoint" {
+  description = "Reader endpoint of the RDS PostgreSQL Multi-AZ DB Cluster."
+  value       = module.rds.reader_endpoint
+}
+
+output "rds_port" {
+  description = "TCP port on which the RDS PostgreSQL cluster accepts connections."
+  value       = module.rds.port
+}
+
+output "rds_database_name" {
+  description = "Initial application database name on the RDS PostgreSQL cluster."
+  value       = module.rds.database_name
+}
+
+output "rds_master_username" {
+  description = "Master username of the RDS PostgreSQL cluster."
+  value       = module.rds.master_username
+}
+
+output "rds_parameter_group_name" {
+  description = "Name of the RDS DB cluster parameter group."
+  value       = module.rds.parameter_group_name
+}
+
+output "rds_subnet_group_name" {
+  description = "Name of the RDS DB subnet group."
+  value       = module.rds.subnet_group_name
+}

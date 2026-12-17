@@ -173,3 +173,107 @@ variable "cost_anomaly_threshold_usd" {
     error_message = "cost_anomaly_threshold_usd must be a positive number."
   }
 }
+
+# RDS PostgreSQL
+variable "db_engine_version" {
+  description = "PostgreSQL engine version for the Multi-AZ DB Cluster."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]+\\.[0-9]+$", var.db_engine_version))
+    error_message = "db_engine_version must be a major.minor PostgreSQL version (e.g., 18.7)."
+  }
+}
+
+variable "db_parameter_group_family" {
+  description = "DB cluster parameter group family matching the PostgreSQL major version."
+  type        = string
+
+  validation {
+    condition     = can(regex("^postgres[0-9]+$", var.db_parameter_group_family))
+    error_message = "db_parameter_group_family must match postgres<major> (e.g., postgres18)."
+  }
+}
+
+variable "db_instance_class" {
+  description = "DB cluster instance class for the Multi-AZ DB Cluster members."
+  type        = string
+
+  validation {
+    condition     = can(regex("^db\\.[a-z0-9]+\\.[a-z0-9]+$", var.db_instance_class))
+    error_message = "db_instance_class must be a valid RDS DB instance class (e.g., db.c6gd.medium)."
+  }
+}
+
+variable "db_allocated_storage" {
+  description = "Allocated gp3 storage in GiB for the Multi-AZ DB Cluster."
+  type        = number
+
+  validation {
+    condition     = var.db_allocated_storage >= 20 && var.db_allocated_storage <= 65536 && floor(var.db_allocated_storage) == var.db_allocated_storage
+    error_message = "db_allocated_storage must be an integer between 20 and 65536 GiB."
+  }
+}
+
+variable "db_name" {
+  description = "Initial application database name created on the RDS PostgreSQL cluster."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9_]{0,62}$", var.db_name))
+    error_message = "db_name must start with a lowercase letter and contain only lowercase alphanumeric characters or underscores (max 63 chars)."
+  }
+}
+
+variable "db_master_username" {
+  description = "Master username for the RDS PostgreSQL cluster."
+  type        = string
+
+  validation {
+    condition = (
+      can(regex("^[a-z][a-z0-9_]{0,62}$", var.db_master_username)) &&
+      !contains(["admin", "rdsadmin", "root", "postgres"], var.db_master_username)
+    )
+    error_message = "db_master_username must be a lowercase PostgreSQL identifier and must not use reserved names (admin, rdsadmin, root, postgres)."
+  }
+}
+
+variable "db_master_password_wo_version" {
+  description = "Monotonic write-only password version incremented to trigger a master password update."
+  type        = number
+
+  validation {
+    condition     = var.db_master_password_wo_version >= 1 && floor(var.db_master_password_wo_version) == var.db_master_password_wo_version
+    error_message = "db_master_password_wo_version must be an integer greater than or equal to 1."
+  }
+}
+
+variable "db_backup_retention_period" {
+  description = "Number of days to retain automated backups for point-in-time recovery."
+  type        = number
+
+  validation {
+    condition     = var.db_backup_retention_period >= 1 && var.db_backup_retention_period <= 35 && floor(var.db_backup_retention_period) == var.db_backup_retention_period
+    error_message = "db_backup_retention_period must be an integer between 1 and 35 days."
+  }
+}
+
+variable "db_preferred_backup_window" {
+  description = "Daily UTC time range during which automated backups are created (HH:MM-HH:MM)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$", var.db_preferred_backup_window))
+    error_message = "db_preferred_backup_window must use HH:MM-HH:MM UTC format (e.g., 01:00-01:30)."
+  }
+}
+
+variable "db_preferred_maintenance_window" {
+  description = "Weekly UTC time range during which maintenance may occur (ddd:HH:MM-ddd:HH:MM)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^(mon|tue|wed|thu|fri|sat|sun):([01][0-9]|2[0-3]):[0-5][0-9]-(mon|tue|wed|thu|fri|sat|sun):([01][0-9]|2[0-3]):[0-5][0-9]$", var.db_preferred_maintenance_window))
+    error_message = "db_preferred_maintenance_window must use ddd:HH:MM-ddd:HH:MM UTC format (e.g., sun:03:00-sun:04:00)."
+  }
+}

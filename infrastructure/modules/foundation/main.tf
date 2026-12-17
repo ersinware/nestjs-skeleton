@@ -35,3 +35,26 @@ module "ecr_audit" {
   monthly_budget_limit_usd   = var.monthly_budget_limit_usd
   cost_anomaly_threshold_usd = var.cost_anomaly_threshold_usd
 }
+
+module "rds" {
+  source = "./rds"
+
+  account                      = var.account
+  project                      = var.project
+  environment                  = var.environment
+  aws_region                   = var.aws_region
+  subnet_ids                   = module.network.data_subnet_ids
+  security_group_id            = module.network.rds_security_group_id
+  master_password_ssm_arn      = module.secrets_iam.ssm_parameter_arns.db_master_password
+  port                         = var.postgres_port
+  engine_version               = var.db_engine_version
+  parameter_group_family       = var.db_parameter_group_family
+  instance_class               = var.db_instance_class
+  allocated_storage            = var.db_allocated_storage
+  database_name                = var.db_name
+  master_username              = var.db_master_username
+  master_password_wo_version   = var.db_master_password_wo_version
+  backup_retention_period      = var.db_backup_retention_period
+  preferred_backup_window      = var.db_preferred_backup_window
+  preferred_maintenance_window = var.db_preferred_maintenance_window
+}
