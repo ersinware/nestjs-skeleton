@@ -155,7 +155,7 @@ Geçici OIDC/SSO kimlikleriyle çalışan izole roller, `main` branch'ine kilitl
 
 ---
 
-## [ ] 2. AWS altyapısı
+## [x] 2. AWS altyapısı
 
 ### [x] 2.1. Network
 
@@ -408,7 +408,7 @@ Veri kaybı riskini yönetilebilir seviyede tutmak, bakım pencerelerinin servis
 
 ---
 
-### [ ] 2.7. S3 asset bucket
+### [x] 2.7. S3 asset bucket
 
 #### Ön Koşul
 
@@ -438,20 +438,21 @@ Sıkı IAM/CORS sınırlarına sahip, public erişime kapalı ve otomatik çöp 
 
 - Uygulamanın asset bucket'ını ilk API yayınında `service` state'i oluşturur.
 - Private, environment bazlı S3 Standard bucket; Block Public Access, encryption, versioning. Bucket yalnız CDN üzerinden sunulabilir dosyaları içerir; hassas dosyalar ayrı private bucket'ta tutulmalı.
-- Doğrudan S3 presigned upload (maksimum 5 dakika); URL ve signed header'ları değiştirme. ECS task role yetkilerini gerçek storage operasyonları ve gerekli prefix'lerle sınırlandır; conditional write/overwrite korumasını multipart ve copy işlemlerini bozmadan doğrula.
+- Doğrudan S3 presigned upload (maksimum 5 dakika); URL ve signed header'ları değiştirme. ECS task role yetkilerini yalnız bu asset bucket'ına ve uygulamanın gerçek storage operasyonlarına sınırlandır (bucket-agnostic Read/Write); conditional write/overwrite korumasını multipart ve copy işlemlerini bozmadan doğrula.
 - CORS: gerçek frontend origin allowlist, `PUT`, upload sözleşmesindeki header'lar, exposed `ETag`, preflight max age 300s.
 - Pending lifecycle süresinin invitation/upload ve background job yaşam döngülerine uygunluğunu doğrula; halen referans verilen object'leri silme. Permanent object temizliğinin sahibi uygulamadır. CDN ve cache configuration'ı Bölüm 3.5'te uygulanır.
 
 #### Eylem Planı
 
-- [ ] **1. [Proje]** `infrastructure/environments/production/service/` içinde private S3 Standard asset bucket, Block Public Access, versioning, SSE, frontend origin allowlist'li CORS (`PUT`, `ETag` exposed, max age 300s) ve tablodaki lifecycle kurallarını tanımla.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **2. [Proje]** ECS task role IAM policy'sini yalnızca uygulamanın kullandığı gerçek storage operasyonları ve gerekli prefix'lerle sınırlandır.
+- [x] **1. [Proje]** `infrastructure/environments/production/service/` içinde private S3 Standard asset bucket, Block Public Access, versioning, SSE, frontend origin allowlist'li CORS (`PUT`, `ETag` exposed, max age 300s) ve tablodaki lifecycle kurallarını tanımla.
+    - **Yapılanlar:** `infrastructure/modules/service/storage/` paylaşılan alt modülü (`versions.tf`, `variables.tf`, `locals.tf`, `main.tf`, `iam.tf`, `outputs.tf`) oluşturuldu, `infrastructure/modules/service/` kök modülüne bağlandı ve `infrastructure/environments/production/service/` altında izlenen `local.hcl.example` + gitignored `local.hcl` üzerinden `asset_cors_allowed_origins` girdisi tanımlandı. Private S3 Standard asset bucket (`force_destroy = false`), Block Public Access (4×`true`), `BucketOwnerEnforced`, versioning (`Enabled`), SSE-S3 (`AES256`), TLS-only (`DenyInsecureTransport`) bucket policy, CORS (`PUT`, `content-type`/`if-none-match`/`cache-control`/`content-length`, `ETag` exposed, `300s`, wildcard'sız gerçek frontend origin allowlist) ve 4 lifecycle kuralı (`expire-pending-objects` `pending/` 7 gün, `abort-incomplete-multipart` 1 gün, `expire-noncurrent-versions` 7 gün, `cleanup-expired-delete-markers` etkin; `avatar/` permanent prefix için expiration yok) yapılandırıldı.
+- [x] **2. [Proje]** ECS task role IAM policy'sini yalnızca bu asset bucket'ına ve uygulamanın kullandığı gerçek storage operasyonlarına (bucket-agnostic Read/Write) sınırlandır.
     - **Doğrulama:** `terragrunt --working-dir infrastructure/environments/production/service validate` ve `plan` çıktısında Block Public Access'in tüm bayraklarının `true` olduğunu, permanent prefix için expiration kuralı bulunmadığını ve CORS/lifecycle değerlerinin tabloyla eşleştiğini doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [AWS]** `service apply` sonrasında S3 bucket politika, CORS ve lifecycle ayarlarını kontrol et (canlı upload/conditional write doğrulamaları [Post-Deployment Plan](3-post-deployment.md) kapsamında [Issue #19](https://github.com/ersinware/nestjs-skeleton/issues/19) ile yapılır).
+    - **Yapılanlar:** `infrastructure/modules/service/data.tf` içine `data.aws_iam_role.ecs_runtime` (cross-layer AWS data source discovery) eklendi ve `infrastructure/modules/service/storage/iam.tf` içinde `nestjs-skeleton-production-ecs-runtime-s3` inline IAM policy'si 2 bucket-agnostic statement ile tanımlandı: `ReadAssetBucketAndObjects` (`s3:ListBucket` + `s3:GetObject`) ve `WriteAssetObjects` (`s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload`); yönetim/yıkım yetkisi verilmedi. `terraform fmt -check -recursive infrastructure/`, `service validate`, saved plan (`9 to add, 0 to change, 0 to destroy`; mevcut Valkey kaynaklarında sıfır değişiklik) ve `check-plan-guards.mjs` (`exit 0`, 18 resource change) doğrulandı.
+- [x] **3. [AWS]** `service apply` sonrasında S3 bucket politika, CORS ve lifecycle ayarlarını kontrol et (canlı upload/conditional write doğrulamaları [Post-Deployment Plan](3-post-deployment.md) kapsamında [Issue #19](https://github.com/ersinware/nestjs-skeleton/issues/19) ile yapılır).
     - **Doğrulama:** `aws s3api get-public-access-block`, `get-bucket-cors` ve `get-bucket-lifecycle-configuration` çıktılarının Terraform tanımıyla birebir eşleştiğini doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+    - **Yapılanlar:** `terragrunt --working-dir infrastructure/environments/production/service apply` hatasız tamamlandı (`9 added, 0 changed, 0 destroyed`) ve `asset_bucket_name`, `asset_bucket_arn`, `asset_bucket_regional_domain_name` çıktıları üretildi. Salt-okunur 8 AWS CLI doğrulaması (`get-public-access-block`, `get-bucket-ownership-controls`, `get-bucket-versioning`, `get-bucket-encryption`, `get-bucket-cors`, `get-bucket-lifecycle-configuration`, `get-bucket-policy`, `aws iam get-role-policy`) Terraform sözleşmesiyle birebir eşleşti; ardından çalıştırılan `service plan` `No changes` ile sıfır drift doğruladı.
+    - **Kalanlar:** CloudFront OAC bucket policy ifadesi Bölüm `3.5`'te eklenecek; canlı upload/conditional write testleri [Post-Deployment Plan](3-post-deployment.md) ([Issue #19](https://github.com/ersinware/nestjs-skeleton/issues/19)) kapsamında yapılacak.
 
 ---
 

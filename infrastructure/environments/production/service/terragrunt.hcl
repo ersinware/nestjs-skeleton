@@ -2,6 +2,10 @@ include "root" {
   path = find_in_parent_folders("root.hcl")
 }
 
+locals {
+  local_vars = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl")
+}
+
 terraform {
   source = "../../../modules/service"
 }
@@ -38,4 +42,6 @@ inputs = {
       maintenance_window       = "sun:05:00-sun:06:00"
     }
   }
+
+  asset_cors_allowed_origins = local.local_vars.locals.asset_cors_allowed_origins
 }

@@ -41,3 +41,7 @@ data "aws_security_group" "valkey" {
   vpc_id = data.aws_vpc.main.id
   name   = "${local.name_prefix}-valkey-sg"
 }
+
+data "aws_iam_role" "ecs_runtime" {
+  name = "${local.name_prefix}-ecs-runtime-role"
+}

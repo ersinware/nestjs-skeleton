@@ -165,3 +165,27 @@ variable "valkey_stores" {
     error_message = "Each store maintenance_window must use ddd:HH:MM-ddd:HH:MM UTC format (e.g., sun:04:00-sun:05:00)."
   }
 }
+
+# Storage
+variable "asset_cors_allowed_origins" {
+  description = "Explicit HTTPS frontend origin allowlist permitted to execute presigned PUT uploads to the asset bucket."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.asset_cors_allowed_origins) > 0
+    error_message = "asset_cors_allowed_origins must contain at least one explicit HTTPS origin."
+  }
+
+  validation {
+    condition = alltrue([
+      for origin in var.asset_cors_allowed_origins :
+      can(regex("^https://[^/*?#@\\s]+(:[0-9]{1,5})?$", origin))
+    ])
+    error_message = "Each entry in asset_cors_allowed_origins must be an explicit https:// origin without wildcards, paths, or a trailing slash."
+  }
+
+  validation {
+    condition     = length(distinct(var.asset_cors_allowed_origins)) == length(var.asset_cors_allowed_origins)
+    error_message = "asset_cors_allowed_origins must not contain duplicate origins."
+  }
+}

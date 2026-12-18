@@ -1,0 +1,3 @@
+locals {
+  asset_cors_allowed_origins = ["https://app.example.com"]
+}

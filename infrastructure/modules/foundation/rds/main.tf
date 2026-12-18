@@ -53,7 +53,7 @@ resource "aws_rds_cluster" "main" {
   preferred_maintenance_window    = var.preferred_maintenance_window
   apply_immediately               = false
   skip_final_snapshot             = false
-  final_snapshot_identifier       = local.final_snapshot_identifier
+  final_snapshot_identifier       = "${local.cluster_identifier}-final"
   copy_tags_to_snapshot           = true
 
   tags = {

@@ -1,6 +1,6 @@
 # CloudTrail Audit Log Bucket
 resource "aws_s3_bucket" "cloudtrail" {
-  bucket        = local.cloudtrail_bucket_name
+  bucket        = "${local.name_prefix}-cloudtrail-${var.account}"
   force_destroy = false
 }
 
