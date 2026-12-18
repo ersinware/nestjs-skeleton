@@ -1,5 +1,4 @@
 locals {
-  name_prefix     = "${var.project}-${var.environment}"
   ssm_path_prefix = "/${var.project}/${var.environment}"
 
   ssm_parameter_paths = {

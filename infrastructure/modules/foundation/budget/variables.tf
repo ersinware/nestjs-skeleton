@@ -28,16 +28,6 @@ variable "environment" {
   }
 }
 
-variable "aws_region" {
-  description = "AWS region for ECR and CloudTrail resources."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.aws_region))
-    error_message = "aws_region must be a valid AWS region identifier (e.g., eu-north-1)."
-  }
-}
-
 variable "alert_email" {
   description = "Operator email address for AWS Budgets and Cost Anomaly Detection notifications."
   type        = string

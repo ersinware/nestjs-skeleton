@@ -1,3 +1,7 @@
+locals {
+  vpc_dns_resolver_cidr = "${cidrhost(var.vpc_cidr, 2)}/32"
+}
+
 # Security Groups
 resource "aws_security_group" "alb" {
   name        = "${local.name_prefix}-alb-sg"

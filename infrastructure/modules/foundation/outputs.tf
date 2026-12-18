@@ -95,40 +95,42 @@ output "ssm_parameter_arns" {
   value       = module.secrets_iam.ssm_parameter_arns
 }
 
-# ECR, Audit & Budgets
+# ECR
 output "ecr_repository_name" {
   description = "Name of the release ECR repository."
-  value       = module.ecr_audit.ecr_repository_name
+  value       = module.ecr.repository_name
 }
 
 output "ecr_repository_arn" {
   description = "ARN of the release ECR repository."
-  value       = module.ecr_audit.ecr_repository_arn
+  value       = module.ecr.repository_arn
 }
 
 output "ecr_repository_url" {
   description = "URL of the release ECR repository."
-  value       = module.ecr_audit.ecr_repository_url
+  value       = module.ecr.repository_url
 }
 
+# CloudTrail
 output "cloudtrail_arn" {
   description = "ARN of the multi-region management-events CloudTrail."
-  value       = module.ecr_audit.cloudtrail_arn
+  value       = module.cloudtrail.trail_arn
 }
 
 output "cloudtrail_bucket_name" {
   description = "Name of the S3 bucket storing CloudTrail audit logs."
-  value       = module.ecr_audit.cloudtrail_bucket_name
+  value       = module.cloudtrail.bucket_name
 }
 
+# Budget
 output "monthly_budget_name" {
   description = "Name of the monthly AWS cost budget."
-  value       = module.ecr_audit.monthly_budget_name
+  value       = module.budget.monthly_budget_name
 }
 
 output "cost_anomaly_monitor_arn" {
   description = "ARN of the AWS Cost Anomaly Detection monitor."
-  value       = module.ecr_audit.cost_anomaly_monitor_arn
+  value       = module.budget.cost_anomaly_monitor_arn
 }
 
 # RDS PostgreSQL

@@ -1,3 +1,15 @@
+locals {
+  name_prefix       = "${var.project}-${var.environment}"
+  subnet_group_name = "${local.name_prefix}-valkey-subnet-group"
+
+  stores = {
+    for key, store in var.stores : key => merge(store, {
+      replication_group_id = "${local.name_prefix}-${store.id_suffix}"
+      parameter_group_name = "${local.name_prefix}-valkey-${store.id_suffix}-pg"
+    })
+  }
+}
+
 resource "aws_elasticache_subnet_group" "main" {
   name        = local.subnet_group_name
   description = "Isolated data subnets for ${local.name_prefix} ElastiCache for Valkey replication groups."

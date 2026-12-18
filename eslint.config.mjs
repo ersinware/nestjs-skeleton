@@ -55,15 +55,9 @@ export default tseslint.config(
     {
         /**
          * These files are outside `tsconfig.json`'s `include`. Disabling only the type-checked
-         * rules keeps them linted — adding them to
-         * `ignores` instead would exempt them from every rule.
+         * rules keeps them linted — adding them to `ignores` instead would exempt them from every rule.
          */
-        files: [
-            'eslint.config.mjs',
-            '.lintstagedrc.js',
-            'script/spectral-unicode.mjs',
-            'infrastructure/script/check-plan-guards.mjs',
-        ],
+        files: ['eslint.config.mjs', '.lintstagedrc.js', 'script/spectral-unicode.mjs', 'infrastructure/script/*.mjs'],
         extends: [tseslint.configs.disableTypeChecked],
         languageOptions: {
             parserOptions: {

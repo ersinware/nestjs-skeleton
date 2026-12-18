@@ -1,3 +1,7 @@
+locals {
+  name_prefix = "${var.project}-${var.environment}"
+}
+
 # Monthly AWS Cost Budget
 resource "aws_budgets_budget" "monthly" {
   name         = "${local.name_prefix}-monthly-budget"

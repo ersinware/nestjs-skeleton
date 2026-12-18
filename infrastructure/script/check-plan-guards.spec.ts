@@ -146,7 +146,7 @@ describe('check-plan-guards.mjs', () => {
             },
             {
                 resourceType: 'aws_s3_bucket',
-                address: 'module.ecr_audit.aws_s3_bucket.cloudtrail',
+                address: 'module.cloudtrail.aws_s3_bucket.cloudtrail',
                 actions: ['delete', 'create'],
             },
         ])(
@@ -187,7 +187,7 @@ describe('check-plan-guards.mjs', () => {
                         change: { actions: ['delete'] },
                     },
                     {
-                        address: 'module.ecr_audit.aws_s3_bucket.cloudtrail',
+                        address: 'module.cloudtrail.aws_s3_bucket.cloudtrail',
                         type: 'aws_s3_bucket',
                         change: { actions: ['create', 'delete'] },
                     },
@@ -197,7 +197,7 @@ describe('check-plan-guards.mjs', () => {
             expect(result.status).toBe(1);
             expect(result.stderr).toContain('BLOCKED: 2 destructive action(s)');
             expect(result.stderr).toContain('module.data.aws_rds_cluster.main');
-            expect(result.stderr).toContain('module.ecr_audit.aws_s3_bucket.cloudtrail');
+            expect(result.stderr).toContain('module.cloudtrail.aws_s3_bucket.cloudtrail');
         });
     });
 
@@ -237,7 +237,7 @@ describe('check-plan-guards.mjs', () => {
             const result = runGuardWithFile(
                 buildPlan([
                     {
-                        address: 'module.ecr_audit.aws_s3_bucket.cloudtrail',
+                        address: 'module.cloudtrail.aws_s3_bucket.cloudtrail',
                         type: 'aws_s3_bucket',
                         change: { actions: ['create'], after: { secret: SECRET_MARKER } },
                     },

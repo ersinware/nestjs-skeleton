@@ -24,13 +24,31 @@ module "secrets_iam" {
   aws_region  = var.aws_region
 }
 
-module "ecr_audit" {
-  source = "./ecr-audit"
+module "ecr" {
+  source = "./ecr"
+
+  account                      = var.account
+  project                      = var.project
+  environment                  = var.environment
+  ecr_untagged_retention_days  = var.ecr_untagged_retention_days
+  ecr_retained_images_per_type = var.ecr_retained_images_per_type
+}
+
+module "cloudtrail" {
+  source = "./cloudtrail"
+
+  account     = var.account
+  project     = var.project
+  environment = var.environment
+  aws_region  = var.aws_region
+}
+
+module "budget" {
+  source = "./budget"
 
   account                    = var.account
   project                    = var.project
   environment                = var.environment
-  aws_region                 = var.aws_region
   alert_email                = var.alert_email
   monthly_budget_limit_usd   = var.monthly_budget_limit_usd
   cost_anomaly_threshold_usd = var.cost_anomaly_threshold_usd

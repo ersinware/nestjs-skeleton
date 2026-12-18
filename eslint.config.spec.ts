@@ -83,6 +83,8 @@ describe('eslint.config.mjs', () => {
             '.lintstagedrc.js',
             'script/spectral-unicode.mjs',
             'infrastructure/script/check-plan-guards.mjs',
+            'infrastructure/script/provision-ssm-secrets.mjs',
+            'infrastructure/script/publish-ecr-images.mjs',
         ])('runs syntax-based rules without a TypeScript program for %s', async (filePath) => {
             const [result] = await new ESLint().lintText('debugger;\nPromise.resolve();\n', { filePath });
 

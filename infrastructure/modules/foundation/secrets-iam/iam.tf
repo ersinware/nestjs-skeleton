@@ -1,3 +1,7 @@
+locals {
+  name_prefix = "${var.project}-${var.environment}"
+}
+
 # Bootstrap IAM Role Lookups
 data "aws_iam_role" "ecs_execution" {
   name = "${local.name_prefix}-ecs-execution-role"

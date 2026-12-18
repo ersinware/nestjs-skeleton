@@ -50,3 +50,4 @@
 - Omit the resource type from local Terraform identifiers (e.g., `aws_iam_role.ecs_execution`, not `ecs_execution_role`).
 - Disambiguate IAM policy identifiers by role: suffix `data "aws_iam_policy_document"` trust policies with `*_trust_policy`, permission policies with `*_permissions_policy`, and inline `aws_iam_role_policy` resources with `*_permissions`.
 - Define security group rules exclusively with standalone `aws_vpc_security_group_ingress_rule` and `aws_vpc_security_group_egress_rule` resources (never inline `ingress`/`egress` blocks on `aws_security_group`) so cross-layer rules do not conflict; security groups with explicit egress that resolve DNS must allow UDP/TCP `53` to the VPC DNS resolver (`cidrhost(var.vpc_cidr, 2)/32`).
+- Write infrastructure automation scripts under `infrastructure/script/` as executable zero-dependency Node.js `.mjs` CLIs paired with co-located Vitest `*.spec.ts` tests rather than shell scripts.

@@ -4,9 +4,9 @@ include "root" {
 }
 
 locals {
-  local_vars          = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl")
-  secrets_script_path = "${dirname(find_in_parent_folders("root.hcl"))}/script/ensure-ssm-secrets.sh"
-  post_rds_hook_cmd   = <<-EOF
+  local_vars                        = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl")
+  provision_ssm_secrets_script_path = "${dirname(find_in_parent_folders("root.hcl"))}/script/provision-ssm-secrets.mjs"
+  post_rds_hook_cmd                 = <<-EOF
     writer_endpoint="$(terraform output -raw rds_writer_endpoint)"
     reader_endpoint="$(terraform output -raw rds_reader_endpoint)"
     db_name="$(terraform output -raw rds_database_name)"
@@ -27,10 +27,10 @@ locals {
 terraform {
   source = "../../../modules/foundation"
 
-  before_hook "ensure_pre_rds_secrets" {
+  before_hook "provision_pre_rds_secrets" {
     commands = ["plan", "apply"]
     execute = [
-      local.secrets_script_path,
+      local.provision_ssm_secrets_script_path,
       "--mode",
       "pre-rds",
       "--project",
@@ -42,7 +42,7 @@ terraform {
     ]
   }
 
-  after_hook "ensure_post_rds_secrets" {
+  after_hook "provision_post_rds_secrets" {
     commands = ["apply"]
     execute = [
       "bash",
@@ -51,7 +51,7 @@ terraform {
       "-c",
       local.post_rds_hook_cmd,
       "_",
-      local.secrets_script_path,
+      local.provision_ssm_secrets_script_path,
       include.root.locals.project,
       include.root.locals.environment,
       include.root.locals.aws_region,
@@ -66,6 +66,8 @@ inputs = {
   ecs_subnet_cidrs                = ["10.0.16.0/24", "10.0.17.0/24", "10.0.18.0/24"]
   data_subnet_cidrs               = ["10.0.32.0/24", "10.0.33.0/24", "10.0.34.0/24"]
   app_port                        = 3000
+  ecr_untagged_retention_days     = 7
+  ecr_retained_images_per_type    = 4
   alert_email                     = local.local_vars.locals.alert_email
   monthly_budget_limit_usd        = 20
   cost_anomaly_threshold_usd      = 10
