@@ -325,7 +325,7 @@ Otomatik failover'lı 1 writer + 2 reader PostgreSQL 18.7 kümesi, izole `app_mi
 
 ---
 
-### [ ] 2.5. Valkey
+### [x] 2.5. Valkey
 
 #### Ön Koşul
 
@@ -355,18 +355,18 @@ Eviction (`allkeys-lru` vs. `noeviction`) ve failover izolasyonu sağlanmış, o
 
 #### Eylem Planı
 
-- [ ] **1. [Proje]** `infrastructure/environments/production/service/` içinde üç bağımsız ElastiCache for Valkey `9.1` replication group (`cache.t4g.micro`, Multi-AZ, Automatic Failover, cluster mode disabled, encryption at rest, TLS/AUTH kapalı), `valkey9` custom parameter group'ları (`reserved-memory-percent=50`; cache için `allkeys-lru`, session ve rate limit için `noeviction`) ve security group kurallarını tanımla.
+- [x] **1. [Proje]** `infrastructure/environments/production/service/` içinde üç bağımsız ElastiCache for Valkey `9.1` replication group (`cache.t4g.micro`, Multi-AZ, Automatic Failover, cluster mode disabled, encryption at rest, TLS/AUTH kapalı), `valkey9` custom parameter group'ları (`reserved-memory-percent=50`; cache için `allkeys-lru`, session ve rate limit için `noeviction`) ve security group kurallarını tanımla.
     - **Doğrulama:** `terragrunt --working-dir infrastructure/environments/production/service validate` çıktısında üç grubun ayrı parameter group ve primary endpoint referanslarına sahip olduğunu doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **2. [AWS]** Deployment öncesinde `eu-north-1` bölgesinde `valkey` `9.1` ve `cache.t4g.micro` uyumluluğunu ElastiCache API/CLI üzerinden kontrol et.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [AWS]** `service apply` sonrasında her üç replication group'ta etkin durability modunun `disabled` olduğunu ve gerçek `maxmemory` değerini (~256 MiB/node) kontrol et.
+    - **Yapılanlar:** `infrastructure/modules/service/valkey/` paylaşılan modülü (`versions.tf`, `variables.tf`, `locals.tf`, `main.tf`, `outputs.tf`), `infrastructure/modules/service/` kompozisyon kök modülü (`data.tf` yalnızca AWS data source'ları ile `foundation` VPC, 3 isolated `data` subnet ve `valkey-sg` kaynaklarını okur; `terraform_remote_state` kullanılmaz) ve `infrastructure/environments/production/service/terragrunt.hcl` + `.terraform.lock.hcl` (`hashicorp/aws v6.75.0`) oluşturuldu, `.gitkeep` kaldırıldı. 40 karakterlik ElastiCache ID sınırına uyumlu `nestjs-skeleton-production-{cache,session,rate-limit}` (32/34/37 krk) replication group'ları, 3 ayrı `valkey9` parameter group (`reserved-memory-percent = "50"`; `cache: allkeys-lru`, `session`/`rate_limit: noeviction`) ve ortak subnet group tanımlandı. Ayrıca ilk kurulumda hesap düzeyinde tekil `AWSServiceRoleForElastiCache` rolünün tamamen IaC ile yönetilmesi için `infrastructure/modules/bootstrap/iam.tf` içine `aws_iam_service_linked_role.elasticache` eklendi, state'e import edildi ve `bootstrap plan` `No changes` ile doğrulandı. `terraform fmt -check`, `terragrunt hcl fmt --check`, `service validate`, saved plan (`7 to add, 0 to change, 0 to destroy`) ve `check-plan-guards.mjs` (`exit 0`) geçti.
+- [x] **2. [AWS]** Deployment öncesinde `eu-north-1` bölgesinde `valkey` `9.1` ve `cache.t4g.micro` uyumluluğunu ElastiCache API/CLI üzerinden kontrol et.
+    - **Yapılanlar:** Salt-okunur AWS CLI (`eu-north-1`) ile `describe-cache-engine-versions` (`Engine = valkey`, `EngineVersion = 9.1` / `9.1.0`, `CacheParameterGroupFamily = valkey9`), `describe-engine-default-parameters` (`reserved-memory-percent`, `maxmemory-policy` [`allkeys-lru`, `noeviction`], `maxmemory-samples = 3`, `appendonly = no`) ve `describe-reserved-cache-nodes-offerings --cache-node-type cache.t4g.micro` (`valkey` desteği) doğrulandı.
+- [x] **3. [AWS]** `service apply` sonrasında her üç replication group'ta etkin durability modunun `disabled` olduğunu ve gerçek `maxmemory` değerini (~256 MiB/node) kontrol et.
     - **Doğrulama:** `aws elasticache describe-replication-groups --region eu-north-1` çıktısında 3 grubun `available`, `MultiAZ=enabled`, `AutomaticFailover=enabled` ve durability `disabled` olduğunu doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+    - **Yapılanlar:** `terragrunt --working-dir infrastructure/environments/production/service apply` (`7 added, 0 changed, 0 destroyed`) tamamlandı ve `service/terraform.tfstate` altında `7` yönetilen + `3` `data` kaynağı ile 3 store'un `primary_endpoint_address` (`port = 6379`) çıktıları doğrulandı. Salt-okunur AWS CLI kontrolleriyle (`describe-replication-groups`, `describe-cache-clusters --show-cache-node-info`, `describe-cache-parameters`) her 3 grupta `Status = available`, `MultiAZ = enabled`, `AutomaticFailover = enabled`, `ClusterEnabled = false`, `Engine = valkey` (`9.1.0`), `cache.t4g.micro`, farklı AZ'lerde 2 node (`eu-north-1b`/`eu-north-1c`), `AtRestEncryptionEnabled = true`, `TransitEncryptionEnabled = false`, `AuthTokenEnabled = false`, aktif `valkey-sg`, `in-sync` parameter group'lar, `reserved-memory-percent = 50` (512 MiB node RAM üzerinde ~256 MiB/node efektif `maxmemory`), `maxmemory-policy` (`cache: allkeys-lru`, `session`/`rate_limit: noeviction`), `maxmemory-samples = 3` ve `appendonly = no` (durability kapalı) doğrulandı. Sonraki `service plan` `No changes` ve `show -json` denetimi `0` yasak secret kaynağı / `0` düz metin parola döndü.
 
 ---
 
-### [ ] 2.6. Backup ve recovery yapılandırması
+### [x] 2.6. Backup ve recovery yapılandırması
 
 #### Ön Koşul
 
@@ -374,7 +374,7 @@ Bölüm 2.4 ve 2.5 ile birlikte yapılandırılır.
 
 #### Özet
 
-RDS için 7 günlük retention/PITR, Valkey session ve rate-limit için 7 günlük snapshot retention (cache kapalı) ve çakışmayan UTC backup/maintenance pencereleri ayarlanır; operasyonel runbook hazırlanır.
+RDS için 7 günlük retention/PITR, Valkey session ve rate-limit için 7 günlük snapshot retention (cache kapalı) ve çakışmayan UTC backup/maintenance pencereleri ayarlanır.
 
 #### Amaç
 
@@ -382,7 +382,7 @@ Veri kaybı riskini yönetilebilir seviyede tutmak, bakım pencerelerinin servis
 
 #### Kazanım
 
-Çakışmasız yedekleme/bakım takvimi, aktif PITR/deletion protection koruması ve kontrollü silme prosedürü.
+Çakışmasız yedekleme/bakım takvimi ve aktif PITR/deletion protection koruması.
 
 #### Teknik Kararlar
 
@@ -395,20 +395,16 @@ Veri kaybı riskini yönetilebilir seviyede tutmak, bakım pencerelerinin servis
 
 - RDS Multi-AZ DB Cluster: `backup_retention_period = 7`; AWS-native otomatik günlük backup, PITR ve deletion protection etkin. `skip_final_snapshot = false`; kontrollü silmede benzersiz final snapshot identifier sağla.
 - Valkey cache için `snapshot_retention_limit = 0`, session ve rate-limit için `snapshot_retention_limit = 7` kullan.
-- Single-region, Multi-AZ ve backup/restore yaklaşımını kullan; gerekli backup/recovery runbook'unu hazırla. Ayrı backup bucket, cross-region replication, AWS Backup ve özel backup/restore otomasyonu oluşturma. Otomatik retention manuel/final snapshot'ları silmez. RPO/RTO ve ayrıntılı operasyonel recovery politikaları bu planın kapsamı dışındadır.
+- Single-region, Multi-AZ ve backup/restore yaklaşımını kullan. Ayrı backup bucket, cross-region replication, AWS Backup ve özel backup/restore otomasyonu oluşturma. Otomatik retention manuel/final snapshot'ları silmez. RPO/RTO ve ayrıntılı operasyonel recovery politikaları bu planın kapsamı dışındadır.
 
 #### Eylem Planı
 
-- [ ] **1. [Proje]** `foundation` (PostgreSQL) ve `service` (Valkey) Terraform tanımlarında yukarıdaki tabloya uygun backup/maintenance pencerelerini, `backup_retention_period = 7`, `skip_final_snapshot = false` ve `snapshot_retention_limit` (cache: `0`, session/rate-limit: `7`) ayarlarını uygula.
-    - **Yapılanlar:** PostgreSQL (`foundation`) tarafı Bölüm `2.4`'te uygulandı (`backup_retention_period = 7`, `preferred_backup_window = "01:00-01:30"`, `preferred_maintenance_window = "sun:03:00-sun:04:00"`, `skip_final_snapshot = false`, `copy_tags_to_snapshot = true`, `deletion_protection = true`).
-    - **Kalanlar:** Valkey (`service`) backup/maintenance pencereleri ve `snapshot_retention_limit` ayarları Bölüm `2.5` ile uygulanacak.
-- [ ] **2. [Proje]** Backup/recovery prosedürü ve kontrollü silme (final snapshot) adımları için operasyonel runbook dokümanını hazırla.
-    - **Doğrulama:** Terraform planında pencerelerin çakışmadığını, cache snapshot retention'ın `0` ve diğerlerinin `7` olduğunu doğrula. Runbook dokümanının eksiksiz ve `2-deployment.md` kararlarıyla uyumlu olduğunu doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [AWS]** `foundation` ve `service` kurulumu sonrasında RDS ve Valkey kaynaklarında backup/maintenance pencereleri ile PITR/deletion protection durumunu kontrol et.
+- [x] **1. [Proje]** `foundation` (PostgreSQL) ve `service` (Valkey) Terraform tanımlarında yukarıdaki tabloya uygun backup/maintenance pencerelerini, `backup_retention_period = 7`, `skip_final_snapshot = false` ve `snapshot_retention_limit` (cache: `0`, session/rate-limit: `7`) ayarlarını uygula.
+    - **Doğrulama:** Terraform planında pencerelerin çakışmadığını, cache snapshot retention'ın `0` ve diğerlerinin `7` olduğunu doğrula.
+    - **Yapılanlar:** PostgreSQL (`foundation`) tarafı Bölüm `2.4`'te (`backup_retention_period = 7`, `preferred_backup_window = "01:00-01:30"`, `preferred_maintenance_window = "sun:03:00-sun:04:00"`, `skip_final_snapshot = false`, `copy_tags_to_snapshot = true`, `deletion_protection = true`), Valkey (`service`) tarafı Bölüm `2.5`'te (`cache`: `snapshot_retention_limit = 0`, `sun:06:00-sun:07:00`; `session`: `7`, `01:30-02:30`, `sun:04:00-sun:05:00`; `rate_limit`: `7`, `02:30-03:30`, `sun:05:00-sun:06:00`) çakışmasız olarak uygulandı.
+- [x] **2. [AWS]** `foundation` ve `service` kurulumu sonrasında RDS ve Valkey kaynaklarında backup/maintenance pencereleri ile PITR/deletion protection durumunu kontrol et.
     - **Doğrulama:** RDS ve ElastiCache kaynak detaylarında belirlenen UTC pencerelerinin ve retention değerlerinin aktif olduğunu doğrula.
-    - **Yapılanlar:** RDS (`foundation`) canlı doğrulaması Bölüm `2.4`'te tamamlandı (`BackupRetentionPeriod = 7`, `01:00-01:30`, `sun:03:00-sun:04:00`, `DeletionProtection = true`, PITR aktif).
-    - **Kalanlar:** ElastiCache for Valkey (`service`) canlı doğrulaması Bölüm `2.5` kurulumu sonrası yapılacak.
+    - **Yapılanlar:** RDS (`foundation`) canlı doğrulaması Bölüm `2.4`'te (`BackupRetentionPeriod = 7`, `01:00-01:30`, `sun:03:00-sun:04:00`, `DeletionProtection = true`, PITR aktif), ElastiCache for Valkey (`service`) canlı doğrulaması Bölüm `2.5`'te (`cache`: `SnapshotRetentionLimit = 0`, `sun:06:00-sun:07:00`; `session`: `7`, `01:30-02:30`, `sun:04:00-sun:05:00`; `rate-limit`: `7`, `02:30-03:30`, `sun:05:00-sun:06:00`) tamamlandı.
 
 ---
 
@@ -970,12 +966,28 @@ Operatör lokal ortamdan `bootstrap` ve `foundation` Terraform state'lerini uygu
 
 #### Teknik Kararlar
 
-- İlk kurulum sırası: `bootstrap` (local state → `init -migrate-state`) → `foundation` (ağ, RDS, SSM URL'leri, ECR, migration + Fluent Bit build/push, ilk Migration task revision) → CloudShell `01-before-migration.sql` + `\password` → ECS konsolunda ilk Migration task (`exit code 0`) → CloudShell `02-after-migration.sql` → GitHub Actions `main` manuel ilk yayın modu → API + Collector imajları + `service apply`.
+- Bölüm 2–4 geliştirme ve doğrulama sürecinde oluşturulmuş tüm AWS kaynaklarını, Terraform state'lerini (`service`, `foundation`, `bootstrap`) ve SSM parametrelerini ilk yayın öncesinde sıfırlamak için Adım 0'daki kontrollü **Tam Sıfırlama (Clean-Slate Teardown)** ön adımı uygulanır _(bu istisnai sıfırlama ilk kurulum doğrulaması içindir; normal operasyonel teardown `bootstrap` state'ini kapsamaz)_.
+- İlk kurulum sırası: `bootstrap` (local state → `init -migrate-state`) → `foundation` (ağ, RDS, SSM URL'leri, ECR, migration + Fluent Bit build/push, ilk Migration task revision) → harici SSM parametreleri → CloudShell `01-before-migration.sql` + `\password` → ECS konsolunda ilk Migration task (`exit code 0`) → CloudShell `02-after-migration.sql` → GitHub Actions `main` manuel ilk yayın modu → API + Collector imajları + `service apply`.
 - İlk yayın modu sonraki deploy'larda migration atlamak için kullanılamaz.
 
 #### Eylem Planı
 
-- [ ] **1. [Lokal]** CI’ı geçen ilk `main` commit’inin temiz checkout’undan çalış. AWS IAM Identity Center (veya Free Plan'da `aws login`) kurulum profilini seç (`export AWS_PROFILE=<profil>`). Lokal AWS CLI, Terraform, Terragrunt ve Linux ARM64 imaj üretebilen Docker Buildx gerekir. Repository kökünden planlanan Terragrunt giriş noktalarını çalıştır:
+- [ ] **0. [Lokal / AWS] Tam Sıfırlama (Clean-Slate Teardown) — Ön Adım:** Bölüm 2–4 geliştirme/doğrulama sürecinde oluşturulmuş tüm AWS kaynaklarını, Terraform state'lerini (`service`, `foundation`, `bootstrap` dahil) ve SSM parametrelerini kontrollü şekilde sıfırlayarak Adım 1'den itibaren gerçek bir sıfırdan kurulum doğrulaması hazırla.
+    - **Ters sırada silme:** İşlemi kesinlikle `service` → `foundation` → `bootstrap` → SSM parametreleri sırasıyla yürüt _(SSM parametreleri en son silinir; `foundation destroy` sırasında `ephemeral.aws_ssm_parameter` referansı hâlâ okunabilir olmalıdır)_.
+    - **Silme öncesi kaldırılması/boşaltılması gereken koruma kilitleri:**
+        - **`service` S3 asset bucket:** Bucket `versioning` etkin olduğundan `service destroy` öncesinde tüm object versiyonları ve delete marker'lar boşaltılır; ardından `terragrunt --working-dir infrastructure/environments/production/service destroy` çalıştırılır.
+        - **RDS (`nestjs-skeleton-production-postgres`):** `deletion_protection = true` kilidi kaldırılır (`modify-db-cluster --no-deletion-protection --apply-immediately` veya geçici konfigürasyon ile). `skip_final_snapshot = false` ayarı için **final snapshot kararı** verilir: geliştirme/doğrulama verisi korunmayacaksa ya destroy öncesi geçici olarak `skip_final_snapshot = true` seçilir ya da oluşan `nestjs-skeleton-production-postgres-final-snapshot` destroy sonrası ayrıca silinir (maliyet ve yeniden kurulumda isim çakışmasını önlemek için).
+        - **ECR (`nestjs-skeleton-production-release`):** `force_delete = false` olduğundan `foundation destroy` öncesinde repodaki tüm container imajları (`aws ecr batch-delete-image`) silinir.
+        - **CloudTrail S3 bucket:** `force_destroy = false` olduğundan önce CloudTrail logging durdurulur (veya trail hedef alınarak silinir) ve bucket'taki tüm log nesneleri boşaltılır; ardından `terragrunt --working-dir infrastructure/environments/production/foundation destroy` çalıştırılır.
+        - **`bootstrap` `tfstate` S3 bucket (`nestjs-skeleton-production-tfstate-<account_id>`):** `force_destroy = false` ve `versioning = Enabled` olduğundan, ayrıca `bootstrap` kendi state'ini bu bucket'ta tuttuğundan: önce `bootstrap` state'i geçici olarak local backend'e çekilir, ardından bucket'taki tüm state dosyaları (`service/`, `foundation/`, `bootstrap/`), `.tflock` dosyaları, noncurrent object versiyonları ve delete marker'lar (`list-object-versions` → `delete-objects`) tamamen temizlenir; sonrasında `bootstrap` destroy edilir ve oluşan geçici lokal `terraform.tfstate*` dosyaları silinir.
+        - **SSM Parameter Store:** Terraform state'i dışında yönetilen `/nestjs-skeleton/production/` prefix'i altındaki tüm parametreler (`db/*`, `app/*`, `observability/*`) AWS CLI ile silinir.
+    - **Yeniden kurulum gereklilikleri (Adım 1 öncesi/sırası):**
+        - `tfstate` S3 bucket'ı silindiği için `bootstrap` yeniden kurulumu doğrudan remote S3 backend ile başlatılamaz; Bölüm 1.2'deki gibi önce **local state → `apply` → `init -migrate-state`** akışıyla S3 backend'e (`bootstrap/terraform.tfstate`) taşınır ve lokal `terraform.tfstate*` dosyaları temizlenir.
+        - `ensure-ssm-secrets.sh` yalnızca dahili DB ve uygulama secret'larını (`db/*`, `app/hashing-key`, `app/jwt-*`) üretir; **üretmediği harici SSM parametreleri** (`app/email-api-key`, `app/sentry-dsn`, `observability/otlp-*`, `observability/loki-*`) `Standard` tier ve `aws/ssm` KMS key ile SSM Parameter Store'a tekrar girilmelidir.
+    - **Doğrulama:** `service`, `foundation` ve `bootstrap` kaynaklarının tamamen kaldırıldığını, `nestjs-skeleton-production-*` RDS/Valkey/ECR/S3/VPC kaynakları ile `/nestjs-skeleton/production/` altındaki SSM parametrelerinin AWS'de kalmadığını ve silme için yapılmış geçici konfigürasyon/backend değişikliklerinin çalışma ağacından geri alındığını doğrula.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+
+- [ ] **1. [Lokal]** CI’ı geçen ilk `main` commit’inin temiz checkout’undan çalış. AWS IAM Identity Center (veya Free Plan'da `aws login`) kurulum profilini seç (`export AWS_PROFILE=<profil>`). Lokal AWS CLI, Terraform, Terragrunt ve Linux ARM64 imaj üretebilen Docker Buildx gerekir. Adım 0'da tam sıfırlama yapıldıysa `bootstrap` için önce `local state → init -migrate-state` akışını uygula ve `ensure-ssm-secrets.sh` dışında kalan harici SSM parametrelerini (`app/email-api-key`, `app/sentry-dsn`, `observability/otlp-*`, `observability/loki-*`) tekrar gir. Repository kökünden planlanan Terragrunt giriş noktalarını çalıştır:
 
     ```sh
     terragrunt --working-dir infrastructure/environments/production/bootstrap init

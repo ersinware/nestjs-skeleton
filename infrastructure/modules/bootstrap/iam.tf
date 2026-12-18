@@ -214,6 +214,11 @@ resource "aws_iam_role" "cloudshell_operator" {
   assume_role_policy = data.aws_iam_policy_document.cloudshell_operator_trust_policy.json
 }
 
+# Account-level AWS Service-Linked Roles
+resource "aws_iam_service_linked_role" "elasticache" {
+  aws_service_name = "elasticache.amazonaws.com"
+}
+
 # Grafana Integration Role (uncomment when Grafana Cloud is configured in Section 4)
 # data "aws_iam_policy_document" "grafana_trust_policy" {
 #   statement {

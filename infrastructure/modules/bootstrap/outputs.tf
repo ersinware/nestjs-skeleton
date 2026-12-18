@@ -57,6 +57,12 @@ output "cloudshell_operator_role_arn" {
   value       = aws_iam_role.cloudshell_operator.arn
 }
 
+# Account-level AWS Service-Linked Roles
+output "elasticache_service_linked_role_arn" {
+  description = "ARN of the account-level ElastiCache service-linked role."
+  value       = aws_iam_service_linked_role.elasticache.arn
+}
+
 # Uncomment when Grafana Cloud integration is enabled (Section 4).
 # output "grafana_integration_role_arn" {
 #   description = "ARN of the Grafana CloudWatch integration role."

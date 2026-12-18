@@ -91,6 +91,7 @@ Facade eligibility: [Module Isolation](#module-isolation). Listener/consumer pla
 ## Cloud Infrastructure
 
 - Use Terragrunt over shared Terraform modules with one-way unit layering (`bootstrap → foundation → service`); centralize shared project, provider, and S3 backend configuration in `infrastructure/root.hcl` and do not introduce HCP Terraform.
+- Keep account-level singletons (e.g. `aws_iam_service_linked_role`) in `bootstrap`, not environment-scoped layers, and resolve cross-layer references via AWS data sources or non-sensitive SSM parameters rather than `terraform_remote_state`.
 - Parameterize every shared module in `infrastructure/modules/` with `account` and `environment`; never hardcode `production` or single-account values, and omit `provider`/`backend` blocks from shared modules.
 - Use native S3 state locking and SSE-S3 encryption for all state files; do not add DynamoDB lock tables or custom KMS keys, and commit `.terraform.lock.hcl` per Terragrunt unit.
 - Keep VPC subnets private without public IPs or direct IGW routes, keep ALB and data tiers isolated from internet/NAT egress, and do not add paid VPC Interface Endpoints or custom NACLs.
