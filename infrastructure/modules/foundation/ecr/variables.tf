@@ -1,13 +1,4 @@
-variable "account" {
-  description = "Target 12-digit AWS account ID."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[0-9]{12}$", var.account))
-    error_message = "account must be a 12-digit AWS account ID."
-  }
-}
-
+# Core
 variable "project" {
   description = "Project identifier used in resource naming."
   type        = string
@@ -28,6 +19,7 @@ variable "environment" {
   }
 }
 
+# Lifecycle
 variable "ecr_untagged_retention_days" {
   description = "Number of days to retain untagged ECR images before expiration."
   type        = number

@@ -1,13 +1,4 @@
-variable "account" {
-  description = "Target 12-digit AWS account ID."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[0-9]{12}$", var.account))
-    error_message = "account must be a 12-digit AWS account ID."
-  }
-}
-
+# Core
 variable "project" {
   description = "Project identifier used in resource naming."
   type        = string
@@ -28,16 +19,7 @@ variable "environment" {
   }
 }
 
-variable "aws_region" {
-  description = "AWS region for ElastiCache for Valkey resources."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.aws_region))
-    error_message = "aws_region must be a valid AWS region identifier (e.g., eu-north-1)."
-  }
-}
-
+# Network
 variable "subnet_ids" {
   description = "Three distinct isolated data subnet IDs across Availability Zones for the ElastiCache subnet group."
   type        = list(string)
@@ -62,6 +44,7 @@ variable "security_group_id" {
   }
 }
 
+# Engine & Sizing
 variable "engine_version" {
   description = "Valkey engine version for the ElastiCache replication groups."
   type        = string
@@ -102,6 +85,7 @@ variable "port" {
   }
 }
 
+# Stores
 variable "stores" {
   description = "Map of independent Valkey replication groups and their eviction, backup, and maintenance settings."
   type = map(object({

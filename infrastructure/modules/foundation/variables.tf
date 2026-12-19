@@ -40,6 +40,16 @@ variable "aws_region" {
 }
 
 # Network
+variable "vpc_name" {
+  description = "VPC Name tag shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.vpc_name)) > 0
+    error_message = "vpc_name must be a non-empty string."
+  }
+}
+
 variable "vpc_cidr" {
   description = "IPv4 CIDR block for the VPC."
   type        = string
@@ -97,6 +107,16 @@ variable "ecs_subnet_cidrs" {
   }
 }
 
+variable "data_subnet_name_prefix" {
+  description = "Name tag prefix for isolated data subnets shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.data_subnet_name_prefix)) > 0
+    error_message = "data_subnet_name_prefix must be a non-empty string."
+  }
+}
+
 variable "data_subnet_cidrs" {
   description = "Three distinct IPv4 CIDR blocks for the Isolated Data subnets, aligned with availability_zones."
   type        = list(string)
@@ -108,6 +128,16 @@ variable "data_subnet_cidrs" {
       alltrue([for cidr in var.data_subnet_cidrs : can(cidrnetmask(cidr))])
     )
     error_message = "data_subnet_cidrs must contain 3 distinct valid IPv4 CIDR blocks."
+  }
+}
+
+variable "valkey_security_group_name" {
+  description = "Name of the ElastiCache for Valkey security group shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.valkey_security_group_name)) > 0
+    error_message = "valkey_security_group_name must be a non-empty string."
   }
 }
 
@@ -124,7 +154,6 @@ variable "app_port" {
 variable "postgres_port" {
   description = "TCP port used by the PostgreSQL cluster."
   type        = number
-  default     = 5432
 
   validation {
     condition     = var.postgres_port >= 1 && var.postgres_port <= 65535 && floor(var.postgres_port) == var.postgres_port
@@ -135,7 +164,6 @@ variable "postgres_port" {
 variable "valkey_port" {
   description = "TCP port used by the ElastiCache for Valkey clusters."
   type        = number
-  default     = 6379
 
   validation {
     condition     = var.valkey_port >= 1 && var.valkey_port <= 65535 && floor(var.valkey_port) == var.valkey_port
@@ -143,7 +171,38 @@ variable "valkey_port" {
   }
 }
 
-# ECR, Audit & Budgets
+# Secrets & IAM
+variable "ecs_execution_role_name" {
+  description = "Name of the ECS API task execution IAM role created in bootstrap."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_execution_role_name)) > 0
+    error_message = "ecs_execution_role_name must be a non-empty string."
+  }
+}
+
+variable "ecs_migration_execution_role_name" {
+  description = "Name of the ECS Migration task execution IAM role created in bootstrap."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_migration_execution_role_name)) > 0
+    error_message = "ecs_migration_execution_role_name must be a non-empty string."
+  }
+}
+
+variable "cloudshell_operator_role_name" {
+  description = "Name of the CloudShell operator IAM role created in bootstrap."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.cloudshell_operator_role_name)) > 0
+    error_message = "cloudshell_operator_role_name must be a non-empty string."
+  }
+}
+
+# ECR
 variable "ecr_untagged_retention_days" {
   description = "Number of days to retain untagged ECR images before expiration."
   type        = number
@@ -164,6 +223,7 @@ variable "ecr_retained_images_per_type" {
   }
 }
 
+# Budget
 variable "alert_email" {
   description = "Operator email address for AWS Budgets and Cost Anomaly Detection notifications."
   type        = string

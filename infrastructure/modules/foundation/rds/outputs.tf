@@ -1,3 +1,4 @@
+# Cluster
 output "cluster_id" {
   description = "Identifier of the RDS PostgreSQL Multi-AZ DB Cluster."
   value       = aws_rds_cluster.main.cluster_identifier
@@ -8,6 +9,7 @@ output "cluster_arn" {
   value       = aws_rds_cluster.main.arn
 }
 
+# Connection
 output "writer_endpoint" {
   description = "Writer endpoint of the RDS PostgreSQL Multi-AZ DB Cluster."
   value       = aws_rds_cluster.main.endpoint
@@ -33,6 +35,7 @@ output "master_username" {
   value       = aws_rds_cluster.main.master_username
 }
 
+# Supporting Resources
 output "parameter_group_name" {
   description = "Name of the RDS DB cluster parameter group."
   value       = aws_rds_cluster_parameter_group.main.name

@@ -4,15 +4,15 @@ locals {
 
 # Bootstrap IAM Role Lookups
 data "aws_iam_role" "ecs_execution" {
-  name = "${local.name_prefix}-ecs-execution-role"
+  name = var.ecs_execution_role_name
 }
 
 data "aws_iam_role" "ecs_migration_execution" {
-  name = "${local.name_prefix}-ecs-migration-execution-role"
+  name = var.ecs_migration_execution_role_name
 }
 
 data "aws_iam_role" "cloudshell_operator" {
-  name = "${local.name_prefix}-cloudshell-operator-role"
+  name = var.cloudshell_operator_role_name
 }
 
 # API ECS Task Execution Role SSM Policy

@@ -29,13 +29,44 @@ variable "environment" {
   }
 }
 
-variable "aws_region" {
-  description = "AWS region for service resources."
+# Cross-Layer Discovery
+variable "vpc_name" {
+  description = "VPC Name tag shared with foundation for network discovery."
   type        = string
 
   validation {
-    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.aws_region))
-    error_message = "aws_region must be a valid AWS region identifier (e.g., eu-north-1)."
+    condition     = length(trimspace(var.vpc_name)) > 0
+    error_message = "vpc_name must be a non-empty string."
+  }
+}
+
+variable "data_subnet_name_prefix" {
+  description = "Name tag prefix for isolated data subnets shared with foundation."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.data_subnet_name_prefix)) > 0
+    error_message = "data_subnet_name_prefix must be a non-empty string."
+  }
+}
+
+variable "valkey_security_group_name" {
+  description = "Name of the ElastiCache for Valkey security group shared with foundation."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.valkey_security_group_name)) > 0
+    error_message = "valkey_security_group_name must be a non-empty string."
+  }
+}
+
+variable "ecs_runtime_role_name" {
+  description = "Name of the ECS API runtime IAM role created in bootstrap."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_runtime_role_name)) > 0
+    error_message = "ecs_runtime_role_name must be a non-empty string."
   }
 }
 

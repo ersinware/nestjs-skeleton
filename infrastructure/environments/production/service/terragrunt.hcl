@@ -1,5 +1,6 @@
 include "root" {
-  path = find_in_parent_folders("root.hcl")
+  path   = find_in_parent_folders("root.hcl")
+  expose = true
 }
 
 locals {
@@ -11,11 +12,17 @@ terraform {
 }
 
 inputs = {
+  # Cross-Layer Discovery
+  vpc_name                   = include.root.locals.vpc_name
+  data_subnet_name_prefix    = include.root.locals.data_subnet_name_prefix
+  valkey_security_group_name = include.root.locals.valkey_security_group_name
+  ecs_runtime_role_name      = include.root.locals.ecs_runtime_role_name
+
+  # Valkey
   valkey_engine_version         = "9.1"
   valkey_parameter_group_family = "valkey9"
   valkey_node_type              = "cache.t4g.micro"
-  valkey_port                   = 6379
-
+  valkey_port                   = include.root.locals.valkey_port
   valkey_stores = {
     cache = {
       id_suffix                = "cache"
@@ -43,5 +50,6 @@ inputs = {
     }
   }
 
+  # Storage
   asset_cors_allowed_origins = local.local_vars.locals.asset_cors_allowed_origins
 }

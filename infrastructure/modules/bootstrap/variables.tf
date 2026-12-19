@@ -34,8 +34,19 @@ variable "aws_region" {
   type        = string
 
   validation {
-    condition     = length(trimspace(var.aws_region)) > 0
-    error_message = "aws_region must be a non-empty string."
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.aws_region))
+    error_message = "aws_region must be a valid AWS region identifier (e.g., eu-north-1)."
+  }
+}
+
+# Terraform State
+variable "tfstate_bucket_name" {
+  description = "S3 bucket name for Terraform remote state shared with the Terragrunt backend configuration."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.tfstate_bucket_name))
+    error_message = "tfstate_bucket_name must be a valid S3 bucket name (3-63 lowercase alphanumeric, hyphen, or dot characters)."
   }
 }
 
@@ -60,7 +71,48 @@ variable "github_environment" {
   }
 }
 
+# ECS Task Roles
+variable "ecs_execution_role_name" {
+  description = "Name of the ECS API task execution IAM role shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_execution_role_name)) > 0
+    error_message = "ecs_execution_role_name must be a non-empty string."
+  }
+}
+
+variable "ecs_migration_execution_role_name" {
+  description = "Name of the ECS Migration task execution IAM role shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_migration_execution_role_name)) > 0
+    error_message = "ecs_migration_execution_role_name must be a non-empty string."
+  }
+}
+
+variable "ecs_runtime_role_name" {
+  description = "Name of the ECS API runtime task IAM role shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_runtime_role_name)) > 0
+    error_message = "ecs_runtime_role_name must be a non-empty string."
+  }
+}
+
 # CloudShell Operator
+variable "cloudshell_operator_role_name" {
+  description = "Name of the CloudShell operator IAM role shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.cloudshell_operator_role_name)) > 0
+    error_message = "cloudshell_operator_role_name must be a non-empty string."
+  }
+}
+
 variable "cloudshell_operator_principal_arns" {
   description = "IAM/SSO principal ARNs in the account allowed to assume the CloudShell operator role."
   type        = list(string)

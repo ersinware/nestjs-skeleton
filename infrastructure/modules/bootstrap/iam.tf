@@ -1,3 +1,14 @@
+locals {
+  name_prefix = "${var.project}-${var.environment}"
+
+  ecs_iam_role_arns = [
+    aws_iam_role.ecs_execution.arn,
+    aws_iam_role.ecs_migration_execution.arn,
+    aws_iam_role.ecs_runtime.arn,
+    aws_iam_role.ecs_migration.arn,
+  ]
+}
+
 # ECS Task Roles (targets for scoped iam:PassRole)
 data "aws_iam_policy_document" "ecs_tasks_trust_policy" {
   statement {
@@ -19,7 +30,7 @@ data "aws_iam_policy_document" "ecs_tasks_trust_policy" {
 }
 
 resource "aws_iam_role" "ecs_execution" {
-  name               = "${local.name_prefix}-ecs-execution-role"
+  name               = var.ecs_execution_role_name
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust_policy.json
 }
 
@@ -29,7 +40,7 @@ resource "aws_iam_role_policy_attachment" "ecs_execution_managed" {
 }
 
 resource "aws_iam_role" "ecs_migration_execution" {
-  name               = "${local.name_prefix}-ecs-migration-execution-role"
+  name               = var.ecs_migration_execution_role_name
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust_policy.json
 }
 
@@ -39,7 +50,7 @@ resource "aws_iam_role_policy_attachment" "ecs_migration_execution_managed" {
 }
 
 resource "aws_iam_role" "ecs_runtime" {
-  name               = "${local.name_prefix}-ecs-runtime-role"
+  name               = var.ecs_runtime_role_name
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust_policy.json
 }
 
@@ -49,14 +60,6 @@ resource "aws_iam_role" "ecs_migration" {
 }
 
 # GitHub Actions OIDC Roles (restricted to production environment)
-locals {
-  ecs_iam_role_arns = [
-    aws_iam_role.ecs_execution.arn,
-    aws_iam_role.ecs_migration_execution.arn,
-    aws_iam_role.ecs_runtime.arn,
-    aws_iam_role.ecs_migration.arn,
-  ]
-}
 
 # GitHub Terraform Role
 resource "aws_iam_role" "github_terraform" {
@@ -210,7 +213,7 @@ data "aws_iam_policy_document" "cloudshell_operator_trust_policy" {
 }
 
 resource "aws_iam_role" "cloudshell_operator" {
-  name               = "${local.name_prefix}-cloudshell-operator-role"
+  name               = var.cloudshell_operator_role_name
   assume_role_policy = data.aws_iam_policy_document.cloudshell_operator_trust_policy.json
 }
 

@@ -1,14 +1,4 @@
 # Core
-variable "account" {
-  description = "Target 12-digit AWS account ID."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[0-9]{12}$", var.account))
-    error_message = "account must be a 12-digit AWS account ID."
-  }
-}
-
 variable "project" {
   description = "Project identifier used in resource naming."
   type        = string
@@ -40,6 +30,16 @@ variable "aws_region" {
 }
 
 # VPC & Subnets
+variable "vpc_name" {
+  description = "VPC Name tag shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.vpc_name)) > 0
+    error_message = "vpc_name must be a non-empty string."
+  }
+}
+
 variable "vpc_cidr" {
   description = "IPv4 CIDR block for the VPC."
   type        = string
@@ -97,6 +97,16 @@ variable "ecs_subnet_cidrs" {
   }
 }
 
+variable "data_subnet_name_prefix" {
+  description = "Name tag prefix for isolated data subnets shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.data_subnet_name_prefix)) > 0
+    error_message = "data_subnet_name_prefix must be a non-empty string."
+  }
+}
+
 variable "data_subnet_cidrs" {
   description = "Three distinct IPv4 CIDR blocks for the Isolated Data subnets, aligned with availability_zones."
   type        = list(string)
@@ -111,7 +121,17 @@ variable "data_subnet_cidrs" {
   }
 }
 
-# Ports
+# Security Groups & Ports
+variable "valkey_security_group_name" {
+  description = "Name of the ElastiCache for Valkey security group shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.valkey_security_group_name)) > 0
+    error_message = "valkey_security_group_name must be a non-empty string."
+  }
+}
+
 variable "app_port" {
   description = "TCP port on which the ECS API containers listen for traffic from the Internal ALB."
   type        = number
@@ -125,7 +145,6 @@ variable "app_port" {
 variable "postgres_port" {
   description = "TCP port used by the PostgreSQL cluster."
   type        = number
-  default     = 5432
 
   validation {
     condition     = var.postgres_port >= 1 && var.postgres_port <= 65535 && floor(var.postgres_port) == var.postgres_port
@@ -136,7 +155,6 @@ variable "postgres_port" {
 variable "valkey_port" {
   description = "TCP port used by the ElastiCache for Valkey clusters."
   type        = number
-  default     = 6379
 
   validation {
     condition     = var.valkey_port >= 1 && var.valkey_port <= 65535 && floor(var.valkey_port) == var.valkey_port

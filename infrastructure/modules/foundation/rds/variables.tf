@@ -1,13 +1,4 @@
-variable "account" {
-  description = "Target 12-digit AWS account ID."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[0-9]{12}$", var.account))
-    error_message = "account must be a 12-digit AWS account ID."
-  }
-}
-
+# Core
 variable "project" {
   description = "Project identifier used in resource naming."
   type        = string
@@ -28,16 +19,7 @@ variable "environment" {
   }
 }
 
-variable "aws_region" {
-  description = "AWS region for RDS PostgreSQL resources."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.aws_region))
-    error_message = "aws_region must be a valid AWS region identifier (e.g., eu-north-1)."
-  }
-}
-
+# Network
 variable "subnet_ids" {
   description = "Isolated data subnet IDs across at least three Availability Zones for the DB subnet group."
   type        = list(string)
@@ -58,16 +40,6 @@ variable "security_group_id" {
   }
 }
 
-variable "master_password_ssm_arn" {
-  description = "SSM Parameter Store ARN holding the RDS master password (consumed via ephemeral reference)."
-  type        = string
-
-  validation {
-    condition     = can(regex("^arn:aws:ssm:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:parameter/.+$", var.master_password_ssm_arn))
-    error_message = "master_password_ssm_arn must be a valid AWS SSM parameter ARN."
-  }
-}
-
 variable "port" {
   description = "TCP port on which the RDS PostgreSQL cluster accepts connections."
   type        = number
@@ -78,6 +50,7 @@ variable "port" {
   }
 }
 
+# Engine & Sizing
 variable "engine_version" {
   description = "PostgreSQL engine version for the Multi-AZ DB Cluster."
   type        = string
@@ -118,6 +91,7 @@ variable "allocated_storage" {
   }
 }
 
+# Database & Credentials
 variable "database_name" {
   description = "Initial application database name created on the cluster."
   type        = string
@@ -141,6 +115,16 @@ variable "master_username" {
   }
 }
 
+variable "master_password_ssm_arn" {
+  description = "SSM Parameter Store ARN holding the RDS master password (consumed via ephemeral reference)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^arn:aws:ssm:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:parameter/.+$", var.master_password_ssm_arn))
+    error_message = "master_password_ssm_arn must be a valid AWS SSM parameter ARN."
+  }
+}
+
 variable "master_password_wo_version" {
   description = "Monotonic write-only password version incremented to trigger a master password update."
   type        = number
@@ -151,6 +135,7 @@ variable "master_password_wo_version" {
   }
 }
 
+# Backup & Maintenance
 variable "backup_retention_period" {
   description = "Number of days to retain automated backups for point-in-time recovery."
   type        = number

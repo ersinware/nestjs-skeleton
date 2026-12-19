@@ -54,12 +54,12 @@ resource "aws_security_group" "rds" {
 }
 
 resource "aws_security_group" "valkey" {
-  name        = "${local.name_prefix}-valkey-sg"
+  name        = var.valkey_security_group_name
   description = "Security group for ElastiCache for Valkey clusters."
   vpc_id      = aws_vpc.main.id
 
   tags = {
-    Name = "${local.name_prefix}-valkey-sg"
+    Name = var.valkey_security_group_name
   }
 }
 

@@ -1,11 +1,7 @@
-locals {
-  name_prefix = "${var.project}-${var.environment}"
-}
-
 data "aws_vpc" "main" {
   filter {
     name   = "tag:Name"
-    values = ["${local.name_prefix}-vpc"]
+    values = [var.vpc_name]
   }
 
   filter {
@@ -27,7 +23,7 @@ data "aws_subnets" "data" {
 
   filter {
     name   = "tag:Name"
-    values = ["${local.name_prefix}-data-subnet-*"]
+    values = ["${var.data_subnet_name_prefix}-*"]
   }
 
   filter {
@@ -43,9 +39,9 @@ data "aws_subnets" "data" {
 
 data "aws_security_group" "valkey" {
   vpc_id = data.aws_vpc.main.id
-  name   = "${local.name_prefix}-valkey-sg"
+  name   = var.valkey_security_group_name
 }
 
 data "aws_iam_role" "ecs_runtime" {
-  name = "${local.name_prefix}-ecs-runtime-role"
+  name = var.ecs_runtime_role_name
 }

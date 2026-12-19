@@ -1,3 +1,4 @@
+# Core
 variable "account" {
   description = "Target 12-digit AWS account ID."
   type        = string
@@ -28,6 +29,7 @@ variable "environment" {
   }
 }
 
+# Access & CORS
 variable "ecs_runtime_role_name" {
   description = "Name of the ECS API runtime IAM role to attach the asset bucket policy to."
   type        = string

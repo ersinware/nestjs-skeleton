@@ -51,6 +51,6 @@ resource "aws_subnet" "data" {
   map_public_ip_on_launch = false
 
   tags = {
-    Name = "${local.name_prefix}-data-subnet-${each.key}"
+    Name = "${var.data_subnet_name_prefix}-${each.key}"
   }
 }

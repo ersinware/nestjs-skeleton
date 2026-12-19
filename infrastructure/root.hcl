@@ -1,14 +1,26 @@
 locals {
-  project           = "nestjs-skeleton"
-  github_repository = "ersinware/nestjs-skeleton"
-
+  # Core
+  project        = "nestjs-skeleton"
   env_vars       = read_terragrunt_config(find_in_parent_folders("env.local.hcl"))
   environment    = local.env_vars.locals.environment
   aws_account_id = local.env_vars.locals.aws_account_id
   aws_region     = local.env_vars.locals.aws_region
+  name_prefix    = "${local.project}-${local.environment}"
 
-  state_bucket = "${local.project}-${local.environment}-tfstate-${local.aws_account_id}"
-  state_key    = "${trimprefix(path_relative_to_include(), "environments/${local.environment}/")}/terraform.tfstate"
+  # Terraform State
+  state_bucket = "${local.name_prefix}-tfstate-${local.aws_account_id}"
+
+  # Network
+  vpc_name                   = "${local.name_prefix}-vpc"
+  data_subnet_name_prefix    = "${local.name_prefix}-data-subnet"
+  valkey_security_group_name = "${local.name_prefix}-valkey-sg"
+  valkey_port                = 6379
+
+  # IAM
+  ecs_execution_role_name           = "${local.name_prefix}-ecs-execution-role"
+  ecs_migration_execution_role_name = "${local.name_prefix}-ecs-migration-execution-role"
+  ecs_runtime_role_name             = "${local.name_prefix}-ecs-runtime-role"
+  cloudshell_operator_role_name     = "${local.name_prefix}-cloudshell-operator-role"
 }
 
 remote_state {
@@ -21,7 +33,7 @@ remote_state {
 
   config = {
     bucket                = local.state_bucket
-    key                   = local.state_key
+    key                   = "${trimprefix(path_relative_to_include(), "environments/${local.environment}/")}/terraform.tfstate"
     region                = local.aws_region
     encrypt               = true
     use_lockfile          = true
@@ -70,5 +82,4 @@ inputs = {
   account     = local.aws_account_id
   project     = local.project
   environment = local.environment
-  aws_region  = local.aws_region
 }

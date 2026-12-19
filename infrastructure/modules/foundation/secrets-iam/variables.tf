@@ -1,3 +1,4 @@
+# Core
 variable "account" {
   description = "Target 12-digit AWS account ID."
   type        = string
@@ -35,5 +36,36 @@ variable "aws_region" {
   validation {
     condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.aws_region))
     error_message = "aws_region must be a valid AWS region identifier (e.g., eu-north-1)."
+  }
+}
+
+# IAM Roles
+variable "ecs_execution_role_name" {
+  description = "Name of the ECS API task execution IAM role created in bootstrap."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_execution_role_name)) > 0
+    error_message = "ecs_execution_role_name must be a non-empty string."
+  }
+}
+
+variable "ecs_migration_execution_role_name" {
+  description = "Name of the ECS Migration task execution IAM role created in bootstrap."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_migration_execution_role_name)) > 0
+    error_message = "ecs_migration_execution_role_name must be a non-empty string."
+  }
+}
+
+variable "cloudshell_operator_role_name" {
+  description = "Name of the CloudShell operator IAM role created in bootstrap."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.cloudshell_operator_role_name)) > 0
+    error_message = "cloudshell_operator_role_name must be a non-empty string."
   }
 }

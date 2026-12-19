@@ -1,3 +1,4 @@
+# VPC
 output "vpc_id" {
   description = "ID of the VPC."
   value       = aws_vpc.main.id
@@ -8,6 +9,7 @@ output "vpc_cidr_block" {
   value       = aws_vpc.main.cidr_block
 }
 
+# Subnets
 output "alb_subnet_ids" {
   description = "Ordered list of Internal ALB subnet IDs across Availability Zones."
   value       = [for suffix in local.az_suffixes : aws_subnet.alb[suffix].id]
@@ -28,6 +30,7 @@ output "data_subnet_ids" {
   value       = [for suffix in local.az_suffixes : aws_subnet.data[suffix].id]
 }
 
+# Routing & Endpoints
 output "alb_route_table_id" {
   description = "ID of the Internal ALB route table."
   value       = aws_route_table.alb.id
@@ -53,6 +56,7 @@ output "s3_vpc_endpoint_id" {
   value       = aws_vpc_endpoint.s3.id
 }
 
+# Security Groups
 output "alb_security_group_id" {
   description = "ID of the Internal ALB security group."
   value       = aws_security_group.alb.id

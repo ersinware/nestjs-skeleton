@@ -1,3 +1,4 @@
+# Core
 variable "account" {
   description = "Target 12-digit AWS account ID."
   type        = string

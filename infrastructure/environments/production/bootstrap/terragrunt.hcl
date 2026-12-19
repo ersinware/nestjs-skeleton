@@ -1,11 +1,10 @@
-locals {
-  env_vars   = read_terragrunt_config(find_in_parent_folders("env.local.hcl"))
-  local_vars = read_terragrunt_config("local.hcl")
-}
-
 include "root" {
   path   = find_in_parent_folders("root.hcl")
   expose = true
+}
+
+locals {
+  local_vars = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl")
 }
 
 terraform {
@@ -13,7 +12,22 @@ terraform {
 }
 
 inputs = {
-  github_repository                  = include.root.locals.github_repository
-  github_environment                 = local.env_vars.locals.environment
+  # Core
+  aws_region = include.root.locals.aws_region
+
+  # Terraform State
+  tfstate_bucket_name = include.root.locals.state_bucket
+
+  # GitHub OIDC
+  github_repository  = "ersinware/nestjs-skeleton"
+  github_environment = include.root.locals.environment
+
+  # ECS Task Roles
+  ecs_execution_role_name           = include.root.locals.ecs_execution_role_name
+  ecs_migration_execution_role_name = include.root.locals.ecs_migration_execution_role_name
+  ecs_runtime_role_name             = include.root.locals.ecs_runtime_role_name
+
+  # CloudShell Operator
+  cloudshell_operator_role_name      = include.root.locals.cloudshell_operator_role_name
   cloudshell_operator_principal_arns = local.local_vars.locals.cloudshell_operator_principal_arns
 }
