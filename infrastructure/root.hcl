@@ -20,7 +20,12 @@ locals {
   ecs_execution_role_name           = "${local.name_prefix}-ecs-execution-role"
   ecs_migration_execution_role_name = "${local.name_prefix}-ecs-migration-execution-role"
   ecs_runtime_role_name             = "${local.name_prefix}-ecs-runtime-role"
+  ecs_migration_role_name           = "${local.name_prefix}-ecs-migration-role"
   cloudshell_operator_role_name     = "${local.name_prefix}-cloudshell-operator-role"
+
+  # ECS
+  ecs_cluster_name          = "${local.name_prefix}-cluster"
+  ecs_migration_task_family = "${local.name_prefix}-migration"
 }
 
 remote_state {

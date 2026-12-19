@@ -502,7 +502,7 @@ Non-root, minimum capability'li, immutable digest tabanlı ve otomatik eski imaj
 
 ---
 
-### [ ] 3.2. PostgreSQL erişimi ve Migration task'ı
+### [x] 3.2. PostgreSQL erişimi ve Migration task'ı
 
 #### Ön Koşul
 
@@ -530,16 +530,18 @@ DDL yetkisini API runtime'ından ayırmak, ilk şema ve izin kurulumunu kontroll
 
 #### Eylem Planı
 
-- [ ] **1. [Proje]** `infrastructure/environments/production/foundation/` içinde standalone Fargate Migration task definition'ı (`cpu: 512`, `memory: 1024`), private subnet/security group erişimini, `app_migration` SSM `SecureString` referansını ve Bölüm 4.2'ye uygun non-essential Fluent Bit sidecar'ını tanımla.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **2. [Proje]** Deployment IAM rolünün `ecs:RunTask` ve `iam:PassRole` yetkilerini yalnızca ilgili ECS cluster ve Migration task definition ile sınırlandır.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [Proje]** API task definition'ında `INITIAL_ROOT_EMAIL` ortam değişkenini tüm task'larda aynı adrese ayarlayacak şekilde tanımla.
+- [x] **1. [Proje]** `infrastructure/environments/production/foundation/` içinde standalone Fargate Migration task definition'ı (`cpu: 512`, `memory: 1024`), private subnet/security group erişimini, `app_migration` SSM `SecureString` referansını ve Bölüm 4.2'ye uygun non-essential Fluent Bit sidecar'ını tanımla.
+    - **Yapılanlar:** `infrastructure/modules/foundation/ecs/` (`main.tf`, `variables.tf`, `outputs.tf`) oluşturuldu ve `infrastructure/modules/foundation/` ile `infrastructure/environments/production/foundation/terragrunt.hcl` üzerinden bağlandı: `nestjs-skeleton-production-cluster` (`containerInsights = "enabled"`, `FARGATE` capacity provider), `terraform_data.publish_migration_images` (`publish-ecr-images.mjs`) + `data "aws_ecr_image"` (`@sha256:...` immutable digest çözümlemesi) ve `nestjs-skeleton-production-migration:1` standalone Fargate task definition (`cpu: 512`, `memory: 1024`, `LINUX/ARM64`, `ecs-migration-execution-role` / `ecs-migration-role`, essential `migration` [`10001:10001`, `capabilities.drop = ["ALL"]`, `DATABASE_URL` ← `db/migration-url` SSM secret, `awsfirelens`, `dependsOn: fluent-bit START`] + non-essential `fluent-bit` [`10002:10002`, `memory: 256`, `capabilities.drop = ["ALL"]`, ECS varsayılan `stopTimeout`, FireLens + `observability/loki-*` SSM secrets]). Canlı `foundation apply` (`RELEASE_SHA=b11e38bfdf00bc5e62fc1717e73169c3426f439c`, `[REUSED]`) ve `aws ecs describe-clusters` / `describe-task-definition` ile doğrulandı.
+    - **Kalanlar:** Fluent Bit özel üretim ana config geçişi (`forward` input, `512M` filesystem buffer, `Grace: 20s`, `storage.backlog.flush_on_shutdown: on`) Bölüm `4.2`'de tamamlanacaktır.
+- [x] **2. [Proje]** Deployment IAM rolünün `ecs:RunTask` ve `iam:PassRole` yetkilerini yalnızca ilgili ECS cluster ve Migration task definition ile sınırlandır.
+    - **Yapılanlar:** `infrastructure/modules/bootstrap/iam.tf` içindeki `github_deployment_permissions_policy` 5 sıkılaştırılmış statement'a bölündü: `ECSRunMigrationTask` (`ecs:RunTask` yalnız `task-definition/nestjs-skeleton-production-migration:*` ve `ArnEquals ecs:cluster` → `nestjs-skeleton-production-cluster` koşuluyla), `ECSInspectMigrationAndTasks`, `ECSDeployAPIService`, `ECSManageTaskDefinitions` ve `PassECSRoles` (yalnız 4 ECS rolü + `ecs-tasks.amazonaws.com`). Saved plan + `check-plan-guards.mjs` (`exit 0`), canlı `bootstrap apply` (`0 added, 1 changed, 0 destroyed`) ve `aws iam get-role-policy` ile doğrulandı.
+- [x] **3. [Proje]** API task definition'ında `INITIAL_ROOT_EMAIL` ortam değişkenini tüm task'larda aynı adrese ayarlayacak şekilde tanımla.
     - **Doğrulama:** `terragrunt --working-dir infrastructure/environments/production/foundation validate` çıktısında Migration task'ının `512` CPU / `1024` RAM ve yalnızca `app_migration` SSM parametresine erişim yetkisi olduğunu doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **4. [AWS]** İlk kurulumda CloudShell VPC oturumu (NAT erişimli private subnet ve operatör security group'u ile) açıp `psql` ile RDS writer'a bağlanarak [01-before-migration.sql](postgresql/01-before-migration.sql) ve `\password` atamalarını, ECS Migration task'ı sonrası ise [02-after-migration.sql](postgresql/02-after-migration.sql) dosyasını çalıştır.
+    - **Yapılanlar:** `INITIAL_ROOT_EMAIL` yapılandırma sözleşmesi `service` katmanında hazırlandı: `infrastructure/environments/production/service/local.hcl.example` (`root@example.com`), gitignored `service/local.hcl`, `infrastructure/environments/production/service/terragrunt.hcl` ve strict e-posta regex doğrulamalı (`default`'suz) `infrastructure/modules/service/variables.tf` (`variable "initial_root_email"`). `terraform fmt -check`, `terragrunt hcl fmt --check`, üç katman için `terragrunt validate` ve `bootstrap`/`foundation` saved plan + `check-plan-guards.mjs` (`exit 0`, sıfır düz metin secret sızıntısı) doğrulandı.
+    - **Kalanlar:** `var.initial_root_email` girdisinin API container `environment` listesine (`INITIAL_ROOT_EMAIL`) bağlanması, API task definition'ın tanımlandığı Bölüm `3.3`'te tamamlanacaktır.
+- [x] **4. [AWS]** İlk kurulumda CloudShell VPC oturumu (NAT erişimli private subnet ve operatör security group'u ile) açıp `psql` ile RDS writer'a bağlanarak [01-before-migration.sql](postgresql/01-before-migration.sql) ve `\password` atamalarını, ECS Migration task'ı sonrası ise [02-after-migration.sql](postgresql/02-after-migration.sql) dosyasını çalıştır.
     - **Doğrulama:** CloudShell `psql` üzerinde `app_runtime` ve `app_replica` rollerinin kendi izinli nesnelerine bağlanabildiğini ve runtime'ın DDL yetkisi olmadığını doğrula. İlk ECS Migration task'ının exit code `0` ile tamamlandığını doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+    - **Yapılanlar:** Grafana Cloud Loki SSM parametreleri (`observability/loki-host`, `loki-instance-id`, `loki-token`) `eu-north-1` SSM Parameter Store'da oluşturularak `POST /loki/api/v1/push` (`HTTP 204`) ile canlı doğrulandı. CloudShell VPC oturumunda (`psql 16.16`, private ECS subnet + `cloudshell-operator-sg`) `rds_admin` ile `01-before-migration.sql` çalıştırıldı (`COMMIT`), `scram-sha-256` ile `app_migration`, `app_runtime` ve `app_replica` parolaları SSM URL'leriyle eşleştirildi ve 3 rolün canlı bağlantısı doğrulandı. Ardından `nestjs-skeleton-production-migration:1` task'ı private ECS subnet'leri (`assignPublicIp=DISABLED`) ve `ecs-migration-sg` ile çalıştırıldı (`lastStatus = STOPPED`, `migration` `exitCode = 0`, `fluent-bit` `exitCode = 0`; loglar Grafana Cloud Loki'de doğrulandı). Son olarak CloudShell VPC `psql`'de `02-after-migration.sql` çalıştırıldı (`COMMIT`); `app_runtime` (writer) üzerinde `admin.admin` (`0` satır) ve `pgboss.queue` (`21` queue) sorguları başarılı olup `CREATE TABLE` (`permission denied for schema admin`) reddedildi; `app_replica` (reader) üzerinde `admin.admin` (`password IS NOT NULL`), `"user"."user"` ve `audit.audit` okumaları başarılı olup `UPDATE` (`cannot execute UPDATE in a read-only transaction`) reddedildi.
 
 ---
 
@@ -617,7 +619,7 @@ Ortak task belleğini sidecar'larla çakışmadan yönetmek ve autoscaling / rol
 
 #### Eylem Planı
 
-- [ ] **1. [Proje]** `infrastructure/environments/production/service/` içindeki API ECS task definition template'inde `cpu: 1024`, `memory: 2048`, 870/77/77 CPU dağılımını, sidecar 256 MiB hard limitlerini, NestJS/OTel bellek değişkenlerini ve yukarıdaki tüm DB pool environment variable'larını tanımla (`memoryReservation` ve NestJS hard `memory` tanımlama).
+- [ ] **1. [Proje]** `infrastructure/environments/production/service/` içindeki API ECS task definition template'inde `cpu: 1024`, `memory: 2048`, 870/77/77 CPU dağılımını, sidecar 256 MiB hard limitlerini, NestJS/OTel bellek değişkenlerini (`GOMEMLIMIT=160MiB` Dockerfile'dan çıkarıldığı için OTel Collector container `environment` listesine açıkça eklenir) ve yukarıdaki tüm DB pool environment variable'larını tanımla (`memoryReservation` ve NestJS hard `memory` tanımlama).
     - **Doğrulama:** `terragrunt --working-dir infrastructure/environments/production/service validate` çıktısında task definition parametrelerinin ve tüm environment variable değerlerinin tablolarla birebir eşleştiğini doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 - [ ] **2. [AWS]** Task definition kaydı sırasında ECS API'nin 870/77/77 CPU dağılımını kabul ettiğini doğrula (reddederse değişiklik için onay al).
@@ -669,7 +671,7 @@ Terraform ile CD arasındaki sahiplik çakışmasını önlemek, hatalı sürüm
 
 - Üç AZ'deki private subnet'leri kullan; iki task'ın farklı AZ'lere yerleşmesini hedefle. Üçüncü task ile üç AZ'ye dağılımı dengele.
 - CPU veya RAM politikalarından biri scale-out isterse büyüt; scale-in için etkin politikaların tamamı scale-in istemeli. Deployment sırasında scale-in askıya alınır, scale-out devam edebilir.
-- Queue backlog, ALB request count, HTTP latency ve PostgreSQL bağlantılarına dayalı autoscaling ile custom scaling metrics kullanma. Queue bekleme süresi, latency ve database saturation sinyallerini Grafana'da izle. AWS-native CloudWatch metrikleri ve target tracking alarmları kullan; Container Insights ekleme.
+- Queue backlog, ALB request count, HTTP latency ve PostgreSQL bağlantılarına dayalı autoscaling ile custom scaling metrics kullanma. Queue bekleme süresi, latency ve database saturation sinyallerini Grafana'da izle. Autoscaling için AWS-native CloudWatch metrikleri ve target tracking alarmları kullan; ECS cluster'da Container Insights açık tutulur.
 
 ##### Rolling deployment
 
@@ -706,17 +708,17 @@ Terraform ile CD arasındaki sahiplik çakışmasını önlemek, hatalı sürüm
 
 ##### Connection draining ve graceful shutdown
 
-| Parametre                                  | Değer      |
-| ------------------------------------------ | ---------- |
-| ALB `deregistration_delay.timeout_seconds` | 30s        |
-| NestJS container `stopTimeout`             | 60s        |
-| pg-boss graceful shutdown timeout          | Mevcut 30s |
+| Parametre                                  | Değer                |
+| ------------------------------------------ | -------------------- |
+| ALB `deregistration_delay.timeout_seconds` | 30s                  |
+| Container `stopTimeout`                    | ECS varsayılan (30s) |
+| pg-boss graceful shutdown timeout          | Mevcut 30s           |
 
-- ALB deregistration ile yeni trafiği durdur, mevcut isteklerin tamamlanmasına süre tanı. NestJS SIGTERM sonrasında graceful shutdown uygulasın; pg-boss 30s kapanış bütçesi NestJS'in 60s süresine dahildir. Süreler üst sınırlardır; tamamlanamayan container zorla sonlandırılabilir. Sidecar kapanış sırası ve timeout değerleri Bölüm 4.2'de belirlenir. HTTP ve job shutdown davranışını [Post-Deployment Plan](3-post-deployment.md) kapsamında doğrula.
+- ALB deregistration ile yeni trafiği durdur, mevcut isteklerin tamamlanmasına süre tanı. Tüm container'larda özel `stopTimeout` verilmez, ECS varsayılan `30s` süresi kullanılır. NestJS `SIGTERM` sonrasında graceful shutdown uygular; süreler üst sınırlardır ve tamamlanamayan container zorla sonlandırılabilir. Sidecar kapanış sırası Bölüm 4.2'de belirlenir. HTTP ve job shutdown davranışını [Post-Deployment Plan](3-post-deployment.md) kapsamında doğrula.
 
 #### Eylem Planı
 
-- [ ] **1. [Proje]** `infrastructure/environments/production/service/` içinde ECS service (`ignore_changes = [task_definition, desired_count]`, `healthCheckGracePeriodSeconds = 60`, AZ rebalancing, Circuit Breaker + automatic rollback, `Early Success Criteria = false`), Target Tracking autoscaling politikaları, ALB Target Group (`HTTP`, `/api/health/live`, matcher `204`, `deregistration_delay = 30s`) ve `stopTimeout = 60s` ayarlarını tanımla.
+- [ ] **1. [Proje]** `infrastructure/environments/production/service/` içinde ECS service (`ignore_changes = [task_definition, desired_count]`, `healthCheckGracePeriodSeconds = 60`, AZ rebalancing, Circuit Breaker + automatic rollback, `Early Success Criteria = false`), Target Tracking autoscaling politikaları ve ALB Target Group (`HTTP`, `/api/health/live`, matcher `204`, `deregistration_delay = 30s`) ayarlarını tanımla (container `stopTimeout` değerleri ECS varsayılan `30s` olarak bırakılır).
     - **Doğrulama:** `terragrunt --working-dir infrastructure/environments/production/service validate` ve `plan` çıktısında tüm tablo değerlerinin ve `ignore_changes` bloğunun doğru tanımlandığını doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 - [ ] **2. [AWS]** İlk `service apply` sonrasında ECS servisinde iki task'ın farklı AZ'lere yerleştiğini, ALB Target Group sağlık kontrolünün `/api/health/live` üzerinden `204` alarak target'ları `healthy` işaretlediğini kontrol et.
@@ -862,7 +864,7 @@ Sınırlı token'larla izole telemetry hattı, tekrarlayan/çift loglama olmadan
 
 #### Teknik Kararlar
 
-- Mevcut Grafana Cloud stack, plan (free-tier hedefi), retention, sampling ve diğer configuration değerlerini koru; yeni stack oluşturma. Sentry mevcut exception tracking için kalır. CloudWatch Logs, dashboard ve Container Insights yok; gerekli AWS-native metrikler ve autoscaling alarmları istisnadır.
+- Mevcut Grafana Cloud stack, plan (free-tier hedefi), retention, sampling ve diğer configuration değerlerini koru; yeni stack oluşturma. Sentry mevcut exception tracking için kalır. CloudWatch Logs ve CloudWatch dashboard yok; gerekli AWS-native metrikler, autoscaling alarmları ve ECS Container Insights istisnadır.
 
 ##### Erişim ve gönderim
 
@@ -915,7 +917,7 @@ Sınırlı token'larla izole telemetry hattı, tekrarlayan/çift loglama olmadan
 ##### Container yaşam döngüsü ve one-off task'lar
 
 - Sürekli çalışan ECS service'te NestJS, Collector ve Fluent Bit `essential: true` (varsayılan); container restart policy disabled (varsayılan). `restartAttemptPeriod` yapılandırma. Herhangi bir essential container durursa ECS task kapanır ve service yeni task başlatır. Grafana'nın erişilebilirliğini container health check şartı yapma; harici telemetry kesintisi tek başına task replacement tetiklememeli.
-- Native ECS dependency mekanizmasıyla Fluent Bit → Collector → NestJS startup sırası ve ters shutdown sırası sağlanır. NestJS kapanış süresi için Bölüm 3.4'ü uygula; Collector varsayılan `stopTimeout: 30s`, Fluent Bit `Grace: 60s`, `stopTimeout: 70s` ve `storage.backlog.flush_on_shutdown: on`. Native best-effort kapanış kullan; tüm persistent backlog'un teslim edilmesini garanti etme.
+- Native ECS dependency mekanizmasıyla Fluent Bit → Collector → NestJS startup sırası ve ters shutdown sırası sağlanır. Tüm container'larda özel `stopTimeout` tanımlanmaz (ECS varsayılan `30s` korunur); Fluent Bit `Grace: 20s` ve `storage.backlog.flush_on_shutdown: on` kullanır. Native best-effort kapanış kullan; tüm persistent backlog'un teslim edilmesini garanti etme.
 - Migration task'ında tek sidecar olarak aynı Fluent Bit log-router configuration/image ile Grafana Loki'ye log gönder. Migration container'ı essential, log router non-essential olur ve native shutdown ordering ile kapanır. Bölüm 3.2'deki 0,5 vCPU / 1024 MiB task bütçesini log driver dahil doğrula.
 - Fluent Bit diagnostic loglarını recursive logging oluşturmadan desteklenen native yöntemle ilet; seçilen image desteğini doğrula. Ayrı internal metrics pipeline veya monitoring endpoint'i kurma.
 - Retry edilebilir hatalarda exponential backoff ve jitter ile sınırsız retry; non-retryable hatalarda normal hata davranışı. Farklı jitter algoritmaları ve sunucu retry talimatları nedeniyle bileşenlerin gerçek bekleme süreleri eşit olmayabilir. Bu politika SDK veya business retry davranışını değiştirmez. Kuyruk dolması, kalıcı hata veya task kaldırılması halinde gönderilmemiş telemetry kaybı kabul edilir. Task-local disk task değişiminden sonra kalıcı değildir; EFS, S3 telemetry arşivi, harici durable queue veya custom retry/shutdown mekanizması oluşturma.
@@ -930,9 +932,9 @@ Sınırlı token'larla izole telemetry hattı, tekrarlayan/çift loglama olmadan
 
 - [ ] **1. [Proje]** `src/tracing.ts` içindeki `exportIntervalMillis: 15000` override'ını kaldır; `otelSDK.shutdown()` kapanış koordinasyonunu koru.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **2. [Proje]** `docker/otel-collector/config.yml` (ve/veya production config'i) ile `docker/fluent-bit/` ana config + `firelens.conf` yapılandırmalarını yukarıdaki tablolara uygun şekilde (`file_storage` 256 MiB×2, exporter batching, `filesystem` buffering 512M, `max_chunks_up: 8`, `Retry_Limit: no_limits`, `Grace: 60s`, `storage.backlog.flush_on_shutdown: on`) güncelle.
+- [ ] **2. [Proje]** `docker/otel-collector/config.yml` (ve/veya production config'i) ile `docker/fluent-bit/` ana config + `firelens.conf` yapılandırmalarını yukarıdaki tablolara uygun şekilde (`file_storage` 256 MiB×2, exporter batching, `filesystem` buffering 512M, `max_chunks_up: 8`, `Retry_Limit: no_limits`, `Grace: 20s`, `storage.backlog.flush_on_shutdown: on`) güncelle.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [Proje]** `infrastructure/` içinde ECS task definition startup/shutdown bağımlılıklarını (`Fluent Bit → Collector → NestJS`), timeout'ları (`stopTimeout: 70s / 30s / 60s`), `user: "10002:10002"`, `OTEL_COLLECTOR_LISTEN_ADDRESS=127.0.0.1:4318`, Loki/OTel SSM secret enjeksiyonunu ve Grafana CloudWatch Metric Scrape için scoped IAM AssumeRole + External ID rolünü tanımla.
+- [ ] **3. [Proje]** `infrastructure/` içinde ECS task definition startup/shutdown bağımlılıklarını (`Fluent Bit → Collector → NestJS`; tüm container'larda ECS varsayılan `stopTimeout: 30s`), `user: "10002:10002"`, `OTEL_COLLECTOR_LISTEN_ADDRESS=127.0.0.1:4318`, Loki/OTel SSM secret enjeksiyonunu ve Grafana CloudWatch Metric Scrape için scoped IAM AssumeRole + External ID rolünü tanımla.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 - [ ] **4. [Proje]** `agent/observability.md` dosyasında ortak telemetry forwarding politikasını belgele.
     - **Doğrulama:** `src/tracing.ts` testlerinin geçtiğini ve 15s override'ın kalktığını doğrula. Collector ve Fluent Bit config dosyalarında seçilen image sürümleriyle tüm parametre adlarının uyumlu olduğunu ve çift batching / çakışan input olmadığını doğrula. `agent/observability.md` içinde forwarding politikasının belgelendiğini doğrula.

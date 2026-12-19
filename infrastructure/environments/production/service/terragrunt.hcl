@@ -52,4 +52,7 @@ inputs = {
 
   # Storage
   asset_cors_allowed_origins = local.local_vars.locals.asset_cors_allowed_origins
+
+  # API
+  initial_root_email = local.local_vars.locals.initial_root_email
 }

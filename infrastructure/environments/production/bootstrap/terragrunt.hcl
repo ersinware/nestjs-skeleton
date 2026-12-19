@@ -26,6 +26,11 @@ inputs = {
   ecs_execution_role_name           = include.root.locals.ecs_execution_role_name
   ecs_migration_execution_role_name = include.root.locals.ecs_migration_execution_role_name
   ecs_runtime_role_name             = include.root.locals.ecs_runtime_role_name
+  ecs_migration_role_name           = include.root.locals.ecs_migration_role_name
+
+  # ECS
+  ecs_cluster_name          = include.root.locals.ecs_cluster_name
+  ecs_migration_task_family = include.root.locals.ecs_migration_task_family
 
   # CloudShell Operator
   cloudshell_operator_role_name      = include.root.locals.cloudshell_operator_role_name

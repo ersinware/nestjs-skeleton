@@ -357,3 +357,54 @@ variable "db_preferred_maintenance_window" {
     error_message = "db_preferred_maintenance_window must use ddd:HH:MM-ddd:HH:MM UTC format (e.g., sun:03:00-sun:04:00)."
   }
 }
+
+# ECS
+variable "ecs_cluster_name" {
+  description = "Name of the ECS cluster shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_cluster_name)) > 0
+    error_message = "ecs_cluster_name must be a non-empty string."
+  }
+}
+
+variable "ecs_migration_role_name" {
+  description = "Name of the ECS Migration task IAM role created in bootstrap."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_migration_role_name)) > 0
+    error_message = "ecs_migration_role_name must be a non-empty string."
+  }
+}
+
+variable "publish_images_script_path" {
+  description = "Absolute path to infrastructure/script/publish-ecr-images.mjs."
+  type        = string
+
+  validation {
+    condition     = startswith(var.publish_images_script_path, "/") && endswith(var.publish_images_script_path, "/publish-ecr-images.mjs")
+    error_message = "publish_images_script_path must be an absolute path ending with /publish-ecr-images.mjs."
+  }
+}
+
+variable "release_sha" {
+  description = "40-character lowercase Git commit SHA used to tag and resolve immutable release images."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{40}$", var.release_sha))
+    error_message = "release_sha must be a 40-character lowercase hexadecimal Git commit SHA."
+  }
+}
+
+variable "ecs_migration_task_family" {
+  description = "ECS task definition family name for the standalone Migration task."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_migration_task_family))
+    error_message = "ecs_migration_task_family must be 1-255 alphanumeric, hyphen, or underscore characters."
+  }
+}

@@ -102,6 +102,37 @@ variable "ecs_runtime_role_name" {
   }
 }
 
+variable "ecs_migration_role_name" {
+  description = "Name of the ECS Migration task IAM role shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_migration_role_name)) > 0
+    error_message = "ecs_migration_role_name must be a non-empty string."
+  }
+}
+
+# ECS
+variable "ecs_cluster_name" {
+  description = "Name of the ECS cluster shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_cluster_name)) > 0
+    error_message = "ecs_cluster_name must be a non-empty string."
+  }
+}
+
+variable "ecs_migration_task_family" {
+  description = "ECS task definition family name for the standalone Migration task."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_migration_task_family))
+    error_message = "ecs_migration_task_family must be 1-255 alphanumeric, hyphen, or underscore characters."
+  }
+}
+
 # CloudShell Operator
 variable "cloudshell_operator_role_name" {
   description = "Name of the CloudShell operator IAM role shared across layers."

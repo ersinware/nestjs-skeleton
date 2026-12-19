@@ -1,3 +1,4 @@
 locals {
   asset_cors_allowed_origins = ["https://app.example.com"]
+  initial_root_email         = "root@example.com"
 }

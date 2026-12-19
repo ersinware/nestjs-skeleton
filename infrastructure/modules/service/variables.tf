@@ -220,3 +220,14 @@ variable "asset_cors_allowed_origins" {
     error_message = "asset_cors_allowed_origins must not contain duplicate origins."
   }
 }
+
+# API
+variable "initial_root_email" {
+  description = "Email address used to provision the initial root administrator account on API startup."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$", trimspace(var.initial_root_email)))
+    error_message = "initial_root_email must be a valid email address."
+  }
+}

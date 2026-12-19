@@ -178,3 +178,24 @@ output "rds_subnet_group_name" {
   description = "Name of the RDS DB subnet group."
   value       = module.rds.subnet_group_name
 }
+
+# ECS
+output "ecs_cluster_name" {
+  description = "Name of the ECS cluster."
+  value       = module.ecs.cluster_name
+}
+
+output "ecs_cluster_arn" {
+  description = "ARN of the ECS cluster."
+  value       = module.ecs.cluster_arn
+}
+
+output "migration_task_definition_arn" {
+  description = "Full ARN (including revision) of the standalone ECS Migration task definition."
+  value       = module.ecs.migration_task_definition_arn
+}
+
+output "migration_task_definition_family" {
+  description = "Family name of the standalone ECS Migration task definition."
+  value       = module.ecs.migration_task_definition_family
+}

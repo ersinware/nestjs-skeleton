@@ -5,7 +5,8 @@ include "root" {
 
 locals {
   local_vars                        = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl")
-  provision_ssm_secrets_script_path = "${dirname(find_in_parent_folders("root.hcl"))}/script/provision-ssm-secrets.mjs"
+  infrastructure_dir                = dirname(find_in_parent_folders("root.hcl"))
+  provision_ssm_secrets_script_path = "${local.infrastructure_dir}/script/provision-ssm-secrets.mjs"
 }
 
 terraform {
@@ -101,4 +102,11 @@ inputs = {
   db_backup_retention_period      = 7
   db_preferred_backup_window      = "01:00-01:30"
   db_preferred_maintenance_window = "sun:03:00-sun:04:00"
+
+  # ECS
+  ecs_cluster_name           = include.root.locals.ecs_cluster_name
+  ecs_migration_role_name    = include.root.locals.ecs_migration_role_name
+  publish_images_script_path = "${local.infrastructure_dir}/script/publish-ecr-images.mjs"
+  release_sha                = get_env("RELEASE_SHA", trimspace(run_cmd("--terragrunt-quiet", "git", "rev-parse", "HEAD")))
+  ecs_migration_task_family  = include.root.locals.ecs_migration_task_family
 }

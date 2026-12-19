@@ -101,3 +101,32 @@ module "rds" {
   preferred_backup_window      = var.db_preferred_backup_window
   preferred_maintenance_window = var.db_preferred_maintenance_window
 }
+
+module "ecs" {
+  source = "./ecs"
+
+  # Core
+  project     = var.project
+  environment = var.environment
+  aws_region  = var.aws_region
+
+  # Cluster
+  cluster_name = var.ecs_cluster_name
+
+  # IAM Roles
+  migration_execution_role_name = var.ecs_migration_execution_role_name
+  migration_task_role_name      = var.ecs_migration_role_name
+
+  # Container Images
+  ecr_repository_name        = module.ecr.repository_name
+  ecr_repository_url         = module.ecr.repository_url
+  publish_images_script_path = var.publish_images_script_path
+  release_sha                = var.release_sha
+
+  # Migration Task
+  migration_task_family    = var.ecs_migration_task_family
+  migration_db_url_ssm_arn = module.secrets_iam.ssm_parameter_arns.db_migration_url
+  loki_host_ssm_arn        = module.secrets_iam.ssm_parameter_arns.observability_loki_host
+  loki_instance_id_ssm_arn = module.secrets_iam.ssm_parameter_arns.observability_loki_instance_id
+  loki_token_ssm_arn       = module.secrets_iam.ssm_parameter_arns.observability_loki_token
+}

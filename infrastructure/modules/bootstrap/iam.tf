@@ -1,5 +1,6 @@
 locals {
-  name_prefix = "${var.project}-${var.environment}"
+  name_prefix     = "${var.project}-${var.environment}"
+  ecs_cluster_arn = "arn:aws:ecs:${var.aws_region}:${var.account}:cluster/${var.ecs_cluster_name}"
 
   ecs_iam_role_arns = [
     aws_iam_role.ecs_execution.arn,
@@ -55,7 +56,7 @@ resource "aws_iam_role" "ecs_runtime" {
 }
 
 resource "aws_iam_role" "ecs_migration" {
-  name               = "${local.name_prefix}-ecs-migration-role"
+  name               = var.ecs_migration_role_name
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust_policy.json
 }
 
@@ -160,22 +161,52 @@ resource "aws_iam_role" "github_deployment" {
 
 data "aws_iam_policy_document" "github_deployment_permissions_policy" {
   statement {
-    sid    = "ECSRunMigrationAndDeployService"
+    sid       = "ECSRunMigrationTask"
+    effect    = "Allow"
+    actions   = ["ecs:RunTask"]
+    resources = ["arn:aws:ecs:${var.aws_region}:${var.account}:task-definition/${var.ecs_migration_task_family}:*"]
+
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [local.ecs_cluster_arn]
+    }
+  }
+
+  statement {
+    sid    = "ECSInspectMigrationAndTasks"
     effect = "Allow"
     actions = [
-      "ecs:RunTask",
       "ecs:DescribeTasks",
+      "ecs:ListTasks",
+    ]
+    resources = [
+      local.ecs_cluster_arn,
+      "arn:aws:ecs:${var.aws_region}:${var.account}:task/${var.ecs_cluster_name}/*",
+    ]
+  }
+
+  statement {
+    sid    = "ECSDeployAPIService"
+    effect = "Allow"
+    actions = [
       "ecs:UpdateService",
       "ecs:DescribeServices",
+    ]
+    resources = [
+      local.ecs_cluster_arn,
+      "arn:aws:ecs:${var.aws_region}:${var.account}:service/${var.ecs_cluster_name}/${local.name_prefix}-api",
+    ]
+  }
+
+  statement {
+    sid    = "ECSManageTaskDefinitions"
+    effect = "Allow"
+    actions = [
       "ecs:DescribeTaskDefinition",
       "ecs:RegisterTaskDefinition",
     ]
-    resources = [
-      "arn:aws:ecs:${var.aws_region}:${var.account}:cluster/${local.name_prefix}-*",
-      "arn:aws:ecs:${var.aws_region}:${var.account}:service/${local.name_prefix}-*/*",
-      "arn:aws:ecs:${var.aws_region}:${var.account}:task/${local.name_prefix}-*/*",
-      "arn:aws:ecs:${var.aws_region}:${var.account}:task-definition/${local.name_prefix}-*:*",
-    ]
+    resources = ["*"]
   }
 
   statement {

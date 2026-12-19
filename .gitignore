@@ -25,6 +25,8 @@ docker-compose.override.yml
 .secrets
 .vars
 !/local/otel-collector/.env.example
+!/docker/fluent-bit/.env.example
+!/docker/otel-collector/.env.example
 !/.env.example
 !/.env.test
 
