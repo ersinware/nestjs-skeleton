@@ -21,7 +21,9 @@ import {
     IsUrl,
     Matches,
     Max,
+    MaxLength,
     Min,
+    MinLength,
     ValidateBy,
     ValidateIf,
     validateSync,
@@ -321,6 +323,14 @@ export class EnvironmentVariables {
     readonly REDIS_CACHE_COMMAND_TIMEOUT!: number;
 
     /**
+     * Redis cache TCP keep-alive delay in seconds.
+     */
+    @IsEnvNumber()
+    @Min(0.001)
+    @Max(MAX_TIMER_SECONDS)
+    readonly REDIS_CACHE_KEEP_ALIVE!: number;
+
+    /**
      * Hostname or IP address of the Redis session store server.
      */
     @IsString()
@@ -360,6 +370,14 @@ export class EnvironmentVariables {
     readonly REDIS_SESSION_COMMAND_TIMEOUT!: number;
 
     /**
+     * Redis session TCP keep-alive delay in seconds.
+     */
+    @IsEnvNumber()
+    @Min(0.001)
+    @Max(MAX_TIMER_SECONDS)
+    readonly REDIS_SESSION_KEEP_ALIVE!: number;
+
+    /**
      * Hostname or IP of the independently provisioned counter store.
      */
     @IsString()
@@ -389,6 +407,14 @@ export class EnvironmentVariables {
     @Min(0.001)
     @Max(MAX_TIMER_SECONDS)
     readonly REDIS_RATE_LIMIT_COMMAND_TIMEOUT!: number;
+
+    /**
+     * Counter store TCP keep-alive initial delay in seconds.
+     */
+    @IsEnvNumber()
+    @Min(0.001)
+    @Max(MAX_TIMER_SECONDS)
+    readonly REDIS_RATE_LIMIT_KEEP_ALIVE!: number;
 
     /**
      * Server-held UTF-8 key for context-separated HMAC digests, independent of JWT secrets.
@@ -484,6 +510,15 @@ export class EnvironmentVariables {
      */
     @IsEmail()
     readonly INITIAL_ROOT_EMAIL!: string;
+
+    /**
+     * Display name assigned to the initial root admin provisioned at API startup.
+     */
+    @IsString()
+    @MinLength(2)
+    @MaxLength(100)
+    @Matches(/^\p{L}[\p{L}\p{M} .’'-]*(?<!\s)(?![\s\S])/u)
+    readonly INITIAL_ROOT_NAME!: string;
 
     /**
      * Separate secret for signing activation tokens.
@@ -582,6 +617,13 @@ export class EnvironmentVariables {
     @Min(0.001)
     @Max(MAX_TIMER_SECONDS)
     readonly STORAGE_REQUEST_TIMEOUT!: number;
+
+    /**
+     * Display name paired with the sender address in transactional email `From` headers.
+     */
+    @IsString()
+    @Matches(/^(?!\s)[^\r\n<>"]+(?<!\s)(?![\s\S])/)
+    readonly EMAIL_FROM_NAME!: string;
 
     /**
      * Verified sender address for transactional email.

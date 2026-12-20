@@ -36,6 +36,7 @@ logs
 pids
 .temp
 .tmp
+temp.*
 *.log
 npm-debug.log*
 *.pid

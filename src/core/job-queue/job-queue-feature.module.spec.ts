@@ -199,10 +199,10 @@ describe('JobQueueFeatureModule', () => {
         );
 
         it.each([
-            [JobQueueWorkerProfile.CRITICAL, 5],
-            [JobQueueWorkerProfile.HIGH, 10],
-            [JobQueueWorkerProfile.MEDIUM, 30],
-            [JobQueueWorkerProfile.LOW, 60],
+            [JobQueueWorkerProfile.CRITICAL, 31],
+            [JobQueueWorkerProfile.HIGH, 61],
+            [JobQueueWorkerProfile.MEDIUM, 127],
+            [JobQueueWorkerProfile.LOW, 251],
         ])('registers profile %s with its polling fallback', async (profile, notifyPollingIntervalSeconds) => {
             await createFeature({
                 workerOptions: { profile, localConcurrency: 2, batchSize: 3 },
@@ -392,7 +392,7 @@ describe('JobQueueFeatureModule', () => {
             expect(work).toHaveBeenCalledExactlyOnceWith(
                 'email',
                 {
-                    notifyPollingIntervalSeconds: 5,
+                    notifyPollingIntervalSeconds: 31,
                     localConcurrency: 1,
                     batchSize: 1,
                     transactional: true,

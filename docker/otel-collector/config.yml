@@ -27,13 +27,14 @@ exporters:
         sending_queue:
             enabled: true
             storage: file_storage
-            num_consumers: 2
-            batch: {}
+            num_consumers: 1
+            batch:
+                flush_timeout: 5s
         retry_on_failure:
             enabled: true
-            initial_interval: 1s
-            max_interval: 30s
-            max_elapsed_time: 0s
+            initial_interval: 5s
+            max_interval: 60s
+            max_elapsed_time: 15m
 
 service:
     extensions: [file_storage]

@@ -22,10 +22,10 @@ import { ExceptionKind, SystemException, isAppException, isExceptionOfKind, toEr
  * Maps workload profiles to pg-boss backstop polling, including listener outages.
  */
 const JOB_QUEUE_POLLING_CADENCE = {
-    [JobQueueWorkerProfile.CRITICAL]: { notifyPollingIntervalSeconds: 5 },
-    [JobQueueWorkerProfile.HIGH]: { notifyPollingIntervalSeconds: 10 },
-    [JobQueueWorkerProfile.MEDIUM]: { notifyPollingIntervalSeconds: 30 },
-    [JobQueueWorkerProfile.LOW]: { notifyPollingIntervalSeconds: 60 },
+    [JobQueueWorkerProfile.CRITICAL]: { notifyPollingIntervalSeconds: 31 },
+    [JobQueueWorkerProfile.HIGH]: { notifyPollingIntervalSeconds: 61 },
+    [JobQueueWorkerProfile.MEDIUM]: { notifyPollingIntervalSeconds: 127 },
+    [JobQueueWorkerProfile.LOW]: { notifyPollingIntervalSeconds: 251 },
 } as const satisfies Readonly<Record<JobQueueWorkerProfile, { readonly notifyPollingIntervalSeconds: number }>>;
 
 /**

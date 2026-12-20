@@ -596,9 +596,9 @@ Ortak task belleğini sidecar'larla çakışmadan yönetmek ve autoscaling / rol
 | `DATABASE_POOL_SIZE`         |    10 |
 | `DATABASE_REPLICA_POOL_SIZE` |    15 |
 | `JOB_QUEUE_POOL_SIZE`        |    15 |
-| `DATABASE_CONNECT_TIMEOUT`   |    2s |
-| `DATABASE_STATEMENT_TIMEOUT` |    4s |
-| `DATABASE_QUERY_TIMEOUT`     |    5s |
+| `DATABASE_CONNECT_TIMEOUT`   |    5s |
+| `DATABASE_STATEMENT_TIMEOUT` |    5s |
+| `DATABASE_QUERY_TIMEOUT`     |    7s |
 | `DATABASE_IDLE_TIMEOUT`      |   30s |
 | `DATABASE_MAX_LIFETIME`      | 1800s |
 

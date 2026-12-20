@@ -31,7 +31,7 @@ export class EmailerAdapter implements IEmailerPort {
     private readonly resend: Resend;
 
     /**
-     * Configured sender address used for delivery.
+     * Formatted sender header (`Name <address>`) used for delivery.
      */
     private readonly from: string;
 
@@ -42,7 +42,7 @@ export class EmailerAdapter implements IEmailerPort {
      */
     constructor(configService: ConfigService) {
         this.resend = new Resend(configService.getOrThrow<string>(ENV.EMAIL_API_KEY));
-        this.from = configService.getOrThrow<string>(ENV.EMAIL_FROM_ADDRESS);
+        this.from = `${configService.getOrThrow<string>(ENV.EMAIL_FROM_NAME)} <${configService.getOrThrow<string>(ENV.EMAIL_FROM_ADDRESS)}>`;
     }
 
     /**

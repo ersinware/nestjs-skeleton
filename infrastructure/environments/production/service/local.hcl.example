@@ -6,9 +6,11 @@ locals {
   api_env = {
     ADMIN_INVITE_URL        = "https://app.example.com/admin/activate"
     INITIAL_ROOT_EMAIL      = "root@example.com"
+    INITIAL_ROOT_NAME       = "Root"
     USER_ACTIVATION_URL     = "https://app.example.com/user/activate"
     ADMIN_EMAIL_CONFIRM_URL = "https://app.example.com/admin/email/confirm"
     USER_EMAIL_CONFIRM_URL  = "https://app.example.com/user/email/confirm"
+    EMAIL_FROM_NAME         = "Example App"
     EMAIL_FROM_ADDRESS      = "noreply@example.com"
   }
 }

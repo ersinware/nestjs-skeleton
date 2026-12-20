@@ -16,6 +16,7 @@ describe('createRedisClient', () => {
             host: 'host',
             port: 'port',
             connectTimeout: 'connectTimeout',
+            keepAlive: 'keepAlive',
             maxRetriesPerRequest: 'maxRetriesPerRequest',
             commandTimeout: 'commandTimeout',
         } as const,
@@ -26,6 +27,7 @@ describe('createRedisClient', () => {
             host: 'redis.test',
             port: 6381,
             connectTimeout: 0.5,
+            keepAlive: 12.5,
             maxRetriesPerRequest: 3,
             commandTimeout: 1.25,
         } as const;
@@ -34,7 +36,7 @@ describe('createRedisClient', () => {
         vi.spyOn(Redis.prototype, 'connect').mockResolvedValue(undefined);
     });
 
-    it('applies the plain connection settings and converts timeouts to milliseconds', () => {
+    it('applies the plain connection settings and converts timeouts and keep-alive delays to milliseconds', () => {
         const client = createRedisClient(new ConfigService(settings), env);
 
         expect(client.options).toMatchObject({
@@ -42,6 +44,7 @@ describe('createRedisClient', () => {
             port: 6381,
             password: null,
             connectTimeout: 500,
+            keepAlive: 12500,
             maxRetriesPerRequest: 3,
             commandTimeout: 1250,
         });

@@ -12,9 +12,9 @@ locals {
     # Database & Job Queue
     DATABASE_POOL_SIZE            = 10
     DATABASE_REPLICA_POOL_SIZE    = 15
-    DATABASE_CONNECT_TIMEOUT      = 2
-    DATABASE_STATEMENT_TIMEOUT    = 4
-    DATABASE_QUERY_TIMEOUT        = 5
+    DATABASE_CONNECT_TIMEOUT      = 5
+    DATABASE_STATEMENT_TIMEOUT    = 5
+    DATABASE_QUERY_TIMEOUT        = 7
     DATABASE_IDLE_TIMEOUT         = 30
     DATABASE_MAX_LIFETIME         = 1800
     JOB_QUEUE_POOL_SIZE           = 15
@@ -22,16 +22,19 @@ locals {
 
     # Valkey
     REDIS_CACHE_PORT                      = local.valkey_port
-    REDIS_CACHE_CONNECT_TIMEOUT           = 1
+    REDIS_CACHE_CONNECT_TIMEOUT           = 5
     REDIS_CACHE_MAX_RETRIES_PER_REQUEST   = 0
-    REDIS_CACHE_COMMAND_TIMEOUT           = 0.1
+    REDIS_CACHE_COMMAND_TIMEOUT           = 0.5
+    REDIS_CACHE_KEEP_ALIVE                = 30
     REDIS_SESSION_PORT                    = local.valkey_port
-    REDIS_SESSION_CONNECT_TIMEOUT         = 1
+    REDIS_SESSION_CONNECT_TIMEOUT         = 5
     REDIS_SESSION_MAX_RETRIES_PER_REQUEST = 1
-    REDIS_SESSION_COMMAND_TIMEOUT         = 0.5
+    REDIS_SESSION_COMMAND_TIMEOUT         = 2
+    REDIS_SESSION_KEEP_ALIVE              = 30
     REDIS_RATE_LIMIT_PORT                 = local.valkey_port
-    REDIS_RATE_LIMIT_CONNECT_TIMEOUT      = 1
-    REDIS_RATE_LIMIT_COMMAND_TIMEOUT      = 1
+    REDIS_RATE_LIMIT_CONNECT_TIMEOUT      = 5
+    REDIS_RATE_LIMIT_COMMAND_TIMEOUT      = 2
+    REDIS_RATE_LIMIT_KEEP_ALIVE           = 30
 
     # Auth & Session
     SESSION_ABSOLUTE_TTL_ADMIN = "8h"
@@ -46,8 +49,8 @@ locals {
 
     # Storage
     STORAGE_REGION          = local.env.aws_region
-    STORAGE_CONNECT_TIMEOUT = 2
-    STORAGE_REQUEST_TIMEOUT = 4
+    STORAGE_CONNECT_TIMEOUT = 5
+    STORAGE_REQUEST_TIMEOUT = 15
 
     # Sentry
     SENTRY_ENVIRONMENT = "production"

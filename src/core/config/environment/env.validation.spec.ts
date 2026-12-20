@@ -35,15 +35,18 @@ describe('validateConfig', () => {
         REDIS_CACHE_CONNECT_TIMEOUT: 1,
         REDIS_CACHE_MAX_RETRIES_PER_REQUEST: 0,
         REDIS_CACHE_COMMAND_TIMEOUT: 0.1,
+        REDIS_CACHE_KEEP_ALIVE: 10,
         REDIS_SESSION_HOST: 'localhost',
         REDIS_SESSION_PORT: 6380,
         REDIS_SESSION_CONNECT_TIMEOUT: 1,
         REDIS_SESSION_MAX_RETRIES_PER_REQUEST: 1,
         REDIS_SESSION_COMMAND_TIMEOUT: 0.5,
+        REDIS_SESSION_KEEP_ALIVE: 20,
         REDIS_RATE_LIMIT_HOST: 'localhost',
         REDIS_RATE_LIMIT_PORT: 6381,
         REDIS_RATE_LIMIT_CONNECT_TIMEOUT: 1,
         REDIS_RATE_LIMIT_COMMAND_TIMEOUT: 1,
+        REDIS_RATE_LIMIT_KEEP_ALIVE: 30,
 
         HASHING_KEY: 'test-only-hashing-key-not-for-production',
 
@@ -57,6 +60,7 @@ describe('validateConfig', () => {
         JWT_INVITE_SECRET: 'invite-secret-at-least-32-bytes!',
         ADMIN_INVITE_URL: 'http://localhost:3001/admin/activate',
         INITIAL_ROOT_EMAIL: 'root@example.test',
+        INITIAL_ROOT_NAME: 'Initial Admin',
         JWT_ACTIVATION_SECRET: 'activation-secret-at-least-32-bytes',
         USER_ACTIVATION_URL: 'http://localhost:3001/user/activate',
         JWT_UPLOAD_SECRET: 'upload-proof-secret-at-least-32-bytes',
@@ -73,6 +77,7 @@ describe('validateConfig', () => {
         STORAGE_CONNECT_TIMEOUT: 2,
         STORAGE_REQUEST_TIMEOUT: 10,
 
+        EMAIL_FROM_NAME: 'Test Sender',
         EMAIL_FROM_ADDRESS: 'sender@example.com',
         EMAIL_API_KEY: 'email-api-key',
 
@@ -189,6 +194,45 @@ describe('validateConfig', () => {
         it.each(['http://redis-cache', 'redis-cache:6379', '999.999.999.999'])('rejects the host %j', (value) => {
             expect(() => validateConfig({ ...validConfig, REDIS_CACHE_HOST: value })).toThrow(
                 'property REDIS_CACHE_HOST has failed',
+            );
+        });
+    });
+
+    describe('email sender name', () => {
+        it.each([undefined, null, 123, '', ' ', ' Sender', 'Sender ', 'A\rB', 'A\nB', 'Sender\n', 'A<B', 'A>B', 'A"B'])(
+            'rejects an invalid header name %j',
+            (value) => {
+                expect(() => validateConfig({ ...validConfig, EMAIL_FROM_NAME: value })).toThrow(
+                    'property EMAIL_FROM_NAME has failed',
+                );
+            },
+        );
+    });
+
+    describe('initial root name', () => {
+        it.each(['Li', 'É'.repeat(100), "İpek O’Neil-S. D'Arcy", 'Jose\u0301'])(
+            'preserves the valid name %j',
+            (value) => {
+                expect(validateConfig({ ...validConfig, INITIAL_ROOT_NAME: value }).INITIAL_ROOT_NAME).toBe(value);
+            },
+        );
+
+        it.each([
+            undefined,
+            null,
+            123,
+            '',
+            'A',
+            'A'.repeat(101),
+            ' Admin',
+            'Admin ',
+            'Admin\n',
+            '-Admin',
+            'Admin1',
+            'A\tB',
+        ])('rejects an invalid name %j', (value) => {
+            expect(() => validateConfig({ ...validConfig, INITIAL_ROOT_NAME: value })).toThrow(
+                'property INITIAL_ROOT_NAME has failed',
             );
         });
     });

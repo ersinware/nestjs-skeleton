@@ -249,13 +249,16 @@ variable "api_env" {
     REDIS_CACHE_CONNECT_TIMEOUT           = number
     REDIS_CACHE_MAX_RETRIES_PER_REQUEST   = number
     REDIS_CACHE_COMMAND_TIMEOUT           = number
+    REDIS_CACHE_KEEP_ALIVE                = number
     REDIS_SESSION_PORT                    = number
     REDIS_SESSION_CONNECT_TIMEOUT         = number
     REDIS_SESSION_MAX_RETRIES_PER_REQUEST = number
     REDIS_SESSION_COMMAND_TIMEOUT         = number
+    REDIS_SESSION_KEEP_ALIVE              = number
     REDIS_RATE_LIMIT_PORT                 = number
     REDIS_RATE_LIMIT_CONNECT_TIMEOUT      = number
     REDIS_RATE_LIMIT_COMMAND_TIMEOUT      = number
+    REDIS_RATE_LIMIT_KEEP_ALIVE           = number
     SESSION_ABSOLUTE_TTL_ADMIN            = string
     SESSION_ABSOLUTE_TTL_USER             = string
     SESSION_REFRESH_TTL                   = string
@@ -263,6 +266,7 @@ variable "api_env" {
     JWT_ACCESS_TTL                        = string
     ADMIN_INVITE_URL                      = string
     INITIAL_ROOT_EMAIL                    = string
+    INITIAL_ROOT_NAME                     = string
     USER_ACTIVATION_URL                   = string
     ADMIN_EMAIL_CONFIRM_URL               = string
     USER_EMAIL_CONFIRM_URL                = string
@@ -271,6 +275,7 @@ variable "api_env" {
     STORAGE_REGION                        = string
     STORAGE_CONNECT_TIMEOUT               = number
     STORAGE_REQUEST_TIMEOUT               = number
+    EMAIL_FROM_NAME                       = string
     EMAIL_FROM_ADDRESS                    = string
     SENTRY_ENVIRONMENT                    = string
     OTEL_SDK_DISABLED                     = string
@@ -313,15 +318,18 @@ variable "api_env" {
       var.api_env.REDIS_CACHE_CONNECT_TIMEOUT > 0 &&
       var.api_env.REDIS_CACHE_MAX_RETRIES_PER_REQUEST >= 0 && floor(var.api_env.REDIS_CACHE_MAX_RETRIES_PER_REQUEST) == var.api_env.REDIS_CACHE_MAX_RETRIES_PER_REQUEST &&
       var.api_env.REDIS_CACHE_COMMAND_TIMEOUT > 0 &&
+      var.api_env.REDIS_CACHE_KEEP_ALIVE > 0 &&
       var.api_env.REDIS_SESSION_PORT >= 1 && var.api_env.REDIS_SESSION_PORT <= 65535 && floor(var.api_env.REDIS_SESSION_PORT) == var.api_env.REDIS_SESSION_PORT &&
       var.api_env.REDIS_SESSION_CONNECT_TIMEOUT > 0 &&
       var.api_env.REDIS_SESSION_MAX_RETRIES_PER_REQUEST >= 0 && floor(var.api_env.REDIS_SESSION_MAX_RETRIES_PER_REQUEST) == var.api_env.REDIS_SESSION_MAX_RETRIES_PER_REQUEST &&
       var.api_env.REDIS_SESSION_COMMAND_TIMEOUT > 0 &&
+      var.api_env.REDIS_SESSION_KEEP_ALIVE > 0 &&
       var.api_env.REDIS_RATE_LIMIT_PORT >= 1 && var.api_env.REDIS_RATE_LIMIT_PORT <= 65535 && floor(var.api_env.REDIS_RATE_LIMIT_PORT) == var.api_env.REDIS_RATE_LIMIT_PORT &&
       var.api_env.REDIS_RATE_LIMIT_CONNECT_TIMEOUT > 0 &&
-      var.api_env.REDIS_RATE_LIMIT_COMMAND_TIMEOUT > 0
+      var.api_env.REDIS_RATE_LIMIT_COMMAND_TIMEOUT > 0 &&
+      var.api_env.REDIS_RATE_LIMIT_KEEP_ALIVE > 0
     )
-    error_message = "Valkey ports must be integers between 1 and 65535, timeouts must be positive numbers, and retry counts must be non-negative integers."
+    error_message = "Valkey ports must be integers between 1 and 65535, timeouts and keep-alive delays must be positive numbers, and retry counts must be non-negative integers."
   }
 
   validation {
@@ -333,11 +341,15 @@ variable "api_env" {
       can(regex("^[1-9][0-9]*[smhd]$", var.api_env.JWT_ACCESS_TTL)) &&
       can(regex("^https://[^\\s]+$", var.api_env.ADMIN_INVITE_URL)) &&
       can(regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$", trimspace(var.api_env.INITIAL_ROOT_EMAIL))) &&
+      length(trimspace(var.api_env.INITIAL_ROOT_NAME)) >= 2 &&
+      length(trimspace(var.api_env.INITIAL_ROOT_NAME)) <= 100 &&
+      var.api_env.INITIAL_ROOT_NAME == trimspace(var.api_env.INITIAL_ROOT_NAME) &&
+      can(regex("^\\p{L}[\\p{L}\\p{M} .’'-]+$", var.api_env.INITIAL_ROOT_NAME)) &&
       can(regex("^https://[^\\s]+$", var.api_env.USER_ACTIVATION_URL)) &&
       can(regex("^https://[^\\s]+$", var.api_env.ADMIN_EMAIL_CONFIRM_URL)) &&
       can(regex("^https://[^\\s]+$", var.api_env.USER_EMAIL_CONFIRM_URL))
     )
-    error_message = "Auth and session settings must use valid s/m/h/d durations (grace 1s-60s or 1m), valid https:// frontend URLs, and a valid INITIAL_ROOT_EMAIL."
+    error_message = "Auth and session settings must use valid s/m/h/d durations (grace 1s-60s or 1m), valid https:// frontend URLs, a valid INITIAL_ROOT_EMAIL, and a valid INITIAL_ROOT_NAME."
   }
 
   validation {
@@ -347,10 +359,13 @@ variable "api_env" {
       can(regex("^[a-z0-9-]+$", var.api_env.STORAGE_REGION)) &&
       var.api_env.STORAGE_CONNECT_TIMEOUT > 0 &&
       var.api_env.STORAGE_REQUEST_TIMEOUT > 0 &&
+      length(trimspace(var.api_env.EMAIL_FROM_NAME)) > 0 &&
+      var.api_env.EMAIL_FROM_NAME == trimspace(var.api_env.EMAIL_FROM_NAME) &&
+      !can(regex("[\\r\\n<>\"]", var.api_env.EMAIL_FROM_NAME)) &&
       can(regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$", trimspace(var.api_env.EMAIL_FROM_ADDRESS))) &&
       contains(["development", "test", "staging", "production"], var.api_env.SENTRY_ENVIRONMENT)
     )
-    error_message = "Health limits, storage settings, EMAIL_FROM_ADDRESS, and SENTRY_ENVIRONMENT must satisfy application contracts."
+    error_message = "Health limits, storage settings, EMAIL_FROM_NAME, EMAIL_FROM_ADDRESS, and SENTRY_ENVIRONMENT must satisfy application contracts."
   }
 
   validation {
