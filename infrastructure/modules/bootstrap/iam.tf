@@ -253,7 +253,15 @@ resource "aws_iam_service_linked_role" "elasticache" {
   aws_service_name = "elasticache.amazonaws.com"
 }
 
-# Grafana Integration Role (uncomment when Grafana Cloud is configured in Section 4)
+resource "aws_iam_service_linked_role" "elasticloadbalancing" {
+  aws_service_name = "elasticloadbalancing.amazonaws.com"
+}
+
+resource "aws_iam_service_linked_role" "ecs_application_autoscaling" {
+  aws_service_name = "ecs.application-autoscaling.amazonaws.com"
+}
+
+# TODO(Section 4): Uncomment Grafana Integration Role when Grafana Cloud is configured.
 # data "aws_iam_policy_document" "grafana_trust_policy" {
 #   statement {
 #     sid     = "GrafanaCloudWatchAssumeRole"

@@ -154,7 +154,7 @@ variable "cloudshell_operator_principal_arns" {
   }
 }
 
-# Uncomment when Grafana Cloud integration is configured (Section 4).
+# TODO(Section 4): Uncomment when Grafana Cloud integration is configured.
 # variable "grafana_aws_account_id" {
 #   description = "Grafana Cloud AWS account ID for CloudWatch integration trust policy."
 #   type        = string

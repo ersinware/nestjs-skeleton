@@ -16,12 +16,17 @@ inputs = {
   aws_region = include.root.locals.aws_region
 
   # Cross-Layer Discovery
-  vpc_name                   = include.root.locals.vpc_name
-  data_subnet_name_prefix    = include.root.locals.data_subnet_name_prefix
-  valkey_security_group_name = include.root.locals.valkey_security_group_name
-  ecs_execution_role_name    = include.root.locals.ecs_execution_role_name
-  ecs_runtime_role_name      = include.root.locals.ecs_runtime_role_name
-  ecr_repository_name        = include.root.locals.ecr_repository_name
+  vpc_name                    = include.root.locals.vpc_name
+  alb_subnet_name_prefix      = include.root.locals.alb_subnet_name_prefix
+  ecs_subnet_name_prefix      = include.root.locals.ecs_subnet_name_prefix
+  data_subnet_name_prefix     = include.root.locals.data_subnet_name_prefix
+  alb_security_group_name     = include.root.locals.alb_security_group_name
+  ecs_api_security_group_name = include.root.locals.ecs_api_security_group_name
+  valkey_security_group_name  = include.root.locals.valkey_security_group_name
+  ecs_cluster_name            = include.root.locals.ecs_cluster_name
+  ecs_execution_role_name     = include.root.locals.ecs_execution_role_name
+  ecs_runtime_role_name       = include.root.locals.ecs_runtime_role_name
+  ecr_repository_name         = include.root.locals.ecr_repository_name
 
   # Valkey
   valkey_engine_version         = "9.1"

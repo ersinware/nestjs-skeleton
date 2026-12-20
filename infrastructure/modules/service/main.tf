@@ -32,6 +32,22 @@ module "storage" {
   cors_allowed_origins  = var.asset_cors_allowed_origins
 }
 
+module "alb" {
+  source = "./alb"
+
+  # Core
+  project     = var.project
+  environment = var.environment
+
+  # Network
+  vpc_id            = data.aws_vpc.main.id
+  subnet_ids        = sort(data.aws_subnets.alb.ids)
+  security_group_id = data.aws_security_group.alb.id
+
+  # Target Group
+  app_port = var.api_env.PORT
+}
+
 module "ecs" {
   source = "./ecs"
 
@@ -39,6 +55,16 @@ module "ecs" {
   project     = var.project
   environment = var.environment
   aws_region  = var.aws_region
+
+  # Cluster & Service
+  cluster_name = data.aws_ecs_cluster.main.cluster_name
+  cluster_arn  = data.aws_ecs_cluster.main.arn
+
+  # Network & Load Balancing
+  subnet_ids           = sort(data.aws_subnets.ecs.ids)
+  security_group_id    = data.aws_security_group.ecs_api.id
+  alb_target_group_arn = module.alb.target_group_arn
+  alb_listener_arn     = module.alb.listener_arn
 
   # IAM Roles
   execution_role_arn = data.aws_iam_role.ecs_execution.arn

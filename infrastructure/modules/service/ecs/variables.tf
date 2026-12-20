@@ -29,6 +29,72 @@ variable "aws_region" {
   }
 }
 
+# Cluster & Service
+variable "cluster_name" {
+  description = "Name of the ECS cluster hosting the API service."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.cluster_name))
+    error_message = "cluster_name must be 1 to 255 letters, numbers, underscores, or hyphens."
+  }
+}
+
+variable "cluster_arn" {
+  description = "ARN of the ECS cluster hosting the API service."
+  type        = string
+
+  validation {
+    condition     = can(regex("^arn:aws:ecs:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:cluster/[a-zA-Z0-9_-]+$", var.cluster_arn))
+    error_message = "cluster_arn must be a valid AWS ECS cluster ARN."
+  }
+}
+
+# Network & Load Balancing
+variable "subnet_ids" {
+  description = "Three private ECS subnet IDs across distinct Availability Zones."
+  type        = list(string)
+
+  validation {
+    condition = (
+      length(var.subnet_ids) == 3 &&
+      length(distinct(var.subnet_ids)) == 3 &&
+      alltrue([for id in var.subnet_ids : can(regex("^subnet-[0-9a-f]+$", id))])
+    )
+    error_message = "subnet_ids must contain 3 distinct valid AWS subnet IDs."
+  }
+}
+
+variable "security_group_id" {
+  description = "Security group ID attached to ECS API tasks."
+  type        = string
+
+  validation {
+    condition     = can(regex("^sg-[0-9a-f]+$", var.security_group_id))
+    error_message = "security_group_id must be a valid AWS security group ID."
+  }
+}
+
+variable "alb_target_group_arn" {
+  description = "ARN of the Internal ALB target group receiving traffic for ECS API tasks."
+  type        = string
+
+  validation {
+    condition     = can(regex("^arn:aws:elasticloadbalancing:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:targetgroup/.+$", var.alb_target_group_arn))
+    error_message = "alb_target_group_arn must be a valid AWS ALB target group ARN."
+  }
+}
+
+variable "alb_listener_arn" {
+  description = "ARN of the Internal ALB listener binding the API target group to the load balancer."
+  type        = string
+
+  validation {
+    condition     = can(regex("^arn:aws:elasticloadbalancing:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:listener/app/.+$", var.alb_listener_arn))
+    error_message = "alb_listener_arn must be a valid AWS ALB listener ARN."
+  }
+}
+
 # IAM Roles
 variable "execution_role_arn" {
   description = "ARN of the ECS API task execution IAM role created in bootstrap."

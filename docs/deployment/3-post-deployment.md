@@ -369,6 +369,7 @@ Gerçekleşen production kurulumuyla uyumlu, sade ve tekrarsız deployment dokü
 ### Teknik Kararlar
 
 - Kalıcı deployment dokümantasyonu yalnızca gerçekleşen, doğrulanmış adımları yansıtmalı; geçici plan/checklist artıklarıyla çakışmamalıdır.
+- İlk kurulumda `aws_ecs_task_definition.api` ve `aws_ecs_service.api` lokal CLI üzerinden `terragrunt apply` ile oluşturulur; sonraki uygulama release'leri Terraform yerine GitHub Actions (`github_deployment` rolü) üzerinden doğrudan ECS API'siyle (`RegisterTaskDefinition` + `UpdateService`) güncellenir. `ignore_changes = [task_definition, desired_count]` nedeniyle altyapı/env kaynaklı task definition değişikliklerinin servis üzerinde devreye alınması için sonraki CI/CD release'i veya kontrollü `ecs:UpdateService` gerektiği açıkça belirtilir.
 - `docs/deployment/postgresql/README.md` için nihai karar (koruma, yeni genel bir `.md` dosyasına referans verme veya silme) tüm deployment dokümantasyon yapısı birlikte değerlendirilerek verilir.
 
 ### Eylem Planı

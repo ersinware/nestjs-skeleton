@@ -39,7 +39,7 @@ data "aws_ecr_image" "fluent_bit" {
 }
 
 resource "aws_ecs_task_definition" "api" {
-  family                   = "${var.project}-${var.environment}-api"
+  family                   = "${local.name_prefix}-api"
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
   cpu                      = "1024"
@@ -63,6 +63,7 @@ resource "aws_ecs_task_definition" "api" {
 
       linuxParameters = {
         capabilities = {
+          add  = []
           drop = ["ALL"]
         }
       }
@@ -111,6 +112,7 @@ resource "aws_ecs_task_definition" "api" {
 
       linuxParameters = {
         capabilities = {
+          add  = []
           drop = ["ALL"]
         }
       }
@@ -158,6 +160,7 @@ resource "aws_ecs_task_definition" "api" {
 
       linuxParameters = {
         capabilities = {
+          add  = []
           drop = ["ALL"]
         }
       }
@@ -182,10 +185,10 @@ resource "aws_ecs_task_definition" "api" {
 
       healthCheck = {
         command     = ["CMD-SHELL", "wget -q --tries=1 --spider http://127.0.0.1:${var.api_env.PORT}/api/health/live || exit 1"]
-        interval    = 30
+        interval    = 20
         timeout     = 10
-        retries     = 3
-        startPeriod = 5
+        retries     = 2
+        startPeriod = 30
       }
 
       environment = local.api_env_normalized

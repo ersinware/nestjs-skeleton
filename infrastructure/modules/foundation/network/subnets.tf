@@ -13,7 +13,7 @@ resource "aws_subnet" "alb" {
   map_public_ip_on_launch = false
 
   tags = {
-    Name = "${local.name_prefix}-alb-subnet-${each.key}"
+    Name = "${var.alb_subnet_name_prefix}-${each.key}"
   }
 }
 
@@ -32,7 +32,7 @@ resource "aws_subnet" "ecs" {
   map_public_ip_on_launch = false
 
   tags = {
-    Name = "${local.name_prefix}-ecs-subnet-${each.key}"
+    Name = "${var.ecs_subnet_name_prefix}-${each.key}"
   }
 }
 

@@ -65,17 +65,21 @@ inputs = {
   aws_region = include.root.locals.aws_region
 
   # Network
-  vpc_name                   = include.root.locals.vpc_name
-  vpc_cidr                   = "10.0.0.0/16"
-  availability_zones         = ["eu-north-1a", "eu-north-1b", "eu-north-1c"]
-  alb_subnet_cidrs           = ["10.0.0.0/24", "10.0.1.0/24", "10.0.2.0/24"]
-  ecs_subnet_cidrs           = ["10.0.16.0/24", "10.0.17.0/24", "10.0.18.0/24"]
-  data_subnet_name_prefix    = include.root.locals.data_subnet_name_prefix
-  data_subnet_cidrs          = ["10.0.32.0/24", "10.0.33.0/24", "10.0.34.0/24"]
-  valkey_security_group_name = include.root.locals.valkey_security_group_name
-  app_port                   = include.root.locals.api_env.PORT
-  postgres_port              = 5432
-  valkey_port                = include.root.locals.valkey_port
+  vpc_name                    = include.root.locals.vpc_name
+  vpc_cidr                    = "10.0.0.0/16"
+  availability_zones          = ["eu-north-1a", "eu-north-1b", "eu-north-1c"]
+  alb_subnet_name_prefix      = include.root.locals.alb_subnet_name_prefix
+  alb_subnet_cidrs            = ["10.0.0.0/24", "10.0.1.0/24", "10.0.2.0/24"]
+  ecs_subnet_name_prefix      = include.root.locals.ecs_subnet_name_prefix
+  ecs_subnet_cidrs            = ["10.0.16.0/24", "10.0.17.0/24", "10.0.18.0/24"]
+  data_subnet_name_prefix     = include.root.locals.data_subnet_name_prefix
+  data_subnet_cidrs           = ["10.0.32.0/24", "10.0.33.0/24", "10.0.34.0/24"]
+  alb_security_group_name     = include.root.locals.alb_security_group_name
+  ecs_api_security_group_name = include.root.locals.ecs_api_security_group_name
+  valkey_security_group_name  = include.root.locals.valkey_security_group_name
+  app_port                    = include.root.locals.api_env.PORT
+  postgres_port               = 5432
+  valkey_port                 = include.root.locals.valkey_port
 
   # Secrets & IAM
   ecs_execution_role_name           = include.root.locals.ecs_execution_role_name

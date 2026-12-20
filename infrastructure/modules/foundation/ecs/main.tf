@@ -82,6 +82,7 @@ resource "aws_ecs_task_definition" "migration" {
 
       linuxParameters = {
         capabilities = {
+          add  = []
           drop = ["ALL"]
         }
       }
@@ -128,6 +129,7 @@ resource "aws_ecs_task_definition" "migration" {
 
       linuxParameters = {
         capabilities = {
+          add  = []
           drop = ["ALL"]
         }
       }

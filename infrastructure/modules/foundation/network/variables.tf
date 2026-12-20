@@ -69,6 +69,16 @@ variable "availability_zones" {
   }
 }
 
+variable "alb_subnet_name_prefix" {
+  description = "Name tag prefix for Internal ALB subnets shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.alb_subnet_name_prefix)) > 0
+    error_message = "alb_subnet_name_prefix must be a non-empty string."
+  }
+}
+
 variable "alb_subnet_cidrs" {
   description = "Three distinct IPv4 CIDR blocks for the Internal ALB subnets, aligned with availability_zones."
   type        = list(string)
@@ -80,6 +90,16 @@ variable "alb_subnet_cidrs" {
       alltrue([for cidr in var.alb_subnet_cidrs : can(cidrnetmask(cidr))])
     )
     error_message = "alb_subnet_cidrs must contain 3 distinct valid IPv4 CIDR blocks."
+  }
+}
+
+variable "ecs_subnet_name_prefix" {
+  description = "Name tag prefix for private ECS subnets shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_subnet_name_prefix)) > 0
+    error_message = "ecs_subnet_name_prefix must be a non-empty string."
   }
 }
 
@@ -122,6 +142,26 @@ variable "data_subnet_cidrs" {
 }
 
 # Security Groups & Ports
+variable "alb_security_group_name" {
+  description = "Name of the Internal ALB security group shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.alb_security_group_name)) > 0
+    error_message = "alb_security_group_name must be a non-empty string."
+  }
+}
+
+variable "ecs_api_security_group_name" {
+  description = "Name of the ECS API tasks security group shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_api_security_group_name)) > 0
+    error_message = "ecs_api_security_group_name must be a non-empty string."
+  }
+}
+
 variable "valkey_security_group_name" {
   description = "Name of the ElastiCache for Valkey security group shared across layers."
   type        = string

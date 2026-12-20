@@ -13,10 +13,14 @@ locals {
   state_bucket = "${local.name_prefix}-tfstate-${local.aws_account_id}"
 
   # Network
-  vpc_name                   = "${local.name_prefix}-vpc"
-  data_subnet_name_prefix    = "${local.name_prefix}-data-subnet"
-  valkey_security_group_name = "${local.name_prefix}-valkey-sg"
-  valkey_port                = local.api_env_config.valkey_port
+  vpc_name                    = "${local.name_prefix}-vpc"
+  alb_subnet_name_prefix      = "${local.name_prefix}-alb-subnet"
+  ecs_subnet_name_prefix      = "${local.name_prefix}-ecs-subnet"
+  data_subnet_name_prefix     = "${local.name_prefix}-data-subnet"
+  alb_security_group_name     = "${local.name_prefix}-alb-sg"
+  ecs_api_security_group_name = "${local.name_prefix}-ecs-api-sg"
+  valkey_security_group_name  = "${local.name_prefix}-valkey-sg"
+  valkey_port                 = local.api_env_config.valkey_port
 
   # ECR
   ecr_repository_name = "${local.name_prefix}-release"

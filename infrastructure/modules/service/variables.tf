@@ -30,6 +30,26 @@ variable "vpc_name" {
   }
 }
 
+variable "alb_subnet_name_prefix" {
+  description = "Name tag prefix for Internal ALB subnets shared with foundation."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.alb_subnet_name_prefix)) > 0
+    error_message = "alb_subnet_name_prefix must be a non-empty string."
+  }
+}
+
+variable "ecs_subnet_name_prefix" {
+  description = "Name tag prefix for private ECS subnets shared with foundation."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_subnet_name_prefix)) > 0
+    error_message = "ecs_subnet_name_prefix must be a non-empty string."
+  }
+}
+
 variable "data_subnet_name_prefix" {
   description = "Name tag prefix for isolated data subnets shared with foundation."
   type        = string
@@ -40,6 +60,26 @@ variable "data_subnet_name_prefix" {
   }
 }
 
+variable "alb_security_group_name" {
+  description = "Name of the Internal ALB security group shared with foundation."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.alb_security_group_name)) > 0
+    error_message = "alb_security_group_name must be a non-empty string."
+  }
+}
+
+variable "ecs_api_security_group_name" {
+  description = "Name of the ECS API tasks security group shared with foundation."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_api_security_group_name)) > 0
+    error_message = "ecs_api_security_group_name must be a non-empty string."
+  }
+}
+
 variable "valkey_security_group_name" {
   description = "Name of the ElastiCache for Valkey security group shared with foundation."
   type        = string
@@ -47,6 +87,16 @@ variable "valkey_security_group_name" {
   validation {
     condition     = length(trimspace(var.valkey_security_group_name)) > 0
     error_message = "valkey_security_group_name must be a non-empty string."
+  }
+}
+
+variable "ecs_cluster_name" {
+  description = "Name of the ECS cluster shared with foundation."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_cluster_name))
+    error_message = "ecs_cluster_name must be 1 to 255 letters, numbers, underscores, or hyphens."
   }
 }
 

@@ -10,16 +10,20 @@ module "network" {
   vpc_name                = var.vpc_name
   vpc_cidr                = var.vpc_cidr
   availability_zones      = var.availability_zones
+  alb_subnet_name_prefix  = var.alb_subnet_name_prefix
   alb_subnet_cidrs        = var.alb_subnet_cidrs
+  ecs_subnet_name_prefix  = var.ecs_subnet_name_prefix
   ecs_subnet_cidrs        = var.ecs_subnet_cidrs
   data_subnet_name_prefix = var.data_subnet_name_prefix
   data_subnet_cidrs       = var.data_subnet_cidrs
 
   # Security Groups & Ports
-  valkey_security_group_name = var.valkey_security_group_name
-  app_port                   = var.app_port
-  postgres_port              = var.postgres_port
-  valkey_port                = var.valkey_port
+  alb_security_group_name     = var.alb_security_group_name
+  ecs_api_security_group_name = var.ecs_api_security_group_name
+  valkey_security_group_name  = var.valkey_security_group_name
+  app_port                    = var.app_port
+  postgres_port               = var.postgres_port
+  valkey_port                 = var.valkey_port
 }
 
 module "secrets_iam" {

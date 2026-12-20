@@ -35,9 +35,19 @@ variable "availability_zones" {
   type        = list(string)
 }
 
+variable "alb_subnet_name_prefix" {
+  description = "Name tag prefix for Internal ALB subnets shared across layers."
+  type        = string
+}
+
 variable "alb_subnet_cidrs" {
   description = "Three distinct IPv4 CIDR blocks for the Internal ALB subnets, aligned with availability_zones."
   type        = list(string)
+}
+
+variable "ecs_subnet_name_prefix" {
+  description = "Name tag prefix for private ECS subnets shared across layers."
+  type        = string
 }
 
 variable "ecs_subnet_cidrs" {
@@ -53,6 +63,16 @@ variable "data_subnet_name_prefix" {
 variable "data_subnet_cidrs" {
   description = "Three distinct IPv4 CIDR blocks for the Isolated Data subnets, aligned with availability_zones."
   type        = list(string)
+}
+
+variable "alb_security_group_name" {
+  description = "Name of the Internal ALB security group shared across layers."
+  type        = string
+}
+
+variable "ecs_api_security_group_name" {
+  description = "Name of the ECS API tasks security group shared across layers."
+  type        = string
 }
 
 variable "valkey_security_group_name" {
