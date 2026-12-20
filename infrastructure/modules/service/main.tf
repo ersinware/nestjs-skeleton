@@ -13,9 +13,9 @@ module "valkey" {
   engine_version         = var.valkey_engine_version
   parameter_group_family = var.valkey_parameter_group_family
   node_type              = var.valkey_node_type
-  port                   = var.valkey_port
 
   # Stores
+  port   = var.valkey_port
   stores = var.valkey_stores
 }
 
@@ -30,4 +30,33 @@ module "storage" {
   # Access & CORS
   ecs_runtime_role_name = data.aws_iam_role.ecs_runtime.name
   cors_allowed_origins  = var.asset_cors_allowed_origins
+}
+
+module "ecs" {
+  source = "./ecs"
+
+  # Core
+  project     = var.project
+  environment = var.environment
+  aws_region  = var.aws_region
+
+  # IAM Roles
+  execution_role_arn = data.aws_iam_role.ecs_execution.arn
+  task_role_arn      = data.aws_iam_role.ecs_runtime.arn
+
+  # Container Images
+  ecr_repository_name        = data.aws_ecr_repository.release.name
+  ecr_repository_url         = data.aws_ecr_repository.release.repository_url
+  publish_images_script_path = var.publish_images_script_path
+  release_sha                = var.release_sha
+
+  # Infrastructure Endpoints
+  redis_cache_host      = module.valkey.stores["cache"].primary_endpoint_address
+  redis_session_host    = module.valkey.stores["session"].primary_endpoint_address
+  redis_rate_limit_host = module.valkey.stores["rate_limit"].primary_endpoint_address
+  storage_bucket        = module.storage.bucket_name
+
+  # Application Runtime
+  ssm_parameter_arns = var.ssm_parameter_arns
+  api_env            = var.api_env
 }

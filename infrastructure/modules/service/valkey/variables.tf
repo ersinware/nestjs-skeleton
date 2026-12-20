@@ -75,9 +75,11 @@ variable "node_type" {
   }
 }
 
+# Stores
 variable "port" {
-  description = "TCP port on which the ElastiCache for Valkey replication groups accept connections."
+  description = "TCP port shared by all Valkey replication groups."
   type        = number
+  nullable    = false
 
   validation {
     condition     = var.port >= 1 && var.port <= 65535 && floor(var.port) == var.port
@@ -85,7 +87,6 @@ variable "port" {
   }
 }
 
-# Stores
 variable "stores" {
   description = "Map of independent Valkey replication groups and their eviction, backup, and maintenance settings."
   type = map(object({

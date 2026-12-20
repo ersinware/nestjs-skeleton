@@ -26,23 +26,23 @@ module "secrets_iam" {
   source = "./secrets-iam"
 
   # Core
-  account     = var.account
   project     = var.project
   environment = var.environment
-  aws_region  = var.aws_region
 
   # IAM Roles
   ecs_execution_role_name           = var.ecs_execution_role_name
   ecs_migration_execution_role_name = var.ecs_migration_execution_role_name
   cloudshell_operator_role_name     = var.cloudshell_operator_role_name
+
+  # SSM Parameters
+  ssm_parameter_arns = var.ssm_parameter_arns
 }
 
 module "ecr" {
   source = "./ecr"
 
-  # Core
-  project     = var.project
-  environment = var.environment
+  # Repository
+  repository_name = var.ecr_repository_name
 
   # Lifecycle
   ecr_untagged_retention_days  = var.ecr_untagged_retention_days
@@ -93,7 +93,7 @@ module "rds" {
   # Credentials
   database_name              = var.db_name
   master_username            = var.db_master_username
-  master_password_ssm_arn    = module.secrets_iam.ssm_parameter_arns.db_master_password
+  master_password_ssm_arn    = var.ssm_parameter_arns.db_master_password
   master_password_wo_version = var.db_master_password_wo_version
 
   # Backup & Maintenance
@@ -106,9 +106,9 @@ module "ecs" {
   source = "./ecs"
 
   # Core
-  project     = var.project
-  environment = var.environment
-  aws_region  = var.aws_region
+  otel_service_name = var.otel_service_name
+  environment       = var.environment
+  aws_region        = var.aws_region
 
   # Cluster
   cluster_name = var.ecs_cluster_name
@@ -125,8 +125,8 @@ module "ecs" {
 
   # Migration Task
   migration_task_family    = var.ecs_migration_task_family
-  migration_db_url_ssm_arn = module.secrets_iam.ssm_parameter_arns.db_migration_url
-  loki_host_ssm_arn        = module.secrets_iam.ssm_parameter_arns.observability_loki_host
-  loki_instance_id_ssm_arn = module.secrets_iam.ssm_parameter_arns.observability_loki_instance_id
-  loki_token_ssm_arn       = module.secrets_iam.ssm_parameter_arns.observability_loki_token
+  migration_db_url_ssm_arn = var.ssm_parameter_arns.db_migration_url
+  loki_host_ssm_arn        = var.ssm_parameter_arns.observability_loki_host
+  loki_instance_id_ssm_arn = var.ssm_parameter_arns.observability_loki_instance_id
+  loki_token_ssm_arn       = var.ssm_parameter_arns.observability_loki_token
 }

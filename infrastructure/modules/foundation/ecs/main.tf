@@ -97,7 +97,7 @@ resource "aws_ecs_task_definition" "migration" {
       environment = [
         {
           name  = "OTEL_SERVICE_NAME"
-          value = var.project
+          value = var.otel_service_name
         },
         {
           name  = "DEPLOYMENT_ENVIRONMENT_NAME"

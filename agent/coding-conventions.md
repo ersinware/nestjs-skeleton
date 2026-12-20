@@ -45,13 +45,16 @@
 
 ## Terraform & Terragrunt
 
-- Place values by ownership and scope (never hardcode or commit account IDs, account-specific ARNs, or real local value files):
-    - `env.local.hcl` (gitignored + tracked `*.example`): environment-wide account/region identity shared across all layers (`environment`, `aws_account_id`, `aws_region`).
-    - `<layer>/local.hcl` (gitignored + tracked `*.example`): layer-specific sensitive or externally overridden operator values; read once per unit via `local_vars = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl")` and reference `local.local_vars.locals.<key>`.
-    - `infrastructure/root.hcl` (`locals`): project-wide constants shared across 2+ layers (`project`, shared resource names, name prefixes, and ports); never duplicate them across layers or place single-layer values in `root.hcl`.
-    - `<layer>/terragrunt.hcl` (`inputs`): non-sensitive environment-specific settings and wiring from `root.hcl`, `env.local.hcl`, and `local.hcl`; pass only inputs declared by the target module.
-    - Runtime environment variables (`get_env`): only dynamic deploy/invocation-time inputs (e.g., `RELEASE_SHA`, `AWS_PROFILE`), never static infrastructure configuration.
-- Reserve Terraform `variable` blocks for external inputs and caller-chosen settings; never declare unused variables (including `account` or `environment` when unused by a module) or variables for fixed structural constants that never vary. Required variables omit `default` and enforce strict `validation`; only genuinely optional variables use `default = null`. Propagate `sensitive = true` throughout the module chain for sensitive inputs.
+- Place values by ownership and scope (never hardcode or commit account IDs, account-specific ARNs, or real local value files; pair every gitignored `*.local.hcl` / `local.hcl` with a tracked `*.example`):
+    - `env.local.hcl`: environment-wide local or sensitive values shared across all layers.
+    - `<layer>/local.hcl`: layer-specific sensitive or operator-overridden values.
+    - `api-env.hcl`: static non-secret API runtime env map keyed by exact `EnvironmentVariables` names; pass as one typed `api_env` `object` variable (secrets stay in SSM, dynamic endpoints in Terraform) and keep all `REDIS_*_PORT` values aligned with the shared Valkey security-group port.
+    - `infrastructure/ssm-parameters.json`: single source of truth for SSM parameter keys and path suffixes; never duplicate SSM paths across HCL or scripts.
+    - `infrastructure/root.hcl` (`locals`): constants shared across 2+ layers only; never duplicate them across layers or place single-layer values in `root.hcl`.
+    - `<layer>/terragrunt.hcl` (`inputs`): non-sensitive layer settings and wiring; pass only inputs declared by the target module.
+    - `get_env`: dynamic deploy/invocation-time inputs only, never static infrastructure configuration.
+- Reserve Terraform `variable` blocks for external inputs and caller-chosen settings; omit unused variables and fixed structural constants. Required variables omit `default` and enforce strict `validation` in the owning module (do not duplicate pass-through validations in root composition layers); only genuinely optional variables use `default = null`. Propagate `sensitive = true` throughout the module chain for sensitive inputs.
+- Declare Terraform `output` blocks only when actively consumed by a parent module, Terragrunt hook, or automation script; omit speculative outputs and unused `outputs.tf` files until needed.
 - Use `locals` for derived internal values and values that must change together across 2+ sites (at the top of the consuming file for single-file use, or in `locals.tf` for multi-file use). Inline single-use expressions and fixed structural literals even when repeated, and keep independently changing settings separate even when their current values match.
 - Group and order Terragrunt `inputs`, `locals`, Terraform `variables.tf`, `outputs.tf`, and `module` call arguments by domain/submodule rather than by value source: place shared identity inputs first (`account`, `project`, `environment`, `aws_region`), separate logical groups with a blank line and a short `# <Group>` comment, and mirror the same order across `<layer>/terragrunt.hcl`, root `variables.tf`, `main.tf` module calls, submodule `variables.tf`, and `outputs.tf`.
 - Name AWS resources `<project>-<environment>-<resource>` and keep generated provider `default_tags` limited to `Project` and `Environment`.

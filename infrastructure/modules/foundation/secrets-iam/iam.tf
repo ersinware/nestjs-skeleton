@@ -25,22 +25,22 @@ data "aws_iam_policy_document" "ecs_execution_ssm_permissions_policy" {
       "ssm:GetParameters",
     ]
     resources = [
-      local.ssm_parameter_arns.db_runtime_url,
-      local.ssm_parameter_arns.db_replica_url,
-      local.ssm_parameter_arns.app_hashing_key,
-      local.ssm_parameter_arns.app_jwt_access_secret,
-      local.ssm_parameter_arns.app_jwt_refresh_secret,
-      local.ssm_parameter_arns.app_jwt_invite_secret,
-      local.ssm_parameter_arns.app_jwt_activation_secret,
-      local.ssm_parameter_arns.app_jwt_upload_secret,
-      local.ssm_parameter_arns.app_jwt_email_confirm_secret,
-      local.ssm_parameter_arns.app_email_api_key,
-      local.ssm_parameter_arns.app_sentry_dsn,
-      local.ssm_parameter_arns.observability_loki_token,
-      local.ssm_parameter_arns.observability_loki_host,
-      local.ssm_parameter_arns.observability_loki_instance_id,
-      local.ssm_parameter_arns.observability_otlp_headers,
-      local.ssm_parameter_arns.observability_otlp_endpoint,
+      var.ssm_parameter_arns.db_runtime_url,
+      var.ssm_parameter_arns.db_replica_url,
+      var.ssm_parameter_arns.app_hashing_key,
+      var.ssm_parameter_arns.app_jwt_access_secret,
+      var.ssm_parameter_arns.app_jwt_refresh_secret,
+      var.ssm_parameter_arns.app_jwt_invite_secret,
+      var.ssm_parameter_arns.app_jwt_activation_secret,
+      var.ssm_parameter_arns.app_jwt_upload_secret,
+      var.ssm_parameter_arns.app_jwt_email_confirm_secret,
+      var.ssm_parameter_arns.app_email_api_key,
+      var.ssm_parameter_arns.app_sentry_dsn,
+      var.ssm_parameter_arns.observability_loki_token,
+      var.ssm_parameter_arns.observability_loki_host,
+      var.ssm_parameter_arns.observability_loki_instance_id,
+      var.ssm_parameter_arns.observability_otlp_headers,
+      var.ssm_parameter_arns.observability_otlp_endpoint,
     ]
   }
 }
@@ -61,10 +61,10 @@ data "aws_iam_policy_document" "ecs_migration_execution_ssm_permissions_policy" 
       "ssm:GetParameters",
     ]
     resources = [
-      local.ssm_parameter_arns.db_migration_url,
-      local.ssm_parameter_arns.observability_loki_token,
-      local.ssm_parameter_arns.observability_loki_host,
-      local.ssm_parameter_arns.observability_loki_instance_id,
+      var.ssm_parameter_arns.db_migration_url,
+      var.ssm_parameter_arns.observability_loki_token,
+      var.ssm_parameter_arns.observability_loki_host,
+      var.ssm_parameter_arns.observability_loki_instance_id,
     ]
   }
 }
@@ -85,10 +85,10 @@ data "aws_iam_policy_document" "cloudshell_operator_ssm_permissions_policy" {
       "ssm:GetParameters",
     ]
     resources = [
-      local.ssm_parameter_arns.db_master_password,
-      local.ssm_parameter_arns.db_migration_url,
-      local.ssm_parameter_arns.db_runtime_url,
-      local.ssm_parameter_arns.db_replica_url,
+      var.ssm_parameter_arns.db_master_password,
+      var.ssm_parameter_arns.db_migration_url,
+      var.ssm_parameter_arns.db_runtime_url,
+      var.ssm_parameter_arns.db_replica_url,
     ]
   }
 }

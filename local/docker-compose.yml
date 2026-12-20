@@ -103,6 +103,10 @@ services:
             - ./local/.env
         environment:
             OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:?}
+            # Local SeaweedFS endpoint and static dev credentials; omitted on AWS (IAM Task Role + S3).
+            STORAGE_ENDPOINT: http://storage.localhost:8333
+            AWS_ACCESS_KEY_ID: local-development
+            AWS_SECRET_ACCESS_KEY: local-development-secret
         # npm scripts set the Compose project directory to the repository root.
         build:
             context: .

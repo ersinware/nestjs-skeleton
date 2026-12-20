@@ -1,6 +1,6 @@
 # Release Container Image Repository
 resource "aws_ecr_repository" "release" {
-  name                 = "${var.project}-${var.environment}-release"
+  name                 = var.repository_name
   image_tag_mutability = "IMMUTABLE"
   force_delete         = false
 

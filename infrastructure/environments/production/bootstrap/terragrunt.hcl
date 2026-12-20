@@ -4,7 +4,7 @@ include "root" {
 }
 
 locals {
-  local_vars = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl")
+  env = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl").locals
 }
 
 terraform {
@@ -19,7 +19,7 @@ inputs = {
   tfstate_bucket_name = include.root.locals.state_bucket
 
   # GitHub OIDC
-  github_repository  = "ersinware/nestjs-skeleton"
+  github_repository  = local.env.github_repository
   github_environment = include.root.locals.environment
 
   # ECS Task Roles
@@ -34,5 +34,5 @@ inputs = {
 
   # CloudShell Operator
   cloudshell_operator_role_name      = include.root.locals.cloudshell_operator_role_name
-  cloudshell_operator_principal_arns = local.local_vars.locals.cloudshell_operator_principal_arns
+  cloudshell_operator_principal_arns = local.env.cloudshell_operator_principal_arns
 }

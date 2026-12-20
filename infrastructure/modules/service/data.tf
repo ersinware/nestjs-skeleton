@@ -42,6 +42,14 @@ data "aws_security_group" "valkey" {
   name   = var.valkey_security_group_name
 }
 
+data "aws_iam_role" "ecs_execution" {
+  name = var.ecs_execution_role_name
+}
+
 data "aws_iam_role" "ecs_runtime" {
   name = var.ecs_runtime_role_name
+}
+
+data "aws_ecr_repository" "release" {
+  name = var.ecr_repository_name
 }

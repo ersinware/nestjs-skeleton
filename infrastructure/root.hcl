@@ -1,10 +1,12 @@
 locals {
   # Core
   project        = "nestjs-skeleton"
-  env_vars       = read_terragrunt_config(find_in_parent_folders("env.local.hcl"))
-  environment    = local.env_vars.locals.environment
-  aws_account_id = local.env_vars.locals.aws_account_id
-  aws_region     = local.env_vars.locals.aws_region
+  env            = read_terragrunt_config(find_in_parent_folders("env.local.hcl")).locals
+  api_env_config = read_terragrunt_config(find_in_parent_folders("api-env.hcl")).locals
+  api_env        = local.api_env_config.api_env
+  environment    = local.api_env.NODE_ENV
+  aws_account_id = local.env.aws_account_id
+  aws_region     = local.env.aws_region
   name_prefix    = "${local.project}-${local.environment}"
 
   # Terraform State
@@ -14,7 +16,10 @@ locals {
   vpc_name                   = "${local.name_prefix}-vpc"
   data_subnet_name_prefix    = "${local.name_prefix}-data-subnet"
   valkey_security_group_name = "${local.name_prefix}-valkey-sg"
-  valkey_port                = 6379
+  valkey_port                = local.api_env_config.valkey_port
+
+  # ECR
+  ecr_repository_name = "${local.name_prefix}-release"
 
   # IAM
   ecs_execution_role_name           = "${local.name_prefix}-ecs-execution-role"
@@ -26,6 +31,12 @@ locals {
   # ECS
   ecs_cluster_name          = "${local.name_prefix}-cluster"
   ecs_migration_task_family = "${local.name_prefix}-migration"
+
+  # SSM Parameters
+  ssm_parameter_arns = {
+    for key, suffix in jsondecode(file("${get_parent_terragrunt_dir("root")}/ssm-parameters.json")) :
+    key => "arn:aws:ssm:${local.aws_region}:${local.aws_account_id}:parameter/${local.project}/${local.environment}/${suffix}"
+  }
 }
 
 remote_state {

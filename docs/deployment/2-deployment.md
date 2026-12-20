@@ -542,10 +542,11 @@ DDL yetkisini API runtime'ından ayırmak, ilk şema ve izin kurulumunu kontroll
 - [x] **4. [AWS]** İlk kurulumda CloudShell VPC oturumu (NAT erişimli private subnet ve operatör security group'u ile) açıp `psql` ile RDS writer'a bağlanarak [01-before-migration.sql](postgresql/01-before-migration.sql) ve `\password` atamalarını, ECS Migration task'ı sonrası ise [02-after-migration.sql](postgresql/02-after-migration.sql) dosyasını çalıştır.
     - **Doğrulama:** CloudShell `psql` üzerinde `app_runtime` ve `app_replica` rollerinin kendi izinli nesnelerine bağlanabildiğini ve runtime'ın DDL yetkisi olmadığını doğrula. İlk ECS Migration task'ının exit code `0` ile tamamlandığını doğrula.
     - **Yapılanlar:** Grafana Cloud Loki SSM parametreleri (`observability/loki-host`, `loki-instance-id`, `loki-token`) `eu-north-1` SSM Parameter Store'da oluşturularak `POST /loki/api/v1/push` (`HTTP 204`) ile canlı doğrulandı. CloudShell VPC oturumunda (`psql 16.16`, private ECS subnet + `cloudshell-operator-sg`) `rds_admin` ile `01-before-migration.sql` çalıştırıldı (`COMMIT`), `scram-sha-256` ile `app_migration`, `app_runtime` ve `app_replica` parolaları SSM URL'leriyle eşleştirildi ve 3 rolün canlı bağlantısı doğrulandı. Ardından `nestjs-skeleton-production-migration:1` task'ı private ECS subnet'leri (`assignPublicIp=DISABLED`) ve `ecs-migration-sg` ile çalıştırıldı (`lastStatus = STOPPED`, `migration` `exitCode = 0`, `fluent-bit` `exitCode = 0`; loglar Grafana Cloud Loki'de doğrulandı). Son olarak CloudShell VPC `psql`'de `02-after-migration.sql` çalıştırıldı (`COMMIT`); `app_runtime` (writer) üzerinde `admin.admin` (`0` satır) ve `pgboss.queue` (`21` queue) sorguları başarılı olup `CREATE TABLE` (`permission denied for schema admin`) reddedildi; `app_replica` (reader) üzerinde `admin.admin` (`password IS NOT NULL`), `"user"."user"` ve `audit.audit` okumaları başarılı olup `UPDATE` (`cannot execute UPDATE in a read-only transaction`) reddedildi.
+    - **Kalanlar:** Mola için `module.rds` geçici olarak silindiğinden, `foundation apply` ile RDS yeniden ayağa kaldırıldıktan sonra sıfır veritabanı üzerinde `01-before-migration.sql` → `\password` atamaları → ECS Migration task'ı → `02-after-migration.sql` adımları tekrar çalıştırılacaktır.
 
 ---
 
-### [ ] 3.3. ECS task template ve kaynak yönetimi
+### [x] 3.3. ECS task template ve kaynak yönetimi
 
 #### Ön Koşul
 
@@ -593,7 +594,7 @@ Ortak task belleğini sidecar'larla çakışmadan yönetmek ve autoscaling / rol
 | Environment variable         | Değer |
 | ---------------------------- | ----: |
 | `DATABASE_POOL_SIZE`         |    10 |
-| `DATABASE_REPLICA_POOL_SIZE` |    10 |
+| `DATABASE_REPLICA_POOL_SIZE` |    15 |
 | `JOB_QUEUE_POOL_SIZE`        |    15 |
 | `DATABASE_CONNECT_TIMEOUT`   |    2s |
 | `DATABASE_STATEMENT_TIMEOUT` |    4s |
@@ -605,28 +606,30 @@ Ortak task belleğini sidecar'larla çakışmadan yönetmek ve autoscaling / rol
 
 ##### Database connection budget
 
-- Task başına writer pool üst sınırı 25 (primary 10 + job queue 15), reader pool üst sınırı 10.
+- Task başına writer pool üst sınırı 25 (primary 10 + job queue 15), reader pool üst sınırı 15.
 
 | Senaryo                  | Task | Writer | Reader toplamı |
 | ------------------------ | ---: | -----: | -------------: |
-| Normal çalışma           |    2 |     50 |             20 |
-| Maksimum autoscaling     |    3 |     75 |             30 |
-| Normal rolling release   |    3 |     75 |             30 |
-| Maksimum rolling release |    4 |    100 |             40 |
+| Normal çalışma           |    2 |     50 |             30 |
+| Maksimum autoscaling     |    3 |     75 |             45 |
+| Normal rolling release   |    3 |     75 |             45 |
+| Maksimum rolling release |    4 |    100 |             60 |
 
 - Bunlar teorik application pool üst sınırlarıdır, kesin toplam DB bağlantı sayısı değildir. Migration, yönetim, AWS/sistem ve ayrılmış bağlantıları, kapanan task'ların bağlantılarını ve bağlantıların reader'lar arasında dengesiz dağılımını ayrıca hesaba kat. Tek reader kalması durumunda reader bütçesini karşıla.
 - Production trafiğini açmadan writer ve reader'larda gerçek `max_connections`, `reserved_connections` ve `superuser_reserved_connections` değerleri ile kullanılabilir kapasiteyi doğrula. Yetersizlik halinde kapasite veya pool değişikliği için onay al. Pool saturation ve kaynak baskısını [Post-Deployment Plan](3-post-deployment.md) kapsamında ölç.
 
 #### Eylem Planı
 
-- [ ] **1. [Proje]** `infrastructure/environments/production/service/` içindeki API ECS task definition template'inde `cpu: 1024`, `memory: 2048`, 870/77/77 CPU dağılımını, sidecar 256 MiB hard limitlerini, NestJS/OTel bellek değişkenlerini (`GOMEMLIMIT=160MiB` Dockerfile'dan çıkarıldığı için OTel Collector container `environment` listesine açıkça eklenir) ve yukarıdaki tüm DB pool environment variable'larını tanımla (`memoryReservation` ve NestJS hard `memory` tanımlama).
+- [x] **1. [Proje]** `infrastructure/environments/production/service/` içindeki API ECS task definition template'inde `cpu: 1024`, `memory: 2048`, 870/77/77 CPU dağılımını, sidecar 256 MiB hard limitlerini, NestJS/OTel bellek değişkenlerini (`GOMEMLIMIT=160MiB` Dockerfile'dan çıkarıldığı için OTel Collector container `environment` listesine açıkça eklenir) ve yukarıdaki tüm DB pool environment variable'larını tanımla (`memoryReservation` ve NestJS hard `memory` tanımlama).
     - **Doğrulama:** `terragrunt --working-dir infrastructure/environments/production/service validate` çıktısında task definition parametrelerinin ve tüm environment variable değerlerinin tablolarla birebir eşleştiğini doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **2. [AWS]** Task definition kaydı sırasında ECS API'nin 870/77/77 CPU dağılımını kabul ettiğini doğrula (reddederse değişiklik için onay al).
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [AWS]** Production trafiğini açmadan önce CloudShell `psql` üzerinden writer ve reader instance'larda gerçek `max_connections`, `reserved_connections` ve `superuser_reserved_connections` değerlerini sorgulayıp 4 task'lık maksimum rolling release bütçesiyle (100 writer / 40 reader + sistem/migration/operatör bağlantıları) uyumluluğunu doğrula.
+    - **Yapılanlar:** `infrastructure/modules/service/ecs/` (`main.tf`, `api-env.tf`, `variables.tf`) oluşturuldu; statik non-secret API ortam değişkenleri `infrastructure/environments/production/api-env.hcl` içinde, SSM parametre yolları ise `infrastructure/ssm-parameters.json` tek kaynağında toplandı. `api` (`cpu: 870`, hard `memory` yok, `1000:1000`, `/api/health/live` liveness `healthCheck`), `otel-collector` (`cpu: 77`, `memory: 256`, `10001:10001`, `GOMEMLIMIT=160MiB`) ve `fluent-bit` (`cpu: 77`, `memory: 256`, `10002:10002`, FireLens) container'ları `capabilities.drop = ["ALL"]` ve immutable `@sha256:...` digest'leriyle tanımlandı; `env.validation.ts` içindeki tüm zorunlu alanlar (`INITIAL_ROOT_EMAIL` dahil), replica alanları ve `NODE_OPTIONS=--max-old-space-size=768` eksiksiz eşlendi (`JOB_QUEUE_DLQ_MONITOR_ENABLED="false"`). `terraform fmt -check`, `terragrunt hcl fmt --check`, üç katman (`bootstrap`/`foundation`/`service`) `validate`, `provision-ssm-secrets.spec.ts` (`19/19`) ve `check-plan-guards.mjs` doğrulandı.
+    - **Kalanlar:** Çok replikalı production servisinde DLQ metrik çiftlenmesini önlemek için `JOB_QUEUE_DLQ_MONITOR_ENABLED="false"` ayarlandı; ileride production DLQ izlemesi için tek replikalı ayrı monitor task'ı veya PostgreSQL advisory lock tabanlı leader-election değerlendirilecektir.
+- [x] **2. [AWS]** Task definition kaydı sırasında ECS API'nin 870/77/77 CPU dağılımını kabul ettiğini doğrula (reddederse değişiklik için onay al).
+    - **Yapılanlar:** `service apply` ile `api`, `otel-collector` ve `fluent-bit` ARM64 imajları ECR'a push edilip `nestjs-skeleton-production-api:1` kaydedildi. `aws ecs describe-task-definition --task-definition nestjs-skeleton-production-api --region eu-north-1` çıktısında `status: "ACTIVE"`, `cpu: "1024"`, `memory: "2048"`, `LINUX/ARM64`, `870/77/77` CPU dağılımı, `256` MiB sidecar bellek limitleri, NestJS hard `memory` / `memoryReservation` / `stopTimeout` yokluğu, `@sha256:...` digest'leri, `capabilities.drop: ["ALL"]`, `api` liveness `healthCheck` ve tüm `environment`/`secrets` eşlemeleri doğrulandı. `service show -json` ve `service plan` üzerinde `0` beklenmeyen drift ve `0` düz metin secret sızıntısı doğrulandı.
+    - **Kalanlar:** Maliyet kontrolü için geçici kapatılan `module.valkey` ve `aws_ecs_task_definition.api` bir sonraki `service apply` ile (güncellenen `DATABASE_REPLICA_POOL_SIZE="15"` dahil) tekrar oluşturulacaktır.
+- [x] **3. [AWS]** Production trafiğini açmadan önce CloudShell `psql` üzerinden writer ve reader instance'larda gerçek `max_connections`, `reserved_connections` ve `superuser_reserved_connections` değerlerini sorgulayıp 4 task'lık maksimum rolling release bütçesiyle (100 writer / 60 reader + sistem/migration/operatör bağlantıları) uyumluluğunu doğrula.
     - **Doğrulama:** ECS task definition kaydının hatasız tamamlandığını ve RDS kullanılabilir bağlantı kapasitesinin üst sınırları karşıladığını doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+    - **Yapılanlar:** CloudShell VPC oturumunda `rds_admin` ile `db.c6gd.medium` (PostgreSQL 18.7 Multi-AZ cluster) writer (`10.0.33.108`, `pg_is_in_recovery() = f`) ve reader (`10.0.34.103`, `pg_is_in_recovery() = t`) düğümlerinde `max_connections = 179`, `reserved_connections = 2`, `superuser_reserved_connections = 3` ölçüldü (`174` kullanılabilir non-superuser bağlantı/düğüm). Ölçüm sonrası read-heavy trafik için `DATABASE_REPLICA_POOL_SIZE` tüm ortam dosyalarında `10 → 15` olarak güncellendi; 4 task'lık maksimum rolling release bütçesi writer'da `100 / 174` (`+74` marj) ve tek reader kalsa bile reader'da `60 / 174` (`+114` marj) ile güvenli biçimde doğrulandı.
 
 ---
 

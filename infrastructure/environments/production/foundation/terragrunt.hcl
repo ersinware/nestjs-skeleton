@@ -4,7 +4,7 @@ include "root" {
 }
 
 locals {
-  local_vars                        = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl")
+  env                               = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl").locals
   infrastructure_dir                = dirname(find_in_parent_folders("root.hcl"))
   provision_ssm_secrets_script_path = "${local.infrastructure_dir}/script/provision-ssm-secrets.mjs"
 }
@@ -73,7 +73,7 @@ inputs = {
   data_subnet_name_prefix    = include.root.locals.data_subnet_name_prefix
   data_subnet_cidrs          = ["10.0.32.0/24", "10.0.33.0/24", "10.0.34.0/24"]
   valkey_security_group_name = include.root.locals.valkey_security_group_name
-  app_port                   = 3000
+  app_port                   = include.root.locals.api_env.PORT
   postgres_port              = 5432
   valkey_port                = include.root.locals.valkey_port
 
@@ -81,13 +81,15 @@ inputs = {
   ecs_execution_role_name           = include.root.locals.ecs_execution_role_name
   ecs_migration_execution_role_name = include.root.locals.ecs_migration_execution_role_name
   cloudshell_operator_role_name     = include.root.locals.cloudshell_operator_role_name
+  ssm_parameter_arns                = include.root.locals.ssm_parameter_arns
 
   # ECR
+  ecr_repository_name          = include.root.locals.ecr_repository_name
   ecr_untagged_retention_days  = 7
   ecr_retained_images_per_type = 4
 
   # Budget
-  alert_email                = local.local_vars.locals.alert_email
+  alert_email                = local.env.alert_email
   monthly_budget_limit_usd   = 20
   cost_anomaly_threshold_usd = 10
 
@@ -109,4 +111,5 @@ inputs = {
   publish_images_script_path = "${local.infrastructure_dir}/script/publish-ecr-images.mjs"
   release_sha                = get_env("RELEASE_SHA", trimspace(run_cmd("--terragrunt-quiet", "git", "rev-parse", "HEAD")))
   ecs_migration_task_family  = include.root.locals.ecs_migration_task_family
+  otel_service_name          = include.root.locals.api_env.OTEL_SERVICE_NAME
 }

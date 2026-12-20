@@ -5,6 +5,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { randomBytes, randomInt } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { parseArgs } from 'node:util';
 
@@ -29,16 +30,21 @@ const PASSWORD_LENGTH = 32;
 const HEX_SECRET_BYTES = 32;
 
 /**
+ * Shared SSM parameter relative path suffixes loaded from `infrastructure/ssm-parameters.json`.
+ */
+const SSM_PARAMETERS = JSON.parse(readFileSync(new URL('../ssm-parameters.json', import.meta.url), 'utf8'));
+
+/**
  * Application-level SSM parameter suffixes provisioned in `pre-rds` mode as 32-byte hex secrets.
  */
 const APP_SECRET_NAMES = [
-    'app/hashing-key',
-    'app/jwt-access-secret',
-    'app/jwt-refresh-secret',
-    'app/jwt-invite-secret',
-    'app/jwt-activation-secret',
-    'app/jwt-upload-secret',
-    'app/jwt-email-confirm-secret',
+    SSM_PARAMETERS.app_hashing_key,
+    SSM_PARAMETERS.app_jwt_access_secret,
+    SSM_PARAMETERS.app_jwt_refresh_secret,
+    SSM_PARAMETERS.app_jwt_invite_secret,
+    SSM_PARAMETERS.app_jwt_activation_secret,
+    SSM_PARAMETERS.app_jwt_upload_secret,
+    SSM_PARAMETERS.app_jwt_email_confirm_secret,
 ];
 
 /**
@@ -305,7 +311,7 @@ function main(args) {
     try {
         if (options.mode === 'pre-rds') {
             ensureSsmSecureString({
-                path: `${prefix}/db/master-password`,
+                path: `${prefix}/${SSM_PARAMETERS.db_master_password}`,
                 region: options.region,
                 project: options.project,
                 environment: options.environment,
@@ -323,9 +329,21 @@ function main(args) {
             }
         } else {
             const dbTargets = [
-                { suffix: 'db/migration-url', dbRole: 'app_migration', dbEndpoint: options.writerEndpoint },
-                { suffix: 'db/runtime-url', dbRole: 'app_runtime', dbEndpoint: options.writerEndpoint },
-                { suffix: 'db/replica-url', dbRole: 'app_replica', dbEndpoint: options.readerEndpoint },
+                {
+                    suffix: SSM_PARAMETERS.db_migration_url,
+                    dbRole: 'app_migration',
+                    dbEndpoint: options.writerEndpoint,
+                },
+                {
+                    suffix: SSM_PARAMETERS.db_runtime_url,
+                    dbRole: 'app_runtime',
+                    dbEndpoint: options.writerEndpoint,
+                },
+                {
+                    suffix: SSM_PARAMETERS.db_replica_url,
+                    dbRole: 'app_replica',
+                    dbEndpoint: options.readerEndpoint,
+                },
             ];
 
             for (const target of dbTargets) {

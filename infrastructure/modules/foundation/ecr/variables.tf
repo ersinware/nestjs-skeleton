@@ -1,21 +1,11 @@
-# Core
-variable "project" {
-  description = "Project identifier used in resource naming."
+# Repository
+variable "repository_name" {
+  description = "Name of the release ECR repository shared across layers."
   type        = string
 
   validation {
-    condition     = length(trimspace(var.project)) > 0
-    error_message = "project must be a non-empty string."
-  }
-}
-
-variable "environment" {
-  description = "Target deployment environment name."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.environment)) > 0
-    error_message = "environment must be a non-empty string."
+    condition     = can(regex("^[a-z0-9]+([._/-][a-z0-9]+)*$", var.repository_name))
+    error_message = "repository_name must be a valid ECR repository name."
   }
 }
 

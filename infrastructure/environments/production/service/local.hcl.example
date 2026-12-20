@@ -1,4 +1,14 @@
 locals {
+  # Storage
   asset_cors_allowed_origins = ["https://app.example.com"]
-  initial_root_email         = "root@example.com"
+
+  # API
+  api_env = {
+    ADMIN_INVITE_URL        = "https://app.example.com/admin/activate"
+    INITIAL_ROOT_EMAIL      = "root@example.com"
+    USER_ACTIVATION_URL     = "https://app.example.com/user/activate"
+    ADMIN_EMAIL_CONFIRM_URL = "https://app.example.com/admin/email/confirm"
+    USER_EMAIL_CONFIRM_URL  = "https://app.example.com/user/email/confirm"
+    EMAIL_FROM_ADDRESS      = "noreply@example.com"
+  }
 }

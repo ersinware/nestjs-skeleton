@@ -1,11 +1,11 @@
 # Core
-variable "project" {
-  description = "Project identifier used as OTEL_SERVICE_NAME for Fluent Bit log labels."
+variable "otel_service_name" {
+  description = "Service name used as OTEL_SERVICE_NAME for Fluent Bit log labels."
   type        = string
 
   validation {
-    condition     = length(trimspace(var.project)) > 0
-    error_message = "project must be a non-empty string."
+    condition     = length(trimspace(var.otel_service_name)) > 0
+    error_message = "otel_service_name must be a non-empty string."
   }
 }
 

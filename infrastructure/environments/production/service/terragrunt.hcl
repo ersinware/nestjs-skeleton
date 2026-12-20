@@ -4,7 +4,7 @@ include "root" {
 }
 
 locals {
-  local_vars = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl")
+  env = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl").locals
 }
 
 terraform {
@@ -12,11 +12,16 @@ terraform {
 }
 
 inputs = {
+  # Core
+  aws_region = include.root.locals.aws_region
+
   # Cross-Layer Discovery
   vpc_name                   = include.root.locals.vpc_name
   data_subnet_name_prefix    = include.root.locals.data_subnet_name_prefix
   valkey_security_group_name = include.root.locals.valkey_security_group_name
+  ecs_execution_role_name    = include.root.locals.ecs_execution_role_name
   ecs_runtime_role_name      = include.root.locals.ecs_runtime_role_name
+  ecr_repository_name        = include.root.locals.ecr_repository_name
 
   # Valkey
   valkey_engine_version         = "9.1"
@@ -51,8 +56,11 @@ inputs = {
   }
 
   # Storage
-  asset_cors_allowed_origins = local.local_vars.locals.asset_cors_allowed_origins
+  asset_cors_allowed_origins = local.env.asset_cors_allowed_origins
 
-  # API
-  initial_root_email = local.local_vars.locals.initial_root_email
+  # ECS & API
+  publish_images_script_path = "${dirname(find_in_parent_folders("root.hcl"))}/script/publish-ecr-images.mjs"
+  release_sha                = get_env("RELEASE_SHA", trimspace(run_cmd("--terragrunt-quiet", "git", "rev-parse", "HEAD")))
+  ssm_parameter_arns         = include.root.locals.ssm_parameter_arns
+  api_env                    = merge(include.root.locals.api_env, local.env.api_env)
 }

@@ -1,16 +1,6 @@
 # Core
-variable "account" {
-  description = "Target 12-digit AWS account ID."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[0-9]{12}$", var.account))
-    error_message = "account must be a 12-digit AWS account ID."
-  }
-}
-
 variable "project" {
-  description = "Project identifier used in resource naming and SSM parameter paths."
+  description = "Project identifier used in IAM policy naming."
   type        = string
 
   validation {
@@ -26,16 +16,6 @@ variable "environment" {
   validation {
     condition     = length(trimspace(var.environment)) > 0
     error_message = "environment must be a non-empty string."
-  }
-}
-
-variable "aws_region" {
-  description = "AWS region for SSM Parameter Store ARNs."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.aws_region))
-    error_message = "aws_region must be a valid AWS region identifier (e.g., eu-north-1)."
   }
 }
 
@@ -67,5 +47,38 @@ variable "cloudshell_operator_role_name" {
   validation {
     condition     = length(trimspace(var.cloudshell_operator_role_name)) > 0
     error_message = "cloudshell_operator_role_name must be a non-empty string."
+  }
+}
+
+# SSM Parameters
+variable "ssm_parameter_arns" {
+  description = "Map of logical parameter keys to SSM Parameter Store ARNs sourced from infrastructure/ssm-parameters.json."
+  type = object({
+    db_master_password             = string
+    db_migration_url               = string
+    db_runtime_url                 = string
+    db_replica_url                 = string
+    app_hashing_key                = string
+    app_jwt_access_secret          = string
+    app_jwt_refresh_secret         = string
+    app_jwt_invite_secret          = string
+    app_jwt_activation_secret      = string
+    app_jwt_upload_secret          = string
+    app_jwt_email_confirm_secret   = string
+    app_email_api_key              = string
+    app_sentry_dsn                 = string
+    observability_loki_token       = string
+    observability_loki_host        = string
+    observability_loki_instance_id = string
+    observability_otlp_headers     = string
+    observability_otlp_endpoint    = string
+  })
+
+  validation {
+    condition = alltrue([
+      for arn in values(var.ssm_parameter_arns) :
+      can(regex("^arn:aws:ssm:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:parameter/.+$", arn))
+    ])
+    error_message = "Every entry in ssm_parameter_arns must be a valid AWS SSM Parameter Store ARN."
   }
 }
