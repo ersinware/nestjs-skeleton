@@ -127,7 +127,6 @@ services:
         # Linux Docker log files require root; Fargate does not load this overlay.
         user: '0'
         mem_limit: 512m
-        stop_grace_period: 30s
         env_file:
             - ./local/otel-collector/.env
         command:

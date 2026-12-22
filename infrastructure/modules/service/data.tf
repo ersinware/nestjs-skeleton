@@ -37,6 +37,11 @@ data "aws_subnets" "alb" {
   }
 }
 
+data "aws_subnet" "alb" {
+  for_each = toset(data.aws_subnets.alb.ids)
+  id       = each.value
+}
+
 data "aws_subnets" "ecs" {
   filter {
     name   = "vpc-id"

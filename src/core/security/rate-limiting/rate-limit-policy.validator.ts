@@ -3,7 +3,7 @@
  * @description Validates rate-limit policies and endpoint declarations at application bootstrap.
  */
 
-import { Inject, Injectable, OnApplicationBootstrap } from '@nestjs/common';
+import { Inject, Injectable, OnApplicationBootstrap, RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA } from '@nestjs/common/constants';
 import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import { isPublicAuthPolicy } from 'src/core/security/auth';
@@ -152,7 +152,7 @@ export class RateLimitPolicyValidator implements OnApplicationBootstrap {
             const prototype = controller.prototype as Readonly<Record<string, (...args: never[]) => unknown>>;
             for (const method of this.scanner.getAllMethodNames(prototype)) {
                 const handler = prototype[method];
-                if (handler && this.reflector.get<number | undefined>(METHOD_METADATA, handler) !== undefined) {
+                if (handler && this.reflector.get<RequestMethod | undefined>(METHOD_METADATA, handler) !== undefined) {
                     this.validateEndpoint(controller, handler);
                 }
             }
@@ -168,7 +168,12 @@ export class RateLimitPolicyValidator implements OnApplicationBootstrap {
      */
     private validateEndpoint(controller: Parameters<Reflector['get']>[1], handler: Parameters<Reflector['get']>[1]) {
         const policy = this.reflector.get<RateLimitPolicy | undefined>(KEY_DECORATOR_RATE_LIMIT, handler),
-            exempt = this.reflector.get<boolean | undefined>(KEY_DECORATOR_RATE_LIMIT_EXEMPT, handler);
+            exempt = this.reflector.get<boolean | undefined>(KEY_DECORATOR_RATE_LIMIT_EXEMPT, handler),
+            diagnostic = {
+                class: this.constructor.name,
+                method: this.validateEndpoint.name,
+                handler: `${controller.name}.${handler.name}`,
+            } as const;
 
         if (exempt === true && policy === undefined) {
             return;
@@ -176,11 +181,7 @@ export class RateLimitPolicyValidator implements OnApplicationBootstrap {
 
         if (exempt !== undefined || policy === undefined || !Object.values(RateLimitPolicy).includes(policy)) {
             throw new SystemException(`Missing or conflicting rate-limit policy: ${handler.name}`, {
-                context: {
-                    class: this.constructor.name,
-                    method: this.validateEndpoint.name,
-                    handler: handler.name,
-                },
+                context: diagnostic,
             });
         }
 
@@ -191,13 +192,7 @@ export class RateLimitPolicyValidator implements OnApplicationBootstrap {
             throw new SystemException(
                 `Public endpoint cannot use a principal or post-auth target rate-limit policy: ${controller.name}.${handler.name}`,
                 {
-                    context: {
-                        class: this.constructor.name,
-                        method: this.validateEndpoint.name,
-                        controller: controller.name,
-                        handler: handler.name,
-                        policy,
-                    },
+                    context: { ...diagnostic, policy },
                 },
             );
         }

@@ -11,6 +11,44 @@ terraform {
   source = "../../../modules/service"
 }
 
+generate "service_versions" {
+  path      = "versions_override.tf"
+  if_exists = "overwrite_terragrunt"
+
+  contents = <<-EOF
+    terraform {
+      required_providers {
+        cloudflare = {
+          source  = "cloudflare/cloudflare"
+          version = "~> 5.30"
+        }
+      }
+    }
+  EOF
+}
+
+generate "service_providers" {
+  path      = "service_providers.tf"
+  if_exists = "overwrite_terragrunt"
+
+  contents = <<-EOF
+    provider "aws" {
+      alias               = "us_east_1"
+      region              = "us-east-1"
+      allowed_account_ids = ["${include.root.locals.aws_account_id}"]
+
+      default_tags {
+        tags = {
+          Project     = "${include.root.locals.project}"
+          Environment = "${include.root.locals.environment}"
+        }
+      }
+    }
+
+    provider "cloudflare" {}
+  EOF
+}
+
 inputs = {
   # Core
   aws_region = include.root.locals.aws_region
@@ -62,6 +100,11 @@ inputs = {
 
   # Storage
   asset_cors_allowed_origins = local.env.asset_cors_allowed_origins
+
+  # Certificates & CDN
+  cloudflare_zone_id = local.env.cloudflare_zone_id
+  api_domain         = local.env.api_domain
+  assets_domain      = local.env.assets_domain
 
   # ECS & API
   publish_images_script_path = "${dirname(find_in_parent_folders("root.hcl"))}/script/publish-ecr-images.mjs"

@@ -18,6 +18,7 @@ describe('validateConfig', () => {
         NODE_ENV: Environment.DEVELOPMENT,
         TRUST_PROXY: 'false',
         SERVICE_NAME: 'api-test',
+        API_PUBLIC_URL: 'http://localhost:3000',
 
         DATABASE_URL: 'postgres://localhost:5432/db',
         DATABASE_POOL_SIZE: 15,
@@ -194,6 +195,32 @@ describe('validateConfig', () => {
         it.each(['http://redis-cache', 'redis-cache:6379', '999.999.999.999'])('rejects the host %j', (value) => {
             expect(() => validateConfig({ ...validConfig, REDIS_CACHE_HOST: value })).toThrow(
                 'property REDIS_CACHE_HOST has failed',
+            );
+        });
+    });
+
+    describe('API public URL', () => {
+        it.each(['http://localhost:3000', 'https://api.example.test', 'https://api.example.test/v1'])(
+            'accepts the valid API public URL %j',
+            (value) => {
+                expect(validateConfig({ ...validConfig, API_PUBLIC_URL: value }).API_PUBLIC_URL).toBe(value);
+            },
+        );
+
+        it.each([
+            undefined,
+            null,
+            '',
+            123,
+            '/api',
+            'ftp://api.example.test',
+            'https://api.example.test/',
+            'https://api.example.test?foo=1',
+            'https://api.example.test#section',
+            ' https://api.example.test ',
+        ])('rejects the invalid API public URL %j', (value) => {
+            expect(() => validateConfig({ ...validConfig, API_PUBLIC_URL: value })).toThrow(
+                'property API_PUBLIC_URL has failed',
             );
         });
     });

@@ -6,7 +6,6 @@ locals {
     # App
     PORT         = 3000
     NODE_ENV     = "production"
-    TRUST_PROXY  = "false"
     SERVICE_NAME = "api"
 
     # Database & Job Queue

@@ -3,6 +3,8 @@ locals {
     var.api_env,
     {
       NODE_OPTIONS          = "--max-old-space-size=768"
+      TRUST_PROXY           = var.trust_proxy
+      API_PUBLIC_URL        = var.api_public_url
       REDIS_CACHE_HOST      = var.redis_cache_host
       REDIS_SESSION_HOST    = var.redis_session_host
       REDIS_RATE_LIMIT_HOST = var.redis_rate_limit_host

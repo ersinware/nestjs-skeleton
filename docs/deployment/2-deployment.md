@@ -731,7 +731,7 @@ Terraform ile CD arasındaki sahiplik çakışmasını önlemek, hatalı sürüm
 
 ---
 
-### [ ] 3.5. Domain, ingress ve asset delivery
+### [x] 3.5. Domain, ingress ve asset delivery
 
 #### Ön Koşul
 
@@ -775,15 +775,15 @@ Tekil CDN/ingress mimarisi, VPC Origin ile internete kapalı ALB koruması ve OA
 
 #### Eylem Planı
 
-- [ ] **1. [Proje]** `infrastructure/environments/production/service/` içinde `us-east-1` viewer ACM sertifikalarını, `eu-north-1` ALB origin ACM sertifikasını, Cloudflare DNS Only + ACM DNS validation kayıtlarını, CloudFront VPC Origin + internal ALB + API/Asset distribution'larını, S3 OAC bucket policy'sini ve `TRUST_PROXY` ALB/CloudFront CIDR yapılandırmasını tanımla.
+- [x] **1. [Proje]** `infrastructure/environments/production/service/` içinde `us-east-1` viewer ACM sertifikalarını, `eu-north-1` ALB origin ACM sertifikasını, Cloudflare DNS Only + ACM DNS validation kayıtlarını, CloudFront VPC Origin + internal ALB + API/Asset distribution'larını, S3 OAC bucket policy'sini ve `TRUST_PROXY` ALB/CloudFront CIDR yapılandırmasını tanımla.
     - **Doğrulama:** `terragrunt --working-dir infrastructure/environments/production/service validate` ve `plan` çıktısında TLS policy `TLSv1.2_2025`, `CachingDisabled`/`AllViewer` (API) ve TTL `0/0/31536000` (Assets) ayarlarının tabloyla eşleştiğini doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **2. [Cloudflare]** Terraform Cloudflare provider'ının DNS Only ve ACM validation kayıtlarını yönetebilmesi için kapsamı sınırlandırılmış Cloudflare API token'ını hazırla (proxy / orange-cloud kapalı, DNS Only).
+    - **Yapılanlar:** `infrastructure/modules/service/certificates/` (`us-east-1`×2 + `eu-north-1`×1 ACM ve tekilleştirilmiş Cloudflare validation CNAME'leri), `infrastructure/modules/service/cdn/` (VPC Origin, `alb-sg` TCP `443` ingress kuralı, HSTS politikası, API/Assets CloudFront dağıtımları [`comment` + `Name` tag'leri dahil], OAC, birleşik `aws_s3_bucket_policy.assets`, Cloudflare DNS Only CNAME kayıtları) oluşturuldu; `alb/` (`HTTPS:443`, `ELBSecurityPolicy-TLS13-1-2-2021-06`), `storage/` (policy `moved` ile `module.cdn` altına taşındı) ve `ecs/` (dinamik `TRUST_PROXY` ALB subnet CIDR listesi) güncellendi. `service/terragrunt.hcl` içine `aws.us_east_1` alias ve `cloudflare/cloudflare ~> 5.30` eklendi; `bootstrap` katmanına `AWSServiceRoleForCloudFrontVPCOrigin` eklendi. `terraform fmt -check`, `terragrunt hcl fmt --check`, 3 katman `validate` ve `check-plan-guards.mjs` geçti. _(Not: API cache policy olarak mevcut plan/uygulama `UseOriginCacheControlHeaders-QueryStrings` + `Managed-AllViewer` kullanmaktadır.)_
+- [x] **2. [Cloudflare]** Terraform Cloudflare provider'ının DNS Only ve ACM validation kayıtlarını yönetebilmesi için kapsamı sınırlandırılmış Cloudflare API token'ını hazırla (proxy / orange-cloud kapalı, DNS Only).
     - **Doğrulama:** `nestjs-skeleton.ersinkaraer.com`, `nestjs-skeleton-assets.ersinkaraer.com` ve ACM CNAME kayıtlarının Cloudflare'de `DNS Only` (proxied: false) olarak oluştuğunu doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [AWS]** `service apply` sonrasında ACM sertifikalarının `ISSUED` durumuna geçtiğini, CloudFront distribution'larının `Deployed` olduğunu ve internal ALB'ye doğrudan dış erişim olmadığını kontrol et.
+    - **Yapılanlar:** `ersinkaraer.com` bölgesi için yalnızca `Zone → DNS → Edit` yetkili kapsamlı Cloudflare API token'ı oluşturuldu, Zone ID gitignored `infrastructure/environments/production/service/local.hcl` dosyasına yazıldı ve token yalnızca lokal shell oturumunda `CLOUDFLARE_API_TOKEN` olarak kullanıldı. 4 Cloudflare DNS kaydının (`api`, `assets`, tekilleştirilmiş ACM validation CNAME'leri) tümü `proxied: false` (`DNS Only`, `ttl: 1`) olarak oluşturuldu.
+- [x] **3. [AWS]** `service apply` sonrasında ACM sertifikalarının `ISSUED` durumuna geçtiğini, CloudFront distribution'larının `Deployed` olduğunu ve internal ALB'ye doğrudan dış erişim olmadığını kontrol et.
     - **Doğrulama:** `https://nestjs-skeleton.ersinkaraer.com/api/health/live` adresinin `204` döndürdüğünü ve asset dağıtımının OAC üzerinden çalıştığını doğrula (gerçek client IP / sahte XFF ve #19 testleri [Post-Deployment Plan](3-post-deployment.md) kapsamındadır).
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+    - **Yapılanlar:** `service apply` (`14 added, 1 changed, 0 destroyed`) ve CloudFront `comment`/`Name` tag güncellemesi (`0 added, 2 changed, 0 destroyed`) tamamlandı. 3 ACM sertifikası `ISSUED` (`InUse: true`); 2 CloudFront dağıtımı (`E15SRI6PDY03IM` ve `E3GZ50U8PMADE7`) `Deployed`, `TLSv1.2_2025` (Assets OAC `E35DL165HOUHRL`). `CloudFront-VPCOrigins-Service-SG` (`sg-0996ed55f6feeb4c2`) 3 ENI'si (`10.0.0.11`, `10.0.1.46`, `10.0.2.63`) `TRUST_PROXY` (`10.0.0.0/24,10.0.1.0/24,10.0.2.0/24`) ile örtüşüyor. `alb-sg` yalnızca `sg-0996ed55f6feeb4c2` kaynaklı TCP `443` ingress'e açık; ALB yalnızca `HTTPS:443` listener içeriyor; ECS API servisi (`:3`) 2 AZ'de `RUNNING`/`healthy`. S3 bucket policy `DenyInsecureTransport` + `AllowCloudFrontOACReadOnly` içeriyor ve anonim doğrudan S3 isteği `403` dönüyor. `https://nestjs-skeleton.ersinkaraer.com/api/health/live` → `HTTP/2 204` + `strict-transport-security: max-age=31536000; includeSubDomains`; `http://nestjs-skeleton.ersinkaraer.com/api/health/live` → `301` HTTPS yönlendirmesi doğrulandı. State hijyen taramasında `0` yasak secret kaynağı ve `service plan -detailed-exitcode` ile `No changes.` (`exit 0`) teyit edildi.
 
 ---
 
@@ -856,99 +856,33 @@ Bölüm 2.2 (SSM) ve Bölüm 3.3 (ECS task template) tamamlanmış olmalı.
 
 #### Özet
 
-Mevcut Grafana Cloud stack'i ve Sentry korunarak; NestJS (`src/tracing.ts`) → OpenTelemetry Collector (`127.0.0.1:4318`) ve `awsfirelens` → Fluent Bit (`docker/fluent-bit/firelens.conf`) üzerinden persistent disk buffer'lı telemetry/log gönderimi ile CloudWatch Metric Scrape yapılandırılır.
-
-#### Amaç
-
-Harici Grafana Cloud kesintilerinde container çökmesi veya task replacement tetiklemeden yerel disk buffering ile telemetry dayanıklılığı sağlamak ve ayrı yetkili token'larla en az ayrıcalık ilkesini korumak.
-
-#### Kazanım
-
-Sınırlı token'larla izole telemetry hattı, tekrarlayan/çift loglama olmadan çalışan FireLens log yönlendirmesi ve Grafana Cloud üzerinde AWS + uygulama gözlemlenebilirliği.
+Staged telemetry ve sidecar yapılandırmaları (`src/tracing.ts`, `docker/otel-collector/config.yml`, `docker/fluent-bit/fluent-bit.conf`, ECS task tanımları) hazırdır; bu bölümde yalnızca henüz yapılmamış olan IAM rolü, belgeleme, Grafana Cloud token/SSM kurulumu, CloudWatch Metric Scrape ve canlı doğrulama adımları yer alır.
 
 #### Teknik Kararlar
-
-- Mevcut Grafana Cloud stack, plan (free-tier hedefi), retention, sampling ve diğer configuration değerlerini koru; yeni stack oluşturma. Sentry mevcut exception tracking için kalır. CloudWatch Logs ve CloudWatch dashboard yok; gerekli AWS-native metrikler, autoscaling alarmları ve ECS Container Insights istisnadır.
-
-##### Erişim ve gönderim
 
 | Container               | Access Policy scope             |
 | ----------------------- | ------------------------------- |
 | OpenTelemetry Collector | `metrics:write`, `traces:write` |
 | Fluent Bit              | `logs:write`                    |
 
-- Production için ayrı Grafana Cloud Access Policy token'larını ilgili stack ile sınırlandır; SSM `SecureString` üzerinden yalnız ilgili container'a aktar. Okuma veya configuration yönetim yetkisi verme; one-off Fluent Bit aynı log token'ını kullanır. Email provider, sender domain/DNS, email bağlantıları ve Sentry ayarlarında yeni değişiklik yoktur.
-- NestJS ve Collector stdout/stderr logları ECS `awsfirelens` üzerinden aynı task içindeki Fluent Bit'e aktarılır. Loki output'u `docker/fluent-bit/firelens.conf` dosyasından yükle. `Flush` varsayılan 1s olarak kalır.
-- NestJS metrics ve traces, aynı task içindeki Collector'a OTLP/HTTP ile push edilir. `src/tracing.ts` içindeki `exportIntervalMillis: 15000` override'ını kaldır; SDK varsayılan metrics export interval (60s) ve trace batch schedule delay (5s) kullanılır.
-- Collector'dan Grafana'ya gönderim için exporter-level batching kullan; destekleyen sürümde etkinleştir, varsayılan batch parametrelerini değiştirme (flush timeout 200ms). Ayrı batch processor ile çift batching yapma. 200ms, veriler hazır olduğunda toplu gönderim için bekleme süresidir; periyodik metrics üretim aralığı veya teslimat garantisi değildir.
-- Belirtilmeyen performans ve dayanıklılık parametrelerini varsayılan bırak. Seçilen image sürümündeki varsayılan ve parametre desteğini doğrula.
-- Collector container'ında `OTEL_COLLECTOR_LISTEN_ADDRESS=127.0.0.1:4318` ayarla. Aynı task içindeki NestJS OTLP/HTTP receiver'a bu adresten erişir. Duplicate ingestion yok; `otelSDK.shutdown()` çağrısını koru ve uygulama kapanışıyla koordine et. Ortak forwarding politikasını `agent/observability.md` içinde belgele; lokal/CI için production tuning zorunlu değildir.
-
-##### OpenTelemetry Collector
-
-| Parametre                                  | Karar                                                                        |
-| ------------------------------------------ | ---------------------------------------------------------------------------- |
-| `sending_queue.storage`                    | `file_storage` (task-local ephemeral disk)                                   |
-| `file_storage.max_size`                    | 268435456 byte (256 MiB / bbolt dosyası)                                     |
-| `sending_queue.num_consumers`              | 2                                                                            |
-| `queue_size`, `sizer`, `block_on_overflow` | Varsayılan (1000 request, `requests`, `false`; seçilen sürümle doğrula)      |
-| `file_storage.fsync`                       | Varsayılan; özel override yok                                                |
-| `retry_on_failure`                         | Enabled; `initial_interval: 1s`, `max_interval: 30s`, `max_elapsed_time: 0s` |
-
-- Metrics ve traces için ayrı persistent exporter queue dosyaları kullan; nominal dosya bütçesi toplam 512 MiB. Disk dosya limiti queue'daki kullanılabilir veri kapasitesiyle birebir aynı değildir. Queue veya dosya limiti dolduğunda yeni telemetry reddedilebilir. Bölüm 3.3'teki `GOMEMLIMIT`, memory limiter ve 256 MiB hard memory limit korunur.
-
-##### Fluent Bit / FireLens
-
-| Parametre                         | Karar                                              |
-| --------------------------------- | -------------------------------------------------- |
-| `storage.type`                    | `filesystem`                                       |
-| `storage.path`                    | `/var/lib/fluent-bit` (task-local ephemeral disk)  |
-| `emitter_storage.type`            | `filesystem` (birleştirilen parçalı log kayıtları) |
-| `storage.total_limit_size`        | `512M` (Loki output)                               |
-| `storage.max_chunks_up`           | 8                                                  |
-| `storage.sync`                    | Varsayılan (`normal`); override yok                |
-| `scheduler.base`, `scheduler.cap` | 1s / 30s                                           |
-| `Retry_Limit`                     | `no_limits`                                        |
-
-- ARM64 log-router image'ını `docker/fluent-bit/` context'iyle build et. ECS container tanımında `firelensConfiguration.type: fluentbit` ve `user: "10002:10002"` belirt. Fargate üzerinde ECS'nin socket dizinini bu UID'ye verdiğini doğrula. Log driver için `awsfirelens` kullan ve Loki output'unu driver options üzerinden ikinci kez tanımlama.
-- Log router'a `GRAFANA_CLOUD_LOKI_HOST` (yalnız hostname), `GRAFANA_CLOUD_LOKI_INSTANCE_ID`, `OTEL_SERVICE_NAME` ve `DEPLOYMENT_ENVIRONMENT_NAME` değerlerini runtime'da ver. `GRAFANA_CLOUD_LOKI_TOKEN` değerini SSM SecureString üzerinden yalnız log router'a aktar. Service ve environment değerlerini uygulamanın OpenTelemetry resource değerleriyle eşleştir.
-- Production'da Fluent Bit'i deployment ana config'iyle başlat. Ana config, ECS'nin `/var/run/fluent.sock` socket'i için tek bir `forward` input tanımlar ve Loki filtresi/output'unu içeren `/fluent-bit/etc/firelens.conf` dosyasını include eder. Bu modda ECS'nin ürettiği `/fluent-bit/etc/fluent-bit.conf` dosyasını yükleme. Task definition'da sadece `command` ile config yolunu seç; parser dosyasını yükleyen image entrypoint'ini koru. [AWS FireLens input ayarları](https://aws.amazon.com/blogs/containers/how-to-set-fluentd-and-fluent-bit-input-parameters-in-firelens/)
-- Filesystem buffering'in FireLens tarafından kullanılan gerçek input üzerinde etkin olduğunu doğrula; çakışan input oluşturma. Fluent Bit disk kuyruğu dolduğunda en eski chunk'lar atılabilir. `Flush`, backlog memory limit, workers ve diğer ayarlar varsayılan kalır. 8 chunk limiti toplam RAM tüketimi için kesin bir hard limit değildir; 256 MiB container limitiyle uyumluluğunu doğrula.
-- Loki output için eklentinin hata sınıflandırmasını kullan. HTTP 401 ve 403, eklentinin yerleşik retry akışında kalır. Deployment sırasında `logs:write` yetkili token ile Grafana Cloud'a log gönderimini doğrula. [Fluent Bit Loki kaynak kodu](https://github.com/fluent/fluent-bit/blob/v5.1.4/plugins/out_loki/loki.c#L1868-L1924)
-- NestJS ve Collector `awsfirelens` log driver ayarlarında `mode`, `log-driver-buffer-limit` ve `max-buffer-size` override etme; geçerli ECS varsayılanlarını kullan (non-blocking, 1048576 kayıt, 10 MiB). Varsayılan mod için account-level ayarı kontrol et. RAM buffer dolduğunda log kaybı mümkündür. Fluent Bit disk buffering, Grafana kesintileri sırasında ana koruma mekanizmasıdır.
-- Collector ve Fluent Bit için nominal toplam disk buffer bütçesi yaklaşık 1 GiB'dir; queue formatı, metadata, dosya işlemleri, image katmanları ve diğer task dosyaları ortak disk alanını paylaşır. Bu sayı kesin toplam fiziksel disk tüketim sınırı veya kesinti toleransı değildir.
-
-##### Container yaşam döngüsü ve one-off task'lar
-
-- Sürekli çalışan ECS service'te NestJS, Collector ve Fluent Bit `essential: true` (varsayılan); container restart policy disabled (varsayılan). `restartAttemptPeriod` yapılandırma. Herhangi bir essential container durursa ECS task kapanır ve service yeni task başlatır. Grafana'nın erişilebilirliğini container health check şartı yapma; harici telemetry kesintisi tek başına task replacement tetiklememeli.
-- Native ECS dependency mekanizmasıyla Fluent Bit → Collector → NestJS startup sırası ve ters shutdown sırası sağlanır. Tüm container'larda özel `stopTimeout` tanımlanmaz (ECS varsayılan `30s` korunur); Fluent Bit `Grace: 20s` ve `storage.backlog.flush_on_shutdown: on` kullanır. Native best-effort kapanış kullan; tüm persistent backlog'un teslim edilmesini garanti etme.
-- Migration task'ında tek sidecar olarak aynı Fluent Bit log-router configuration/image ile Grafana Loki'ye log gönder. Migration container'ı essential, log router non-essential olur ve native shutdown ordering ile kapanır. Bölüm 3.2'deki 0,5 vCPU / 1024 MiB task bütçesini log driver dahil doğrula.
-- Fluent Bit diagnostic loglarını recursive logging oluşturmadan desteklenen native yöntemle ilet; seçilen image desteğini doğrula. Ayrı internal metrics pipeline veya monitoring endpoint'i kurma.
-- Retry edilebilir hatalarda exponential backoff ve jitter ile sınırsız retry; non-retryable hatalarda normal hata davranışı. Farklı jitter algoritmaları ve sunucu retry talimatları nedeniyle bileşenlerin gerçek bekleme süreleri eşit olmayabilir. Bu politika SDK veya business retry davranışını değiştirmez. Kuyruk dolması, kalıcı hata veya task kaldırılması halinde gönderilmemiş telemetry kaybı kabul edilir. Task-local disk task değişiminden sonra kalıcı değildir; EFS, S3 telemetry arşivi, harici durable queue veya custom retry/shutdown mekanizması oluşturma.
-
-##### AWS metric collection
-
-- AWS servis metriklerini Grafana Cloud CloudWatch Metric Scrape ile al; desteklenen servislerde 2 dakika, diğerlerinde desteklenen aralık. IAM AssumeRole + External ID ile scoped read-only erişim sağla. Agent, Lambda, Firehose veya Metric Streams oluşturma. ECS autoscaling'in AWS-native 1 dakikalık metrikleri değişmez.
-- Sidecar internal metrics collection yapma; Fluent Bit HTTP monitoring server veya bu amaçla Collector Prometheus receiver ekleme. Queue saturation ve dropped telemetry için otomatik metric alarmı garantisi yoktur. Dashboard, Grafana alert configuration ve 60 saniyelik public HTTPS Synthetic Monitoring [Post-Deployment Plan](3-post-deployment.md)'a aittir.
-- **Teknik referanslar:** [Collector exporter helper](https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/exporterhelper/README.md), [Collector file storage](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/extension/storage/filestorage), [Fluent Bit service settings](https://docs.fluentbit.io/manual/administration/configuring-fluent-bit/yaml/service-section), [Fluent Bit buffering](https://docs.fluentbit.io/manual/administration/buffering-and-storage), [ECS FireLens buffer](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/firelens-docker-buffer-limit.html), [Grafana AWS metrics scrape](https://grafana.com/docs/grafana-cloud/observe-and-act/monitor-infrastructure/monitor-cloud-provider/aws/cloudwatch-metrics/).
+- Production için ayrı Grafana Cloud Access Policy token'larını ilgili stack ile sınırlandır; SSM `SecureString` üzerinden yalnız ilgili container'a aktar. Okuma veya configuration yönetim yetkisi verme; one-off Fluent Bit aynı log token'ını kullanır.
+- AWS servis metriklerini Grafana Cloud CloudWatch Metric Scrape ile al; desteklenen servislerde 2 dakika, diğerlerinde desteklenen aralık. IAM AssumeRole + External ID ile scoped read-only erişim sağla. Agent, Lambda, Firehose veya Metric Streams oluşturma.
+- Ortak telemetry forwarding politikasını `agent/observability.md` içinde belgele.
+- Dashboard, Grafana alert configuration ve 60 saniyelik public HTTPS Synthetic Monitoring [Post-Deployment Plan](3-post-deployment.md)'a aittir.
 
 #### Eylem Planı
 
-- [ ] **1. [Proje]** `src/tracing.ts` içindeki `exportIntervalMillis: 15000` override'ını kaldır; `otelSDK.shutdown()` kapanış koordinasyonunu koru.
+- [ ] **1. [Proje]** `infrastructure/modules/bootstrap/iam.tf` içinde yorum satırında duran Grafana CloudWatch Metric Scrape IAM AssumeRole + External ID rolünü (`grafana_integration`) etkinleştir ve uygula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **2. [Proje]** `docker/otel-collector/config.yml` (ve/veya production config'i) ile `docker/fluent-bit/` ana config + `firelens.conf` yapılandırmalarını yukarıdaki tablolara uygun şekilde (`file_storage` 256 MiB×2, exporter batching, `filesystem` buffering 512M, `max_chunks_up: 8`, `Retry_Limit: no_limits`, `Grace: 20s`, `storage.backlog.flush_on_shutdown: on`) güncelle.
+- [ ] **2. [Proje]** `agent/observability.md` dosyasında ortak telemetry forwarding politikasını belgele.
+    - **Doğrulama:** `agent/observability.md` içinde forwarding politikasının belgelendiğini doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [Proje]** `infrastructure/` içinde ECS task definition startup/shutdown bağımlılıklarını (`Fluent Bit → Collector → NestJS`; tüm container'larda ECS varsayılan `stopTimeout: 30s`), `user: "10002:10002"`, `OTEL_COLLECTOR_LISTEN_ADDRESS=127.0.0.1:4318`, Loki/OTel SSM secret enjeksiyonunu ve Grafana CloudWatch Metric Scrape için scoped IAM AssumeRole + External ID rolünü tanımla.
+- [ ] **3. [Grafana Cloud]** Production için iki ayrı scoped Access Policy token'ı oluştur: Collector (`metrics:write`, `traces:write`) ve Fluent Bit (`logs:write`); okuma/yönetim yetkisi verme. Ardından eksik olan Loki SSM parametrelerini (`/nestjs-skeleton/production/observability/loki-host` [`String`], `loki-instance-id` [`String`], `loki-token` [`SecureString`]) SSM Parameter Store'a ekle ve mevcut `observability/otlp-headers` değerini production Collector token'ıyla güncelle (`--overwrite`).
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **4. [Proje]** `agent/observability.md` dosyasında ortak telemetry forwarding politikasını belgele.
-    - **Doğrulama:** `src/tracing.ts` testlerinin geçtiğini ve 15s override'ın kalktığını doğrula. Collector ve Fluent Bit config dosyalarında seçilen image sürümleriyle tüm parametre adlarının uyumlu olduğunu ve çift batching / çakışan input olmadığını doğrula. `agent/observability.md` içinde forwarding politikasının belgelendiğini doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **5. [Grafana Cloud]** Production için iki ayrı scoped Access Policy token'ı oluştur: Collector (`metrics:write`, `traces:write`) ve Fluent Bit (`logs:write`); okuma/yönetim yetkisi verme. Ardından eksik olan Loki SSM parametrelerini (`/nestjs-skeleton/production/observability/loki-host` [`String`], `loki-instance-id` [`String`], `loki-token` [`SecureString`]) SSM Parameter Store'a ekle ve mevcut `observability/otlp-headers` değerini production Collector token'ıyla güncelle (`--overwrite`).
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **6. [Grafana Cloud]** Grafana Cloud CloudWatch Metric Scrape entegrasyonunu AWS IAM AssumeRole + External ID ile yapılandır (desteklenen servislerde 2 dakika).
+- [ ] **4. [Grafana Cloud]** Grafana Cloud CloudWatch Metric Scrape entegrasyonunu AWS IAM AssumeRole + External ID ile yapılandır (desteklenen servislerde 2 dakika).
     - **Doğrulama:** Token'ların yalnızca hedeflenen stack ve write scope'larıyla sınırlı olduğunu doğrula. Deployment sonrası Grafana Cloud'da metrics, traces, logs ve AWS CloudWatch metriklerinin aktığını doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **7. [AWS]** ECS account-level varsayılan log driver ayarlarının non-blocking / varsayılan değerlerle çelişmediğini kontrol et; Fargate üzerinde Fluent Bit `10002:10002` socket dizini izinlerini ve `logs:write` token'ıyla Grafana Cloud'a ilk log gönderimini doğrula.
+- [ ] **5. [AWS]** Deploy sonrasında ECS account-level varsayılan log driver ayarlarının non-blocking / varsayılan değerlerle çelişmediğini kontrol et; Fargate üzerinde Fluent Bit `10002:10002` socket dizini izinlerini (`/var/run/fluent.sock`, `/var/lib/fluent-bit`) ve `logs:write` token'ıyla Grafana Cloud'a ilk log gönderimini doğrula.
     - **Doğrulama:** Migration ve API task loglarının recursive logging olmadan Grafana Loki'ye düştüğünü doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 

@@ -196,6 +196,16 @@ export class EnvironmentVariables {
     readonly SERVICE_NAME!: string;
 
     /**
+     * Public base URL of the API used in runtime OpenAPI and Scalar server definitions.
+     */
+    @IsString()
+    @IsHttpUrl()
+    @Matches(/^[^?#]*[^/?#]$/, {
+        message: '$property must not have a trailing slash, query string, or fragment',
+    })
+    readonly API_PUBLIC_URL!: string;
+
+    /**
      * Connection URL of the primary (writer) PostgreSQL endpoint.
      */
     @IsString()

@@ -4,6 +4,7 @@
  */
 
 import { SetMetadata } from '@nestjs/common';
+import type { Reflector } from '@nestjs/core';
 import type { AuditAction } from 'src/shared/domain/audit';
 
 /**
@@ -22,3 +23,21 @@ export const KEY_DECORATOR_AUDITED = 'KEY_DECORATOR_AUDITED';
  * @returns A decorator storing the action as route metadata for the audit interceptor.
  */
 export const Audited = (action: AuditAction) => SetMetadata(KEY_DECORATOR_AUDITED, action);
+
+/**
+ * Reads whether either declaration level marks an endpoint with `@Audited`.
+ *
+ * @param reflector Reads the decorator metadata.
+ * @param controller Controller owning the endpoint.
+ * @param handler Endpoint method.
+ * @returns Whether successful execution records an audit entry.
+ */
+export function isAuditedRoute(
+    reflector: Reflector,
+    controller: Parameters<Reflector['get']>[1],
+    handler: Parameters<Reflector['get']>[1],
+): boolean {
+    return (
+        reflector.getAllAndOverride<AuditAction | undefined>(KEY_DECORATOR_AUDITED, [handler, controller]) !== undefined
+    );
+}

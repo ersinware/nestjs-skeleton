@@ -169,6 +169,22 @@ variable "asset_cors_allowed_origins" {
   type        = list(string)
 }
 
+# Certificates & CDN
+variable "cloudflare_zone_id" {
+  description = "Cloudflare Zone ID managing DNS validation and CNAME records for API and asset domains."
+  type        = string
+}
+
+variable "api_domain" {
+  description = "Fully qualified domain name served by the API CloudFront distribution and Internal ALB."
+  type        = string
+}
+
+variable "assets_domain" {
+  description = "Fully qualified domain name served by the assets CloudFront distribution."
+  type        = string
+}
+
 # ECS & API
 variable "publish_images_script_path" {
   description = "Absolute path to infrastructure/script/publish-ecr-images.mjs."

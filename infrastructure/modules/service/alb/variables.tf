@@ -54,6 +54,17 @@ variable "security_group_id" {
   }
 }
 
+# TLS
+variable "certificate_arn" {
+  description = "ARN of the validated regional ACM certificate attached to the Internal ALB HTTPS listener."
+  type        = string
+
+  validation {
+    condition     = can(regex("^arn:aws:acm:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:certificate/[0-9a-f-]+$", var.certificate_arn))
+    error_message = "certificate_arn must be a valid AWS ACM certificate ARN."
+  }
+}
+
 # Target Group
 variable "app_port" {
   description = "TCP port on which ECS API containers receive traffic from the Internal ALB."

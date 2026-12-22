@@ -24,17 +24,18 @@ exporters:
         endpoint: ${env:GRAFANA_CLOUD_OTLP_ENDPOINT}
         headers:
             Authorization: ${env:GRAFANA_CLOUD_OTLP_HEADERS}
+        timeout: 30s
         sending_queue:
             enabled: true
             storage: file_storage
             num_consumers: 1
             batch:
-                flush_timeout: 5s
+                flush_timeout: 10s
         retry_on_failure:
             enabled: true
             initial_interval: 5s
-            max_interval: 60s
-            max_elapsed_time: 15m
+            max_interval: 300s
+            max_elapsed_time: 0
 
 service:
     extensions: [file_storage]

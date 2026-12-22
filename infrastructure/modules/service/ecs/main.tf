@@ -56,7 +56,7 @@ resource "aws_ecs_task_definition" "api" {
     {
       name      = "fluent-bit"
       image     = "${var.ecr_repository_url}@${data.aws_ecr_image.fluent_bit.image_digest}"
-      essential = false
+      essential = true
       user      = "10002:10002"
       cpu       = 77
       memory    = 256
@@ -70,10 +70,6 @@ resource "aws_ecs_task_definition" "api" {
 
       firelensConfiguration = {
         type = "fluentbit"
-        options = {
-          "config-file-type"  = "file"
-          "config-file-value" = "/fluent-bit/etc/firelens.conf"
-        }
       }
 
       environment = [
@@ -105,7 +101,7 @@ resource "aws_ecs_task_definition" "api" {
     {
       name      = "otel-collector"
       image     = "${var.ecr_repository_url}@${data.aws_ecr_image.otel_collector.image_digest}"
-      essential = false
+      essential = true
       user      = "10001:10001"
       cpu       = 77
       memory    = 256

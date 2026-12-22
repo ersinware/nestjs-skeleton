@@ -118,7 +118,7 @@ describe('RateLimitPolicyValidator', () => {
             expect(() => validator.onApplicationBootstrap()).toThrow(
                 expect.objectContaining({
                     kind: ExceptionKind.SYSTEM,
-                    context: expect.objectContaining({ handler: 'endpoint' }) as unknown,
+                    context: expect.objectContaining({ handler: 'ControllerFixture.endpoint' }) as unknown,
                 }),
             );
         });

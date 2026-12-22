@@ -76,7 +76,7 @@ resource "aws_ecs_task_definition" "migration" {
     {
       name      = "fluent-bit"
       image     = "${var.ecr_repository_url}@${data.aws_ecr_image.fluent_bit.image_digest}"
-      essential = false
+      essential = true
       user      = "10002:10002"
       memory    = 256
 
@@ -89,10 +89,6 @@ resource "aws_ecs_task_definition" "migration" {
 
       firelensConfiguration = {
         type = "fluentbit"
-        options = {
-          "config-file-type"  = "file"
-          "config-file-value" = "/fluent-bit/etc/firelens.conf"
-        }
       }
 
       environment = [

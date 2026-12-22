@@ -107,37 +107,3 @@ resource "aws_s3_bucket_lifecycle_configuration" "assets" {
 
   depends_on = [aws_s3_bucket_versioning.assets]
 }
-
-data "aws_iam_policy_document" "assets_bucket_permissions_policy" {
-  statement {
-    sid     = "DenyInsecureTransport"
-    effect  = "Deny"
-    actions = ["s3:*"]
-
-    principals {
-      type        = "*"
-      identifiers = ["*"]
-    }
-
-    resources = [
-      aws_s3_bucket.assets.arn,
-      "${aws_s3_bucket.assets.arn}/*",
-    ]
-
-    condition {
-      test     = "Bool"
-      variable = "aws:SecureTransport"
-      values   = ["false"]
-    }
-  }
-}
-
-resource "aws_s3_bucket_policy" "assets" {
-  bucket = aws_s3_bucket.assets.id
-  policy = data.aws_iam_policy_document.assets_bucket_permissions_policy.json
-
-  depends_on = [
-    aws_s3_bucket_public_access_block.assets,
-    aws_s3_bucket_ownership_controls.assets,
-  ]
-}

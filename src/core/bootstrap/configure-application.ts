@@ -4,6 +4,7 @@
  */
 
 import { VersioningType } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { apiReference } from '@scalar/nestjs-api-reference';
 import { IncomingMessage, ServerResponse } from 'http';
@@ -11,6 +12,7 @@ import { Logger } from 'nestjs-pino';
 import {
     ACTIVE_VERSIONS,
     DEFAULT_API_VERSION,
+    ENV,
     GLOBAL_PREFIX,
     resolveTrustProxy,
     ROUTE_DOCS,
@@ -60,6 +62,10 @@ export function configureApplication(app: NestFastifyApplication) {
  * @param app The application whose Swagger document is generated and served
  */
 function setupDocumentation(app: NestFastifyApplication) {
+    const servers = [
+        { url: app.get(ConfigService).getOrThrow<string>(ENV.API_PUBLIC_URL), description: 'API server.' },
+    ] as const;
+
     ACTIVE_VERSIONS.forEach((version) => {
         const path = `/${GLOBAL_PREFIX}/${VERSION_PREFIX}${version}/${ROUTE_DOCS}`;
 
@@ -97,7 +103,7 @@ function setupDocumentation(app: NestFastifyApplication) {
         app.use(
             path,
             apiReference({
-                content: createSwaggerDocument(app, version),
+                content: createSwaggerDocument(app, version, servers),
                 showOperationId: true,
                 operationsSorter: 'method',
             }),

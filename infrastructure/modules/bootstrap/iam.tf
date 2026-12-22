@@ -261,6 +261,10 @@ resource "aws_iam_service_linked_role" "ecs_application_autoscaling" {
   aws_service_name = "ecs.application-autoscaling.amazonaws.com"
 }
 
+resource "aws_iam_service_linked_role" "cloudfront_vpc_origin" {
+  aws_service_name = "vpcorigin.cloudfront.amazonaws.com"
+}
+
 # TODO(Section 4): Uncomment Grafana Integration Role when Grafana Cloud is configured.
 # data "aws_iam_policy_document" "grafana_trust_policy" {
 #   statement {

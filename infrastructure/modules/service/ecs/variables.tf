@@ -95,6 +95,23 @@ variable "alb_listener_arn" {
   }
 }
 
+variable "trust_proxy" {
+  description = "Comma-separated trusted Internal ALB subnet CIDR blocks for Fastify trustProxy."
+  type        = string
+
+  validation {
+    condition = (
+      length(trimspace(var.trust_proxy)) > 0 &&
+      var.trust_proxy != "true" &&
+      alltrue([
+        for cidr in split(",", var.trust_proxy) :
+        can(cidrnetmask(cidr)) && cidr != "0.0.0.0/0" && cidr != "::/0"
+      ])
+    )
+    error_message = "trust_proxy must be a comma-separated list of explicit CIDR blocks (never \"true\", 0.0.0.0/0, or ::/0)."
+  }
+}
+
 # IAM Roles
 variable "execution_role_arn" {
   description = "ARN of the ECS API task execution IAM role created in bootstrap."
@@ -158,6 +175,16 @@ variable "release_sha" {
 }
 
 # Infrastructure Endpoints
+variable "api_public_url" {
+  description = "Public HTTPS base URL of the API served by CloudFront, injected as API_PUBLIC_URL."
+  type        = string
+
+  validation {
+    condition     = can(regex("^https://[^\\s/?#]+$", var.api_public_url))
+    error_message = "api_public_url must be a valid https:// origin URL without a trailing slash, query string, or fragment."
+  }
+}
+
 variable "redis_cache_host" {
   description = "Primary endpoint hostname of the Valkey cache store."
   type        = string
@@ -234,7 +261,6 @@ variable "api_env" {
   type = object({
     PORT                                  = number
     NODE_ENV                              = string
-    TRUST_PROXY                           = string
     SERVICE_NAME                          = string
     DATABASE_POOL_SIZE                    = number
     DATABASE_REPLICA_POOL_SIZE            = number
@@ -291,10 +317,9 @@ variable "api_env" {
     condition = (
       var.api_env.PORT >= 1 && var.api_env.PORT <= 65535 && floor(var.api_env.PORT) == var.api_env.PORT &&
       contains(["development", "test", "staging", "production"], var.api_env.NODE_ENV) &&
-      length(trimspace(var.api_env.TRUST_PROXY)) > 0 && var.api_env.TRUST_PROXY != "true" &&
       can(regex("^[a-zA-Z0-9][a-zA-Z0-9_-]*$", var.api_env.SERVICE_NAME))
     )
-    error_message = "App settings (PORT, NODE_ENV, TRUST_PROXY, SERVICE_NAME) must satisfy application contracts; TRUST_PROXY must never be \"true\"."
+    error_message = "App settings (PORT, NODE_ENV, SERVICE_NAME) must satisfy application contracts."
   }
 
   validation {
