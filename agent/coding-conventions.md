@@ -42,3 +42,23 @@
 
 - Keep reused route/path fragments with their owner ([Placement & Naming](architecture.md#placement--naming)).
 - `core/config` owns application-wide/version/health/docs fragments needed by composition-root and core consumers. Keep route-parameter constants beside the DTO they describe. When a constant names a DTO property, bind it with `satisfies keyof <Dto>` so renaming the property fails at compile time.
+
+## Terraform & Terragrunt
+
+- Place values by ownership and scope (never hardcode or commit account IDs, account-specific ARNs, or real local value files; pair every gitignored `*.local.hcl` / `local.hcl` with a tracked `*.example`):
+    - `env.local.hcl`: environment-wide local or sensitive values shared across all layers.
+    - `<layer>/local.hcl`: layer-specific sensitive or operator-overridden values.
+    - `api-env.hcl`: static non-secret API runtime env map keyed by exact `EnvironmentVariables` names; pass as one typed `api_env` `object` variable (secrets stay in SSM, dynamic endpoints in Terraform) and keep all `REDIS_*_PORT` values aligned with the shared Valkey security-group port.
+    - `infrastructure/ssm-parameters.json`: single source of truth for SSM parameter keys and path suffixes; never duplicate SSM paths across HCL or scripts.
+    - `infrastructure/root.hcl` (`locals`): constants shared across 2+ layers only; never duplicate them across layers or place single-layer values in `root.hcl`.
+    - `<layer>/terragrunt.hcl` (`inputs`): non-sensitive layer settings and wiring; pass only inputs declared by the target module.
+    - `get_env`: dynamic deploy/invocation-time inputs only, never static infrastructure configuration.
+- Reserve Terraform `variable` blocks for external inputs and caller-chosen settings; omit unused variables and fixed structural constants. Required variables omit `default` and enforce strict `validation` in the owning module (do not duplicate pass-through validations in root composition layers); only genuinely optional variables use `default = null`. Propagate `sensitive = true` throughout the module chain for sensitive inputs and outputs.
+- Declare Terraform `output` blocks only when actively consumed by a parent module, Terragrunt hook, or automation script; omit speculative outputs and unused `outputs.tf` files until needed.
+- Use `locals` for derived internal values and values that must change together across 2+ sites (at the top of the consuming file for single-file use, or in `locals.tf` for multi-file use). Inline single-use expressions and fixed structural literals even when repeated, and keep independently changing settings separate even when their current values match.
+- Group and order Terragrunt `inputs`, `locals`, Terraform `variables.tf`, `outputs.tf`, and `module` call arguments by domain/submodule rather than by value source: place shared identity inputs first (`account`, `project`, `environment`, `aws_region`), separate logical groups with a blank line and a short `# <Group>` comment, and mirror the same order across `<layer>/terragrunt.hcl`, root `variables.tf`, `main.tf` module calls, submodule `variables.tf`, and `outputs.tf`.
+- Name AWS resources `<project>-<environment>-<resource>` and keep generated provider `default_tags` limited to `Project` and `Environment`.
+- Omit the resource type from local Terraform identifiers (e.g., `aws_iam_role.ecs_execution`, not `ecs_execution_role`).
+- Disambiguate IAM policy identifiers by role: suffix `data "aws_iam_policy_document"` trust policies with `*_trust_policy`, permission policies with `*_permissions_policy`, and inline `aws_iam_role_policy` resources with `*_permissions`.
+- Define security group rules exclusively with standalone `aws_vpc_security_group_ingress_rule` and `aws_vpc_security_group_egress_rule` resources (never inline `ingress`/`egress` blocks on `aws_security_group`) so cross-layer rules do not conflict; security groups with explicit egress that resolve DNS must allow UDP/TCP `53` to the VPC DNS resolver (`cidrhost(var.vpc_cidr, 2)/32`).
+- Write infrastructure automation scripts under `infrastructure/script/` as executable zero-dependency Node.js `.mjs` CLIs paired with co-located Vitest `*.spec.ts` tests rather than shell scripts.

@@ -21,5 +21,6 @@ export function createCacheRedisClient(configService: ConfigService): Redis {
         connectTimeout: ENV.REDIS_CACHE_CONNECT_TIMEOUT,
         maxRetriesPerRequest: ENV.REDIS_CACHE_MAX_RETRIES_PER_REQUEST,
         commandTimeout: ENV.REDIS_CACHE_COMMAND_TIMEOUT,
+        keepAlive: ENV.REDIS_CACHE_KEEP_ALIVE,
     });
 }

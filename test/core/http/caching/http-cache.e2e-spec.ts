@@ -3,6 +3,7 @@
  * @description Verifies route cache policies and representation validation through the production HTTP pipeline.
  */
 
+import type { OpenAPIObject } from '@nestjs/swagger';
 import { hash } from 'argon2';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import assert from 'node:assert/strict';
@@ -18,6 +19,7 @@ import { AuthAuditAction } from 'src/module/auth/shared/auth-audit';
 import { ResponseHealthyDto } from 'src/module/health/presentation/dto/response-healthy.dto';
 import { Permission, PrincipalType } from 'src/shared/domain/principal';
 import request from 'supertest';
+import { HttpCacheFixtureController } from 'test/core/http/caching/http-cache.fixture';
 import { readAudit, readAuditRecordsByAction } from 'test/shared/audit-query.util';
 import { expectDataArrayDto, expectDataDto } from 'test/shared/dto-assertion.util';
 import { expectHttpErrorResponse } from 'test/shared/http-assertion.util';
@@ -30,11 +32,19 @@ describe('HTTP cache policy and revalidation', () => {
     const /**
          * Owns each scenario's production application and cleanup.
          */
-        testApp = TestApp.registerForSuite(),
+        testApp = TestApp.registerForSuite({ extraControllers: [HttpCacheFixtureController] }),
         /**
          * Audited collection with a private revalidation policy.
          */
-        auditPath = '/api/v1/audit-trail';
+        auditPath = '/api/v1/audit-trail',
+        /**
+         * Fixture route with a `PUBLIC_FRESH` cache policy.
+         */
+        publicFreshPath = '/api/v1/http-cache-fixture/public-fresh',
+        /**
+         * Fixture route with a `PUBLIC_REVALIDATE` cache policy.
+         */
+        publicRevalidatePath = '/api/v1/http-cache-fixture/public-revalidate';
 
     let /**
          * Supertest client for the application started for this scenario.
@@ -227,5 +237,62 @@ describe('HTTP cache policy and revalidation', () => {
 
         expect(response.get('ETag')).toBeUndefined();
         expectDataDto(response.body, ResponseTokensDto);
+    });
+
+    it.each([
+        {
+            path: publicFreshPath,
+            expectedHeader: 'public, max-age=60, s-maxage=60',
+            expectedBody: { data: { status: 'fresh' } },
+        },
+        {
+            path: publicRevalidatePath,
+            expectedHeader: 'public, no-cache',
+            expectedBody: { data: { status: 'revalidate' } },
+        },
+    ])('serves $path with $expectedHeader and revalidates with a bodyless 304', async (scenario) => {
+        const original = await http
+                .get(scenario.path)
+                .expect(200)
+                .expect('Content-Type', /application\/json/u)
+                .expect('Cache-Control', scenario.expectedHeader)
+                .expect('ETag', /^W\/"[^"]+"$/u),
+            etag = original.get('ETag');
+
+        assert(etag);
+
+        expect(original.body).toStrictEqual(scenario.expectedBody);
+
+        const conditional = await http
+            .get(scenario.path)
+            .set('If-None-Match', etag)
+            .expect(304)
+            .expect('Cache-Control', scenario.expectedHeader)
+            .expect('ETag', etag);
+
+        expect(conditional.text ?? '').toBe('');
+        expect(conditional.get('Content-Type')).toBeUndefined();
+        expect(conditional.get('Content-Length')).toBeUndefined();
+    });
+
+    it('documents bodyless 304 responses for PUBLIC_FRESH and PUBLIC_REVALIDATE routes in OpenAPI', async () => {
+        const { text: html } = await http
+                .get('/api/v1/docs')
+                .expect(200)
+                .expect('Content-Type', 'text/html; charset=utf-8'),
+            scalarConfiguration = html.match(
+                /(?:Scalar\.)?\bcreateApiReference\('#app',\s*(\{[\s\S]+?\})\s*\)\s*<\/script>/u,
+            )?.[1];
+
+        assert.ok(scalarConfiguration, 'The HTML must initialize Scalar with the published contract.');
+
+        const { content: document } = JSON.parse(scalarConfiguration) as { readonly content: OpenAPIObject };
+
+        for (const path of [publicFreshPath, publicRevalidatePath]) {
+            const notModified = document.paths[path]?.get?.responses[304];
+
+            expect(notModified).toBeDefined();
+            expect(notModified).not.toHaveProperty('content');
+        }
     });
 });

@@ -151,3 +151,7 @@ These rules also apply to contract tests that verify HTTP validation.
 ## CI Workflows
 
 - Run prerequisite checks as early as their dependencies allow, before unrelated setup, expensive work, or publishing. Define step-specific values and restore caches or provision dependencies immediately before their first use. Keep cleanup effective on failure.
+- Pin every external `uses:` action to a full 40-character commit SHA, and declare explicit minimum `permissions:` on every workflow or job, including reusable `workflow_call` workflows (`permissions: {}` when `GITHUB_TOKEN` is unused).
+- Validate infrastructure in CI with example inputs only, without cloud credentials or remote state access.
+- Deploy only the exact commit that passed CI on `main` (including manual dispatches), and never trigger production deployment from PRs, non-`main` branches, or docs-only changes.
+- Serialize all production-mutating workflows in the shared `production` concurrency group with `cancel-in-progress: false`; never cancel an active deployment to start a newer one.

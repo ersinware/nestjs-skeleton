@@ -58,7 +58,7 @@ describe('Job persistence and settlement', () => {
          */
         transaction: ITransactionPort,
         /**
-         * Captures intentional consumer failures.
+         * Captures worker and consumer failures.
          */
         report: Mock<IErrorReporterPort['report']>;
 
@@ -111,6 +111,42 @@ describe('Job persistence and settlement', () => {
         } finally {
             await module?.close();
         }
+    });
+
+    it('reports a PostgreSQL fetch failure with its original diagnostics and the emitting worker identity', async () => {
+        await expect
+            .poll(() => boss.getWipData().find(({ name }) => name === SETTLEMENT_QUEUE)?.lastFetchedOn)
+            .toBeTypeOf('number');
+
+        const worker = boss.getWipData().find(({ name }) => name === SETTLEMENT_QUEUE),
+            adapter = module.get(JobQueueDatabaseAdapter),
+            executeSql = adapter.executeSql.bind(adapter);
+
+        assert(worker);
+
+        const fault = vi.spyOn(adapter, 'executeSql').mockImplementation((text, values) => {
+            if (text.includes(SETTLEMENT_QUEUE)) {
+                fault.mockRestore();
+
+                return executeSql('SELECT 1 / 0');
+            }
+
+            return executeSql(text, values);
+        });
+
+        boss.notifyWorker(worker.id);
+
+        await expect.poll(() => report.mock.calls).toHaveLength(1);
+
+        const [error, context] = report.mock.calls[0]!;
+
+        expect(error).toBeInstanceOf(Error);
+        expect(error).toMatchObject({ code: '22012', message: 'division by zero' });
+        expect(context).toStrictEqual({
+            class: 'JobQueueCoreModule',
+            method: 'boss.on',
+            data: { queue: SETTLEMENT_QUEUE, worker: worker.id },
+        });
     });
 
     it('reconciles an existing queue without recreating its definition or deleting its jobs', async () => {

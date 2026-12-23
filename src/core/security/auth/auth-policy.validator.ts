@@ -3,7 +3,7 @@
  * @description Rejects missing or conflicting endpoint access policies before serving requests.
  */
 
-import { Injectable, OnApplicationBootstrap } from '@nestjs/common';
+import { Injectable, OnApplicationBootstrap, RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA } from '@nestjs/common/constants';
 import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import { resolveAuthPolicy } from 'src/core/security/auth/auth-policy';
@@ -36,6 +36,15 @@ export class AuthPolicyValidator implements OnApplicationBootstrap {
      * @throws {SystemException} If an endpoint's access policy is invalid.
      */
     onApplicationBootstrap() {
+        this.validateControllers();
+    }
+
+    /**
+     * Discovers registered HTTP endpoints without constructing controllers and validates their access policy.
+     *
+     * @throws {SystemException} If an endpoint's access policy is invalid.
+     */
+    private validateControllers() {
         for (const wrapper of this.discovery.getControllers()) {
             const controller = wrapper.metatype;
             if (!controller) {
@@ -45,8 +54,8 @@ export class AuthPolicyValidator implements OnApplicationBootstrap {
             const prototype = controller.prototype as Readonly<Record<string, (...args: never[]) => unknown>>;
             for (const method of this.scanner.getAllMethodNames(prototype)) {
                 const handler = prototype[method];
-                if (handler && this.reflector.get<number | undefined>(METHOD_METADATA, handler) !== undefined) {
-                    this.validateAuthPolicy(controller, handler);
+                if (handler && this.reflector.get<RequestMethod | undefined>(METHOD_METADATA, handler) !== undefined) {
+                    this.validateEndpoint(controller, handler);
                 }
             }
         }
@@ -59,7 +68,7 @@ export class AuthPolicyValidator implements OnApplicationBootstrap {
      * @param handler Endpoint method.
      * @throws {SystemException} If the policy is absent, contradictory, or invalid.
      */
-    private validateAuthPolicy(controller: Parameters<Reflector['get']>[1], handler: Parameters<Reflector['get']>[1]) {
+    private validateEndpoint(controller: Parameters<Reflector['get']>[1], handler: Parameters<Reflector['get']>[1]) {
         const targets = [controller, handler] as const,
             publicFlags = targets.map((target) =>
                 this.reflector.get<boolean | undefined>(KEY_DECORATOR_PUBLIC, target),
@@ -79,7 +88,12 @@ export class AuthPolicyValidator implements OnApplicationBootstrap {
             permissions = policy.permissions,
             isPublic = policy.public,
             authenticated = authenticatedFlags.includes(true),
-            principalType = policy.principalType;
+            principalType = policy.principalType,
+            diagnostic = {
+                class: this.constructor.name,
+                method: this.validateEndpoint.name,
+                handler: `${controller.name}.${handler.name}`,
+            } as const;
 
         if (
             [...publicFlags, ...authenticatedFlags].some((value) => value !== undefined && value !== true) ||
@@ -88,10 +102,7 @@ export class AuthPolicyValidator implements OnApplicationBootstrap {
             permissions.some((value) => !Object.values(Permission).includes(value))
         ) {
             throw new SystemException(`Invalid auth metadata: ${controller.name}.${handler.name}`, {
-                context: {
-                    class: this.constructor.name,
-                    method: this.validateAuthPolicy.name,
-                },
+                context: diagnostic,
             });
         }
 
@@ -108,10 +119,7 @@ export class AuthPolicyValidator implements OnApplicationBootstrap {
                 permissions.some((permission) => PERMISSION_HOLDER[permission] !== principalType))
         ) {
             throw new SystemException(`Missing or conflicting auth policy: ${controller.name}.${handler.name}`, {
-                context: {
-                    class: this.constructor.name,
-                    method: this.validateAuthPolicy.name,
-                },
+                context: diagnostic,
             });
         }
     }

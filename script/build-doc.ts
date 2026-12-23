@@ -42,7 +42,13 @@ async function bootstrap() {
         ACTIVE_VERSIONS.forEach((version) => {
             const jsonFilename = getSwaggerJsonFilename(version),
                 htmlFilename = `docs-v${version}.html`,
-                specJson = JSON.stringify(createSwaggerDocument(app!, version), null, 2);
+                specJson = JSON.stringify(
+                    createSwaggerDocument(app!, version, [
+                        { url: 'http://localhost:3000', description: 'API server.' },
+                    ]),
+                    null,
+                    2,
+                );
 
             fs.writeFileSync(path.join(docsDir, jsonFilename), specJson);
             fs.writeFileSync(

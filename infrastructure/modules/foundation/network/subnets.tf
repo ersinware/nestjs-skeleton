@@ -1,0 +1,56 @@
+resource "aws_subnet" "alb" {
+  for_each = {
+    for idx, az in var.availability_zones :
+    local.az_suffixes[idx] => {
+      availability_zone = az
+      cidr_block        = var.alb_subnet_cidrs[idx]
+    }
+  }
+
+  vpc_id                  = aws_vpc.main.id
+  availability_zone       = each.value.availability_zone
+  cidr_block              = each.value.cidr_block
+  map_public_ip_on_launch = false
+
+  tags = {
+    Name = "${var.alb_subnet_name_prefix}-${each.key}"
+  }
+}
+
+resource "aws_subnet" "ecs" {
+  for_each = {
+    for idx, az in var.availability_zones :
+    local.az_suffixes[idx] => {
+      availability_zone = az
+      cidr_block        = var.ecs_subnet_cidrs[idx]
+    }
+  }
+
+  vpc_id                  = aws_vpc.main.id
+  availability_zone       = each.value.availability_zone
+  cidr_block              = each.value.cidr_block
+  map_public_ip_on_launch = false
+
+  tags = {
+    Name = "${var.ecs_subnet_name_prefix}-${each.key}"
+  }
+}
+
+resource "aws_subnet" "data" {
+  for_each = {
+    for idx, az in var.availability_zones :
+    local.az_suffixes[idx] => {
+      availability_zone = az
+      cidr_block        = var.data_subnet_cidrs[idx]
+    }
+  }
+
+  vpc_id                  = aws_vpc.main.id
+  availability_zone       = each.value.availability_zone
+  cidr_block              = each.value.cidr_block
+  map_public_ip_on_launch = false
+
+  tags = {
+    Name = "${var.data_subnet_name_prefix}-${each.key}"
+  }
+}

@@ -11,11 +11,11 @@ import { resolveEnvFilePath, validateConfig } from 'src/core/config';
 import { DatabaseModule } from 'src/core/database';
 import { EmailModule } from 'src/core/email';
 import { GlobalExceptionFilter } from 'src/core/exception';
-import { HttpCacheInterceptor, NotEmptyBodyPipe, ResponseInterceptor } from 'src/core/http';
-import { AuditInterceptor, AuditModule } from 'src/core/observability/audit';
+import { HttpCacheInterceptor, HttpCachePolicyModule, NotEmptyBodyPipe, ResponseInterceptor } from 'src/core/http';
+import { AuditInterceptor, AuditModule, isAuditedRoute } from 'src/core/observability/audit';
 import { ErrorReporterModule } from 'src/core/observability/error-reporter';
 import { LoggerModule } from 'src/core/observability/logger';
-import { AuthenticationGuard, AuthorizationGuard, AuthPolicyModule } from 'src/core/security/auth';
+import { AuthenticationGuard, AuthorizationGuard, AuthPolicyModule, isPublicAuthPolicy } from 'src/core/security/auth';
 import { HashingModule } from 'src/core/security/hashing';
 import { PostAuthRateLimitGuard, PreAuthRateLimitGuard, RateLimitingModule } from 'src/core/security/rate-limiting';
 import { SessionModule } from 'src/core/security/session';
@@ -47,6 +47,10 @@ import { UserModule } from 'src/module/user';
         StorageModule,
         SessionModule,
         AuthPolicyModule,
+        HttpCachePolicyModule.forRoot({
+            isPublic: isPublicAuthPolicy,
+            isAudited: isAuditedRoute,
+        }),
         RateLimitingModule,
         HealthModule,
         AuthModule,

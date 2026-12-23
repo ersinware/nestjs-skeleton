@@ -1,0 +1,445 @@
+name: Deploy
+
+on:
+    workflow_run:
+        workflows: ['CI']
+        branches:
+            - main
+        types:
+            - completed
+    workflow_dispatch:
+
+concurrency:
+    group: production
+    cancel-in-progress: false
+    queue: max
+
+permissions:
+    contents: read
+
+jobs:
+    verify-ci:
+        name: Verify CI
+        if: >-
+            (github.event_name == 'workflow_run' &&
+             github.event.workflow_run.event == 'push' &&
+             github.event.workflow_run.conclusion == 'success' &&
+             github.event.workflow_run.head_branch == 'main') ||
+            (github.event_name == 'workflow_dispatch' &&
+             github.ref == 'refs/heads/main')
+        runs-on: ubuntu-24.04
+        environment: production
+        permissions:
+            actions: read
+            contents: read
+        outputs:
+            release_sha: ${{ steps.resolve.outputs.release_sha }}
+
+        steps:
+            - name: Resolve and verify release commit CI status
+              id: resolve
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  EVENT_NAME: ${{ github.event_name }}
+                  WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+                  DISPATCH_SHA: ${{ github.sha }}
+              run: |
+                  set -euo pipefail
+
+                  # Use workflow_run.head_sha so we deploy the exact commit that passed CI
+                  # (main may have moved ahead while CI was running); workflow_dispatch has
+                  # no workflow_run payload, so it uses github.sha and checks CI via API below.
+                  if [ "${EVENT_NAME}" = 'workflow_run' ]; then
+                      RELEASE_SHA="${WORKFLOW_RUN_HEAD_SHA}"
+                  else
+                      RELEASE_SHA="${DISPATCH_SHA}"
+                  fi
+
+                  if [ "${EVENT_NAME}" = 'workflow_dispatch' ]; then
+                      SUCCESS_COUNT="$(
+                          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/pipeline.yml/runs?branch=main&head_sha=${RELEASE_SHA}&status=completed" \
+                              --jq '[.workflow_runs[] | select(.conclusion == "success" and (.event == "push" or .event == "workflow_dispatch"))] | length'
+                      )"
+                      if [ "${SUCCESS_COUNT}" -lt 1 ]; then
+                          echo "Error: no successful CI workflow run found on main for commit ${RELEASE_SHA}." >&2
+                          exit 1
+                      fi
+                  fi
+
+                  echo "release_sha=${RELEASE_SHA}" >> "${GITHUB_OUTPUT}"
+                  echo "Verified release commit: ${RELEASE_SHA}"
+
+    build-publish-images:
+        name: Build & publish images
+        needs: verify-ci
+        runs-on: ubuntu-24.04
+        environment: production
+        permissions:
+            contents: read
+            id-token: write
+        outputs:
+            api_image_ref: ${{ steps.publish.outputs.api_image_ref }}
+            migration_image_ref: ${{ steps.publish.outputs.migration_image_ref }}
+            otel_collector_image_ref: ${{ steps.publish.outputs.otel_collector_image_ref }}
+            fluent_bit_image_ref: ${{ steps.publish.outputs.fluent_bit_image_ref }}
+
+        steps:
+            - name: Check out release commit
+              uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              with:
+                  ref: ${{ needs.verify-ci.outputs.release_sha }}
+
+            - name: Setup Node.js
+              uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+              with:
+                  node-version: ${{ vars.NODE_VERSION }}
+
+            - name: Set up QEMU
+              uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+              with:
+                  platforms: arm64
+
+            - name: Set up Docker Buildx
+              uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+            - name: Configure AWS credentials (image build role)
+              uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+              with:
+                  role-to-assume: ${{ vars.AWS_IMAGE_BUILD_ROLE_ARN }}
+                  aws-region: ${{ vars.AWS_REGION }}
+
+            - name: Publish or reuse ECR images
+              id: publish
+              env:
+                  AWS_REGION: ${{ vars.AWS_REGION }}
+                  ECR_REPOSITORY_NAME: ${{ vars.ECR_REPOSITORY_NAME }}
+                  RELEASE_SHA: ${{ needs.verify-ci.outputs.release_sha }}
+              run: |
+                  set -euo pipefail
+
+                  OUTPUT_JSON="${RUNNER_TEMP}/ecr-images.json"
+                  node infrastructure/script/publish-ecr-images.mjs \
+                      --repository-name "${ECR_REPOSITORY_NAME}" \
+                      --region "${AWS_REGION}" \
+                      --sha "${RELEASE_SHA}" \
+                      --images migration,fluent-bit,api,otel-collector \
+                      --output-json "${OUTPUT_JSON}" >/dev/null
+
+                  echo "api_image_ref=$(jq -er '.images.api.image_ref' "${OUTPUT_JSON}")" >> "${GITHUB_OUTPUT}"
+                  echo "migration_image_ref=$(jq -er '.images.migration.image_ref' "${OUTPUT_JSON}")" >> "${GITHUB_OUTPUT}"
+                  echo "otel_collector_image_ref=$(jq -er '.images["otel-collector"].image_ref' "${OUTPUT_JSON}")" >> "${GITHUB_OUTPUT}"
+                  echo "fluent_bit_image_ref=$(jq -er '.images["fluent-bit"].image_ref' "${OUTPUT_JSON}")" >> "${GITHUB_OUTPUT}"
+
+    apply-service-infrastructure:
+        name: Apply service infrastructure
+        needs: [verify-ci, build-publish-images]
+        runs-on: ubuntu-24.04
+        environment: production
+        permissions:
+            contents: read
+            id-token: write
+
+        steps:
+            - name: Check out release commit
+              uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              with:
+                  ref: ${{ needs.verify-ci.outputs.release_sha }}
+
+            - name: Setup Node.js
+              uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+              with:
+                  node-version: ${{ vars.NODE_VERSION }}
+
+            - name: Setup Terraform
+              uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+              with:
+                  terraform_version: ${{ vars.TERRAFORM_VERSION }}
+                  terraform_wrapper: false
+
+            - name: Install Terragrunt
+              env:
+                  TERRAGRUNT_VERSION: ${{ vars.TERRAGRUNT_VERSION }}
+                  TERRAGRUNT_SHA256: ${{ vars.TERRAGRUNT_SHA256 }}
+              run: |
+                  set -euo pipefail
+                  curl -fsSL -o "${RUNNER_TEMP}/terragrunt" "https://github.com/gruntwork-io/terragrunt/releases/download/v${TERRAGRUNT_VERSION}/terragrunt_linux_amd64"
+                  echo "${TERRAGRUNT_SHA256}  ${RUNNER_TEMP}/terragrunt" | sha256sum -c -
+                  chmod +x "${RUNNER_TEMP}/terragrunt"
+                  sudo mv "${RUNNER_TEMP}/terragrunt" /usr/local/bin/terragrunt
+                  terragrunt --version
+
+            - name: Configure AWS credentials (Terraform role)
+              uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+              with:
+                  role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE_ARN }}
+                  aws-region: ${{ vars.AWS_REGION }}
+
+            - name: Generate Terragrunt local configuration from Environment Variables
+              env:
+                  AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+                  AWS_REGION: ${{ vars.AWS_REGION }}
+                  ASSET_CORS_ALLOWED_ORIGINS: ${{ vars.ASSET_CORS_ALLOWED_ORIGINS }}
+                  CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+                  API_DOMAIN: ${{ vars.API_DOMAIN }}
+                  ASSETS_DOMAIN: ${{ vars.ASSETS_DOMAIN }}
+                  ADMIN_INVITE_URL: ${{ vars.ADMIN_INVITE_URL }}
+                  INITIAL_ROOT_EMAIL: ${{ vars.INITIAL_ROOT_EMAIL }}
+                  INITIAL_ROOT_NAME: ${{ vars.INITIAL_ROOT_NAME }}
+                  USER_ACTIVATION_URL: ${{ vars.USER_ACTIVATION_URL }}
+                  ADMIN_EMAIL_CONFIRM_URL: ${{ vars.ADMIN_EMAIL_CONFIRM_URL }}
+                  USER_EMAIL_CONFIRM_URL: ${{ vars.USER_EMAIL_CONFIRM_URL }}
+                  EMAIL_FROM_NAME: ${{ vars.EMAIL_FROM_NAME }}
+                  EMAIL_FROM_ADDRESS: ${{ vars.EMAIL_FROM_ADDRESS }}
+              run: node infrastructure/script/generate-terragrunt-locals.mjs
+
+            - name: Plan, guard, and apply service layer
+              env:
+                  RELEASE_SHA: ${{ needs.verify-ci.outputs.release_sha }}
+                  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+              run: |
+                  set -euo pipefail
+
+                  PLAN_FILE="${RUNNER_TEMP}/service.tfplan"
+                  PLAN_JSON="${RUNNER_TEMP}/service-plan.json"
+
+                  terragrunt plan -input=false -out="${PLAN_FILE}" --working-dir infrastructure/environments/production/service
+                  terragrunt show -json "${PLAN_FILE}" --working-dir infrastructure/environments/production/service > "${PLAN_JSON}"
+                  node infrastructure/script/check-plan-guards.mjs "${PLAN_JSON}"
+                  terragrunt apply -input=false "${PLAN_FILE}" --working-dir infrastructure/environments/production/service
+
+            - name: Clean up temporary plan artifacts
+              if: always()
+              run: rm -f "${RUNNER_TEMP}/service.tfplan" "${RUNNER_TEMP}/service-plan.json"
+
+    migrate:
+        name: Run database migration
+        needs: [verify-ci, build-publish-images, apply-service-infrastructure]
+        runs-on: ubuntu-24.04
+        environment: production
+        permissions:
+            contents: read
+            id-token: write
+
+        steps:
+            - name: Configure AWS credentials (deployment role)
+              uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+              with:
+                  role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+                  aws-region: ${{ vars.AWS_REGION }}
+
+            - name: Register migration revision, run task, and verify exit code 0
+              env:
+                  ECS_CLUSTER_NAME: ${{ vars.ECS_CLUSTER_NAME }}
+                  ECS_MIGRATION_TASK_FAMILY: ${{ vars.ECS_MIGRATION_TASK_FAMILY }}
+                  ECS_SUBNET_NAME_PREFIX: ${{ vars.ECS_SUBNET_NAME_PREFIX }}
+                  ECS_MIGRATION_SECURITY_GROUP_NAME: ${{ vars.ECS_MIGRATION_SECURITY_GROUP_NAME }}
+                  MIGRATION_IMAGE_REF: ${{ needs.build-publish-images.outputs.migration_image_ref }}
+                  FLUENT_BIT_IMAGE_REF: ${{ needs.build-publish-images.outputs.fluent_bit_image_ref }}
+              run: |
+                  set -euo pipefail
+
+                  ACTIVE_TASKS="$(
+                      aws ecs list-tasks \
+                          --cluster "${ECS_CLUSTER_NAME}" \
+                          --family "${ECS_MIGRATION_TASK_FAMILY}" \
+                          --desired-status RUNNING \
+                          --query 'taskArns' \
+                          --output json
+                  )"
+                  ACTIVE_COUNT="$(echo "${ACTIVE_TASKS}" | jq 'length')"
+                  if [ "${ACTIVE_COUNT}" -gt 0 ]; then
+                      echo "Error: found ${ACTIVE_COUNT} active migration task(s): ${ACTIVE_TASKS}" >&2
+                      exit 1
+                  fi
+
+                  SUBNET_IDS="$(
+                      aws ec2 describe-subnets \
+                          --filters "Name=tag:Name,Values=${ECS_SUBNET_NAME_PREFIX}-*" \
+                          --query 'Subnets[].SubnetId' \
+                          --output json | jq -r 'join(",")'
+                  )"
+                  if [ -z "${SUBNET_IDS}" ]; then
+                      echo "Error: no ECS subnets found matching prefix '${ECS_SUBNET_NAME_PREFIX}-*'." >&2
+                      exit 1
+                  fi
+
+                  MIGRATION_SG_ID="$(
+                      aws ec2 describe-security-groups \
+                          --filters "Name=group-name,Values=${ECS_MIGRATION_SECURITY_GROUP_NAME}" \
+                          --query 'SecurityGroups[0].GroupId' \
+                          --output text
+                  )"
+                  if [ -z "${MIGRATION_SG_ID}" ] || [ "${MIGRATION_SG_ID}" = 'None' ]; then
+                      echo "Error: migration security group '${ECS_MIGRATION_SECURITY_GROUP_NAME}' not found." >&2
+                      exit 1
+                  fi
+
+                  NEW_TASK_DEF_FILE="${RUNNER_TEMP}/migration-task-def.json"
+                  aws ecs describe-task-definition \
+                      --task-definition "${ECS_MIGRATION_TASK_FAMILY}" \
+                      --query 'taskDefinition' \
+                      --output json |
+                      jq \
+                          --arg migration_image "${MIGRATION_IMAGE_REF}" \
+                          --arg fluent_bit_image "${FLUENT_BIT_IMAGE_REF}" \
+                          'del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)
+                           | .containerDefinitions |= map(
+                               if .name == "migration" then .image = $migration_image
+                               elif .name == "fluent-bit" then .image = $fluent_bit_image
+                               else .
+                               end
+                           )' > "${NEW_TASK_DEF_FILE}"
+
+                  TASK_DEF_ARN="$(
+                      aws ecs register-task-definition \
+                          --cli-input-json "file://${NEW_TASK_DEF_FILE}" \
+                          --query 'taskDefinition.taskDefinitionArn' \
+                          --output text
+                  )"
+                  echo "Registered migration task definition: ${TASK_DEF_ARN}"
+
+                  TASK_ARN="$(
+                      aws ecs run-task \
+                          --cluster "${ECS_CLUSTER_NAME}" \
+                          --task-definition "${TASK_DEF_ARN}" \
+                          --capacity-provider-strategy 'capacityProvider=FARGATE,weight=1' \
+                          --network-configuration "awsvpcConfiguration={subnets=[${SUBNET_IDS}],securityGroups=[${MIGRATION_SG_ID}],assignPublicIp=DISABLED}" \
+                          --enable-ecs-managed-tags \
+                          --query 'tasks[0].taskArn' \
+                          --output text
+                  )"
+                  if [ -z "${TASK_ARN}" ] || [ "${TASK_ARN}" = 'None' ]; then
+                      echo "Error: failed to start migration task." >&2
+                      exit 1
+                  fi
+                  echo "Started migration task: ${TASK_ARN}"
+
+                  aws ecs wait tasks-stopped --cluster "${ECS_CLUSTER_NAME}" --tasks "${TASK_ARN}"
+
+                  EXIT_CODE="$(
+                      aws ecs describe-tasks \
+                          --cluster "${ECS_CLUSTER_NAME}" \
+                          --tasks "${TASK_ARN}" \
+                          --query "tasks[0].containers[?name=='migration']|[0].exitCode" \
+                          --output text
+                  )"
+                  if [ "${EXIT_CODE}" != '0' ]; then
+                      STOPPED_REASON="$(
+                          aws ecs describe-tasks \
+                              --cluster "${ECS_CLUSTER_NAME}" \
+                              --tasks "${TASK_ARN}" \
+                              --query 'tasks[0].stoppedReason' \
+                              --output text
+                      )"
+                      echo "Error: migration task failed (exitCode=${EXIT_CODE}, stoppedReason=${STOPPED_REASON})." >&2
+                      exit 1
+                  fi
+
+                  echo "Migration task completed successfully with exitCode=0."
+
+    deploy-api:
+        name: Deploy API service
+        needs: [verify-ci, build-publish-images, apply-service-infrastructure, migrate]
+        runs-on: ubuntu-24.04
+        environment: production
+        permissions:
+            contents: read
+            id-token: write
+
+        steps:
+            - name: Configure AWS credentials (deployment role)
+              uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+              with:
+                  role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+                  aws-region: ${{ vars.AWS_REGION }}
+
+            - name: Register API revision, update service, and verify rollout
+              env:
+                  ECS_CLUSTER_NAME: ${{ vars.ECS_CLUSTER_NAME }}
+                  ECS_API_SERVICE_NAME: ${{ vars.ECS_API_SERVICE_NAME }}
+                  ECS_API_TASK_FAMILY: ${{ vars.ECS_API_TASK_FAMILY }}
+                  API_IMAGE_REF: ${{ needs.build-publish-images.outputs.api_image_ref }}
+                  OTEL_COLLECTOR_IMAGE_REF: ${{ needs.build-publish-images.outputs.otel_collector_image_ref }}
+                  FLUENT_BIT_IMAGE_REF: ${{ needs.build-publish-images.outputs.fluent_bit_image_ref }}
+              run: |
+                  set -euo pipefail
+
+                  NEW_TASK_DEF_FILE="${RUNNER_TEMP}/api-task-def.json"
+                  aws ecs describe-task-definition \
+                      --task-definition "${ECS_API_TASK_FAMILY}" \
+                      --query 'taskDefinition' \
+                      --output json |
+                      jq \
+                          --arg api_image "${API_IMAGE_REF}" \
+                          --arg otel_image "${OTEL_COLLECTOR_IMAGE_REF}" \
+                          --arg fluent_bit_image "${FLUENT_BIT_IMAGE_REF}" \
+                          'del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)
+                           | .containerDefinitions |= map(
+                               if .name == "api" then .image = $api_image
+                               elif .name == "otel-collector" then .image = $otel_image
+                               elif .name == "fluent-bit" then .image = $fluent_bit_image
+                               else .
+                               end
+                           )' > "${NEW_TASK_DEF_FILE}"
+
+                  TASK_DEF_ARN="$(
+                      aws ecs register-task-definition \
+                          --cli-input-json "file://${NEW_TASK_DEF_FILE}" \
+                          --query 'taskDefinition.taskDefinitionArn' \
+                          --output text
+                  )"
+                  echo "Registered API task definition: ${TASK_DEF_ARN}"
+
+                  aws ecs update-service \
+                      --cluster "${ECS_CLUSTER_NAME}" \
+                      --service "${ECS_API_SERVICE_NAME}" \
+                      --task-definition "${TASK_DEF_ARN}" \
+                      --force-new-deployment >/dev/null
+
+                  aws ecs wait services-stable \
+                      --cluster "${ECS_CLUSTER_NAME}" \
+                      --services "${ECS_API_SERVICE_NAME}"
+
+                  SERVICE_JSON="$(
+                      aws ecs describe-services \
+                          --cluster "${ECS_CLUSTER_NAME}" \
+                          --services "${ECS_API_SERVICE_NAME}" \
+                          --query 'services[0]' \
+                          --output json
+                  )"
+
+                  PRIMARY_TASK_DEF="$(echo "${SERVICE_JSON}" | jq -er '.deployments[] | select(.status == "PRIMARY") | .taskDefinition')"
+                  ROLLOUT_STATE="$(echo "${SERVICE_JSON}" | jq -er '.deployments[] | select(.status == "PRIMARY") | .rolloutState')"
+                  DESIRED_COUNT="$(echo "${SERVICE_JSON}" | jq -er '.desiredCount')"
+                  RUNNING_COUNT="$(echo "${SERVICE_JSON}" | jq -er '.runningCount')"
+                  TARGET_GROUP_ARN="$(echo "${SERVICE_JSON}" | jq -er '.loadBalancers[0].targetGroupArn')"
+
+                  if [ "${PRIMARY_TASK_DEF}" != "${TASK_DEF_ARN}" ]; then
+                      echo "Error: rollout mismatch or rollback detected (expected=${TASK_DEF_ARN}, actual=${PRIMARY_TASK_DEF})." >&2
+                      exit 1
+                  fi
+
+                  if [ "${ROLLOUT_STATE}" != 'COMPLETED' ]; then
+                      echo "Error: unexpected rolloutState '${ROLLOUT_STATE}'." >&2
+                      exit 1
+                  fi
+
+                  if [ "${DESIRED_COUNT}" -lt 1 ] || [ "${RUNNING_COUNT}" -ne "${DESIRED_COUNT}" ]; then
+                      echo "Error: service count mismatch (desired=${DESIRED_COUNT}, running=${RUNNING_COUNT})." >&2
+                      exit 1
+                  fi
+
+                  TARGET_HEALTH_JSON="$(
+                      aws elbv2 describe-target-health \
+                          --target-group-arn "${TARGET_GROUP_ARN}" \
+                          --output json
+                  )"
+                  HEALTHY_COUNT="$(echo "${TARGET_HEALTH_JSON}" | jq '[.TargetHealthDescriptions[] | select(.TargetHealth.State == "healthy")] | length')"
+                  UNHEALTHY_COUNT="$(echo "${TARGET_HEALTH_JSON}" | jq '[.TargetHealthDescriptions[] | select(.TargetHealth.State != "healthy" and .TargetHealth.State != "draining")] | length')"
+
+                  if [ "${HEALTHY_COUNT}" -lt "${DESIRED_COUNT}" ] || [ "${UNHEALTHY_COUNT}" -ne 0 ]; then
+                      echo "Error: ALB target health check failed (healthy=${HEALTHY_COUNT}, unhealthy=${UNHEALTHY_COUNT}, desired=${DESIRED_COUNT})." >&2
+                      exit 1
+                  fi
+
+                  echo "API rollout verified (taskDef=${TASK_DEF_ARN}, desired=${DESIRED_COUNT}, healthyTargets=${HEALTHY_COUNT})."

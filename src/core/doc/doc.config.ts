@@ -1,7 +1,7 @@
 /**
  * @file doc.config.ts
  * @description Configuration for Swagger and Scalar API documentation: version metadata, tag
- * descriptions, and document-wide identity (contact, license, servers). All doc-facing text lives
+ * descriptions, and document-wide identity (contact, license). All doc-facing text lives
  * here so the generator stays free of project identity.
  */
 
@@ -11,9 +11,9 @@ import { type APIVersion, DEFAULT_API_VERSION, VERSION_1 } from 'src/core/config
  * Contact block rendered on every generated OpenAPI document.
  */
 export const DOC_CONTACT = {
-    name: 'API Support',
-    url: 'https://example.com/support',
-    email: 'support@example.com',
+    name: 'Ersin Karaer',
+    url: 'https://ersinkaraer.com',
+    email: 'me@ersinkaraer.com',
 } as const;
 
 /**
@@ -25,12 +25,19 @@ export const DOC_LICENSE = {
 } as const;
 
 /**
- * Server entries rendered on every generated OpenAPI document.
+ * OpenAPI server entry describing a reachable base URL for the API.
  */
-export const DOC_SERVERS = [
-    { url: 'http://localhost:3000', description: 'Development server.' },
-    { url: 'http://localhost:3001', description: 'Local production rehearsal server.' },
-] as const;
+export type DocServer = {
+    /**
+     * Base URL of the API server.
+     */
+    readonly url: string;
+
+    /**
+     * Human-readable description of the server environment.
+     */
+    readonly description: string;
+};
 
 /**
  * Type representing allowed OpenAPI tag names.

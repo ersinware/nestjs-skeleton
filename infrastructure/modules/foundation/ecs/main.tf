@@ -1,0 +1,160 @@
+data "aws_iam_role" "ecs_migration_execution" {
+  name = var.migration_execution_role_name
+}
+
+data "aws_iam_role" "ecs_migration" {
+  name = var.migration_task_role_name
+}
+
+resource "aws_ecs_cluster" "main" {
+  name = var.cluster_name
+
+  setting {
+    name  = "containerInsights"
+    value = "enabled"
+  }
+}
+
+resource "aws_ecs_cluster_capacity_providers" "main" {
+  cluster_name       = aws_ecs_cluster.main.name
+  capacity_providers = ["FARGATE"]
+
+  default_capacity_provider_strategy {
+    capacity_provider = "FARGATE"
+    weight            = 1
+  }
+}
+
+resource "terraform_data" "publish_migration_images" {
+  triggers_replace = [
+    var.ecr_repository_name,
+    var.aws_region,
+    var.release_sha,
+  ]
+
+  provisioner "local-exec" {
+    command = "node \"$PUBLISH_IMAGES_SCRIPT\" --repository-name \"$ECR_REPOSITORY_NAME\" --region \"$AWS_REGION\" --sha \"$RELEASE_SHA\" --images migration,fluent-bit >/dev/null"
+
+    environment = {
+      PUBLISH_IMAGES_SCRIPT = var.publish_images_script_path
+      ECR_REPOSITORY_NAME   = var.ecr_repository_name
+      AWS_REGION            = var.aws_region
+      RELEASE_SHA           = var.release_sha
+    }
+  }
+}
+
+data "aws_ecr_image" "migration" {
+  repository_name = var.ecr_repository_name
+  image_tag       = "migration-${var.release_sha}"
+
+  depends_on = [terraform_data.publish_migration_images]
+}
+
+data "aws_ecr_image" "fluent_bit" {
+  repository_name = var.ecr_repository_name
+  image_tag       = "fluent-bit-${var.release_sha}"
+
+  depends_on = [terraform_data.publish_migration_images]
+}
+
+resource "aws_ecs_task_definition" "migration" {
+  family                   = var.migration_task_family
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  cpu                      = "512"
+  memory                   = "1024"
+  execution_role_arn       = data.aws_iam_role.ecs_migration_execution.arn
+  task_role_arn            = data.aws_iam_role.ecs_migration.arn
+
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "ARM64"
+  }
+
+  container_definitions = jsonencode([
+    {
+      name      = "fluent-bit"
+      image     = "${var.ecr_repository_url}@${data.aws_ecr_image.fluent_bit.image_digest}"
+      essential = true
+      user      = "10002:10002"
+      memory    = 256
+
+      linuxParameters = {
+        capabilities = {
+          add  = []
+          drop = ["ALL"]
+        }
+      }
+
+      firelensConfiguration = {
+        type = "fluentbit"
+      }
+
+      environment = [
+        {
+          name  = "OTEL_SERVICE_NAME"
+          value = var.otel_service_name
+        },
+        {
+          name  = "DEPLOYMENT_ENVIRONMENT_NAME"
+          value = var.environment
+        },
+      ]
+
+      secrets = [
+        {
+          name      = "GRAFANA_CLOUD_LOKI_HOST"
+          valueFrom = var.loki_host_ssm_arn
+        },
+        {
+          name      = "GRAFANA_CLOUD_LOKI_INSTANCE_ID"
+          valueFrom = var.loki_instance_id_ssm_arn
+        },
+        {
+          name      = "GRAFANA_CLOUD_LOKI_TOKEN"
+          valueFrom = var.loki_token_ssm_arn
+        },
+      ]
+    },
+    {
+      name      = "migration"
+      image     = "${var.ecr_repository_url}@${data.aws_ecr_image.migration.image_digest}"
+      essential = true
+      user      = "10001:10001"
+
+      linuxParameters = {
+        capabilities = {
+          add  = []
+          drop = ["ALL"]
+        }
+      }
+
+      dependsOn = [
+        {
+          containerName = "fluent-bit"
+          condition     = "START"
+        },
+      ]
+
+      environment = [
+        {
+          name  = "NODE_ENV"
+          value = "production"
+        },
+      ]
+
+      secrets = [
+        {
+          name      = "DATABASE_URL"
+          valueFrom = var.migration_db_url_ssm_arn
+        },
+      ]
+
+      logConfiguration = {
+        logDriver = "awsfirelens"
+        options   = {}
+      }
+    },
+  ])
+}

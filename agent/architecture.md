@@ -87,3 +87,16 @@ Facade eligibility: [Module Isolation](#module-isolation). Listener/consumer pla
 - Limit the root build context to inputs required by the development, production, and migration targets. Keep local configuration and credentials outside the context.
 - Specify container users as numeric UID:GID pairs. Keep deployed code and configuration read-only for that identity, including their parent directories; grant write access only to required working directories.
 - Keep migration tooling and CLIs out of the production API image; build the dedicated migration target from the compiled CLIs and build-stage dependencies.
+- Build release images for `linux/arm64` with `--provenance=false --sbom=false` (preventing untagged ECR attestation manifests), reference images in ECS task definitions by immutable digest (`@sha256:...`), and explicitly drop all Linux capabilities (`ALL`).
+
+## Cloud Infrastructure
+
+- Use Terragrunt over shared Terraform modules with one-way unit layering (`bootstrap → foundation → service`); centralize shared project, provider, and S3 backend configuration in `infrastructure/root.hcl` and do not introduce HCP Terraform.
+- Keep account-level singletons (e.g. `aws_iam_service_linked_role`) in `bootstrap`, not environment-scoped layers, and resolve cross-layer references via AWS data sources or non-sensitive SSM parameters rather than `terraform_remote_state`.
+- Keep shared modules in `infrastructure/modules/` environment- and account-agnostic (never hardcode `production` or single-account values), and omit `provider`, `backend`, and default `versions.tf` blocks (add `versions.tf` only when a submodule needs an extra provider or provider alias).
+- Use native S3 state locking and SSE-S3 encryption for all state files; do not add DynamoDB lock tables or custom KMS keys, and commit `.terraform.lock.hcl` per Terragrunt unit.
+- Keep VPC subnets private without public IPs or direct IGW routes, keep ALB and data tiers isolated from internet/NAT egress, and do not add paid VPC Interface Endpoints or custom NACLs.
+- Serve public API traffic through CloudFront VPC Origin to the private Internal ALB (HTTPS-only) and public assets through CloudFront OAC from the private S3 bucket—never expose the ALB or S3 bucket publicly. Keep Cloudflare DNS records DNS-only (`proxied = false`) in front of CloudFront.
+- Guard stateful resources (RDS clusters/instances, Valkey replication groups, S3 buckets) against automated delete or replacement via saved plan JSON inspection (`infrastructure/script/check-plan-guards.mjs` on `terragrunt show -json`, failing closed) before `apply`; do not add blanket `prevent_destroy` lifecycle rules.
+- Keep ECS runtime ownership split across systems: Terraform provisions the service, task template, and autoscaling policies with `ignore_changes = [task_definition, desired_count]`, CD owns rolling task-definition revisions, and Application Auto Scaling owns runtime task counts.
+- Never automatically reverse Terraform changes or downgrade the database on release failure; rely on ECS Circuit Breaker and verify the target revision is primary rather than trusting service stability alone.

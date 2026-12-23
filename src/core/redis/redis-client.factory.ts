@@ -15,6 +15,7 @@ import Redis from 'ioredis';
  * @param env.connectTimeout Configuration key for the connection timeout in seconds.
  * @param env.maxRetriesPerRequest Configuration key limiting retries for pending requests.
  * @param env.commandTimeout Configuration key for the command response timeout in seconds.
+ * @param env.keepAlive Configuration key for the TCP keep-alive delay in seconds.
  * @param options.enableOfflineQueue Whether commands may queue before the connection is ready.
  * @param options.autoResendUnfulfilledCommands Whether unanswered commands may be replayed after reconnect.
  * @returns The initialized Redis client instance.
@@ -27,6 +28,7 @@ export function createRedisClient(
         readonly connectTimeout: string;
         readonly maxRetriesPerRequest: string;
         readonly commandTimeout: string;
+        readonly keepAlive: string;
     },
     options: {
         readonly enableOfflineQueue?: boolean;
@@ -41,6 +43,7 @@ export function createRedisClient(
         connectTimeout: configService.getOrThrow<number>(env.connectTimeout) * 1000,
         maxRetriesPerRequest: configService.getOrThrow<number>(env.maxRetriesPerRequest),
         commandTimeout: configService.getOrThrow<number>(env.commandTimeout) * 1000,
+        keepAlive: configService.getOrThrow<number>(env.keepAlive) * 1000,
     });
 
     // ioredis writes unhandled error events directly to stderr.

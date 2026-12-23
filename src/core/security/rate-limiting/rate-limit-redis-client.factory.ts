@@ -19,5 +19,6 @@ export function createRateLimitRedisClient(configService: ConfigService): RedisC
         host: ENV.REDIS_RATE_LIMIT_HOST,
         port: ENV.REDIS_RATE_LIMIT_PORT,
         connectTimeout: ENV.REDIS_RATE_LIMIT_CONNECT_TIMEOUT,
+        keepAlive: ENV.REDIS_RATE_LIMIT_KEEP_ALIVE,
     });
 }

@@ -6,6 +6,7 @@
 - Keep service and environment identity consistent across signals and preserve trace-to-log correlation.
 - Keep metric dimensions and indexed log labels low-cardinality. Never use user, request, trace, delivery, job, or other unbounded identifiers as metric dimensions or indexed labels.
 - Minimize telemetry data. Do not record secrets, tokens, request/response bodies, query strings, sensitive headers, whole job payloads, or unnecessary personal data in logs, spans, metrics, or exception tracking.
+- Do not forward raw external/provider/CLI output (`stderr`/`stdout`, raw error text) or raw sensitive inputs into logs, thrown messages, or CI annotations; include only the operation, target identifier/path, and status/code. Never embed secrets in URLs or shell trace output (e.g., `set -x`).
 - Logs, traces, metrics, and exception tracking are diagnostic signals. They never replace durable audit evidence.
 - Omit gauge observations when their source read fails. Preserve that absence through export so zero means a measured zero and an old value cannot appear fresh.
 

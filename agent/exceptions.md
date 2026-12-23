@@ -8,6 +8,8 @@
 - Classify taxonomy failures structurally: use `isExceptionOfKind` for a category and `isAppException` for the taxonomy; never use `instanceof`. Native/framework/driver errors without `kind` may use `instanceof`.
 - Dependency-availability classifiers walk `cause` chains and match only known availability failures. Keep caller cancellation, authentication, configuration, protocol, programming, and unknown failures outside outage classification.
 - Both Redis drivers share one classifier. Classify Redis server replies using explicit availability signals. Reserve transport-message matching for driver errors.
+- Classify external, driver, and CLI failures using structured error types, error codes, HTTP statuses, or exit codes rather than regex-parsing human-readable messages; use minimal substring matching only when no structured signal exists.
+- Fail closed on unexpected errors, missing required inputs, or empty/invalid external responses instead of continuing with silent defaults.
 - Treat S3 provider throttling, including HTTP 429, as dependency unavailability. The HTTP boundary maps it to 503 so it remains distinct from application rate limiting.
 - Expected business refusals use the appropriate taxonomy kind; broken/impossible internal paths use diagnostic `SystemException`. Business-rule ownership: [Data & State](data-and-state.md#data--state).
 - Keep generic message enums beside their exception classes and free of module-specific vocabulary. Inline single-use messages; shared use-case messages belong in `command.ts`/`query.ts`; other messages follow [Placement & Naming](architecture.md#placement--naming).

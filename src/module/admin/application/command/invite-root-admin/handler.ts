@@ -30,7 +30,7 @@ export class InviteRootAdminCommandHandler implements ICommandHandler<InviteRoot
      * @param transactionPort Owns the transaction for provisioning
      * @param adminWriterPort Persists the account and its delivery job
      * @param auditPort Persists provisioning outcomes
-     * @param configService Provides the validated environment and root address
+     * @param configService Provides the validated environment and root identity
      */
     constructor(
         @Inject(TOKEN_TRANSACTION_PORT) private readonly transactionPort: ITransactionPort,
@@ -53,7 +53,7 @@ export class InviteRootAdminCommandHandler implements ICommandHandler<InviteRoot
         const admin = Admin.createInitialRoot({
             id: uuidv7(),
             email: this.configService.getOrThrow<string>(ENV.INITIAL_ROOT_EMAIL),
-            name: 'Root',
+            name: this.configService.getOrThrow<string>(ENV.INITIAL_ROOT_NAME),
         });
 
         let accountSaved = false;

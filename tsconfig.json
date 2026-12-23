@@ -44,7 +44,8 @@
         "eslint.config.spec.ts",
         "vitest.config.mts",
         "vitest.config.e2e.mts",
-        "script"
+        "script",
+        "infrastructure/script"
     ],
     "exclude": ["node_modules", "dist"]
 }

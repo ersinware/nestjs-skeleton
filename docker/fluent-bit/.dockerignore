@@ -1,4 +1,4 @@
 # Configuration required by the Fluent Bit image.
 **
-!firelens.conf
+!fluent-bit.conf
 !parsers.conf

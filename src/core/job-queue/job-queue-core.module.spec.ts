@@ -12,7 +12,7 @@ import { JOB_QUEUE_DEAD_LETTER } from 'src/core/job-queue/dead-letter-queue.cons
 import { TOKEN_JOB_QUEUE_CLIENT } from 'src/core/job-queue/job-queue-client.token';
 import { JobQueueCoreModule } from 'src/core/job-queue/job-queue-core.module';
 import { TOKEN_ERROR_REPORTER_PORT, type IErrorReporterPort } from 'src/core/observability/error-reporter';
-import { SystemException } from 'src/shared/exception';
+import { DependencyUnavailableException, SystemException } from 'src/shared/exception';
 import { createTestConfigModule, createTestModule } from 'test/shared/test-module';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
@@ -187,6 +187,111 @@ describe('JobQueueCoreModule', () => {
             client.emit('error', unexpected);
 
             expect(report).toHaveBeenCalledExactlyOnceWith(unexpected, {
+                class: JobQueueCoreModule.name,
+                method: 'boss.on',
+            });
+        });
+
+        it('reports dependency exceptions without a recognized database outage', () => {
+            const error = new DependencyUnavailableException();
+
+            module.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT).emit('error', error);
+
+            expect(report).toHaveBeenCalledExactlyOnceWith(error, {
+                class: JobQueueCoreModule.name,
+                method: 'boss.on',
+            });
+            expect(report.mock.calls[0]?.[0]).toBe(error);
+        });
+
+        it('preserves unmatched worker suffixes during outage classification', () => {
+            const message = 'Connection terminated (Queue: email, Worker: other)';
+
+            module
+                .get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT)
+                .emit('error', { message, queue: 'email', worker: 'current' } as unknown as Error);
+
+            expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message }), {
+                class: JobQueueCoreModule.name,
+                method: 'boss.on',
+                data: { queue: 'email', worker: 'current' },
+            });
+        });
+
+        it('suppresses plain-object connection failures emitted by pg-boss', () => {
+            const client = module.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT);
+
+            client.emit('error', {
+                message: 'Connection terminated due to connection timeout (Queue: user.welcome, Worker: worker-1)',
+                stack: 'Error: Connection terminated due to connection timeout\n    at pool.js:1:1',
+                queue: 'user.welcome',
+                worker: 'worker-1',
+            } as unknown as Error);
+            client.emit('error', { message: 'Worker failed.', cause: new Error('Connection terminated') } as Error);
+            client.emit('error', {
+                message: 'Connection lost (Queue: user.welcome, Worker: worker-1)',
+                stack: 'Error: Connection lost\n    at socket.js:1:1',
+                code: 'ECONNRESET',
+                queue: 'user.welcome',
+                worker: 'worker-1',
+            } as unknown as Error);
+
+            expect(report).not.toHaveBeenCalled();
+        });
+
+        it('normalizes plain-object unexpected worker errors into Error instances with queue metadata', () => {
+            const client = module.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT),
+                cause = new Error('Underlying driver failure.'),
+                stack = 'DatabaseError: relation "missing" does not exist\n    at query.js:1:1';
+
+            client.emit('error', {
+                name: 'DatabaseError',
+                message: 'relation "missing" does not exist (Queue: user.welcome, Worker: worker-1)',
+                stack,
+                code: '42P01',
+                cause,
+                queue: 'user.welcome',
+                worker: 'worker-1',
+            } as unknown as Error);
+
+            expect(report).toHaveBeenCalledTimes(1);
+
+            const [reportedError, context] = report.mock.calls[0]!;
+
+            expect(reportedError).toBeInstanceOf(Error);
+            expect(reportedError).toMatchObject({
+                name: 'DatabaseError',
+                message: 'relation "missing" does not exist',
+                stack,
+                code: '42P01',
+                cause,
+            });
+            expect(context).toEqual({
+                class: JobQueueCoreModule.name,
+                method: 'boss.on',
+                data: { queue: 'user.welcome', worker: 'worker-1' },
+            });
+        });
+
+        it('normalizes plain-object client errors without worker metadata and omits data', () => {
+            const client = module.get<PgBoss>(TOKEN_JOB_QUEUE_CLIENT),
+                stack = 'Error: Queue cache refresh failed.\n    at manager.js:1081:1';
+
+            client.emit('error', {
+                message: 'Queue cache refresh failed.',
+                stack,
+            } as unknown as Error);
+
+            expect(report).toHaveBeenCalledTimes(1);
+
+            const [reportedError, context] = report.mock.calls[0]!;
+
+            expect(reportedError).toBeInstanceOf(Error);
+            expect(reportedError).toMatchObject({
+                message: 'Queue cache refresh failed.',
+                stack,
+            });
+            expect(context).toEqual({
                 class: JobQueueCoreModule.name,
                 method: 'boss.on',
             });

@@ -25,6 +25,8 @@ docker-compose.override.yml
 .secrets
 .vars
 !/local/otel-collector/.env.example
+!/docker/fluent-bit/.env.example
+!/docker/otel-collector/.env.example
 !/.env.example
 !/.env.test
 
@@ -34,6 +36,7 @@ logs
 pids
 .temp
 .tmp
+temp.*
 *.log
 npm-debug.log*
 *.pid
@@ -52,3 +55,22 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 Desktop.ini
 .DS_Store
 Thumbs.db
+
+# Terraform & Terragrunt state, caches, plans and sensitive local value files.
+.terraform/
+.terragrunt-cache/
+local.hcl
+*.local.hcl
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+crash.log
+crash.*.log
+.terraformrc
+terraform.rc

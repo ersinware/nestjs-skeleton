@@ -8,6 +8,7 @@ services:
 
         environment:
             - NODE_ENV=production
+            - API_PUBLIC_URL=http://localhost:3001
             - OTEL_RESOURCE_ATTRIBUTES=service.namespace=${OTEL_SERVICE_NAME:?},deployment.environment.name=local-prod
 
         ports:

@@ -21,6 +21,14 @@ describe('toError', () => {
         ['null', null, 'null'],
         ['undefined', undefined, 'undefined'],
         ['a plain object', { detail: 'failure' }, '[object Object]'],
+        [
+            'an error-like plain object with a message',
+            { message: 'Upstream failure.', detail: 'ignored' },
+            'Upstream failure.',
+        ],
+        ['a plain object with an empty message', { message: '' }, '[object Object]'],
+        ['a plain object with a whitespace message', { message: '   ' }, '[object Object]'],
+        ['a plain object with a non-string message', { message: 500 }, '[object Object]'],
         ['a symbol', Symbol('failure'), 'Symbol(failure)'],
     ])('wraps %s into an Error while retaining the original value as cause', (_, value, expectedMessage) => {
         const wrapped = toError(value);
@@ -32,6 +40,14 @@ describe('toError', () => {
 
     it.each<readonly [string, () => unknown]>([
         ['a null-prototype object', () => Object.create(null) as unknown],
+        [
+            'an object whose message getter throws',
+            () => ({
+                get message(): string {
+                    throw new Error('Cannot read message.');
+                },
+            }),
+        ],
         [
             'an object whose toString throws',
             () => ({
