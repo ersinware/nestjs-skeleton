@@ -787,7 +787,7 @@ Tekil CDN/ingress mimarisi, VPC Origin ile internete kapalı ALB koruması ve OA
 
 ---
 
-## [ ] 4. CI/CD ve observability
+## [x] 4. CI/CD ve observability
 
 ### [x] 4.1. CI/CD configuration
 
@@ -849,7 +849,7 @@ concurrency:
 
 ---
 
-### [ ] 4.2. Telemetry configuration
+### [x] 4.2. Telemetry configuration
 
 #### Ön Koşul
 
@@ -857,7 +857,7 @@ Bölüm 2.2 (SSM) ve Bölüm 3.3 (ECS task template) tamamlanmış olmalı.
 
 #### Özet
 
-Staged telemetry ve sidecar yapılandırmaları (`src/tracing.ts`, `docker/otel-collector/config.yml`, `docker/fluent-bit/fluent-bit.conf`, ECS task tanımları) hazırdır; bu bölümde yalnızca henüz yapılmamış olan IAM rolü, belgeleme, Grafana Cloud token/SSM kurulumu, CloudWatch Metric Scrape ve canlı doğrulama adımları yer alır.
+Staged telemetry ve sidecar yapılandırmaları (`src/tracing.ts`, `docker/otel-collector/config.yml`, `docker/fluent-bit/fluent-bit.conf`, ECS task tanımları) hazırdır; bu bölümde IAM rolü, Enhanced Container Insights, Fluent Bit diagnostic log yönlendirmesi, `HostMetrics` temizliği, belgeleme, Grafana Cloud token/SSM kurulumu, CloudWatch Metric Scrape ve ECS doğrulama adımları tamamlanır.
 
 #### Teknik Kararlar
 
@@ -867,25 +867,29 @@ Staged telemetry ve sidecar yapılandırmaları (`src/tracing.ts`, `docker/otel-
 | Fluent Bit              | `logs:write`                    |
 
 - Production için ayrı Grafana Cloud Access Policy token'larını ilgili stack ile sınırlandır; SSM `SecureString` üzerinden yalnız ilgili container'a aktar. Okuma veya configuration yönetim yetkisi verme; one-off Fluent Bit aynı log token'ını kullanır.
-- AWS servis metriklerini Grafana Cloud CloudWatch Metric Scrape ile al; desteklenen servislerde 2 dakika, diğerlerinde desteklenen aralık. IAM AssumeRole + External ID ile scoped read-only erişim sağla. Agent, Lambda, Firehose veya Metric Streams oluşturma.
+- AWS servis metriklerini Grafana Cloud CloudWatch Metric Scrape ile al; desteklenen servislerde 2 dakika, diğerlerinde desteklenen aralık. IAM AssumeRole + External ID ile scoped read-only erişim sağla (`cloudwatch:GetMetricData`, `cloudwatch:ListMetrics`, `tag:GetResources`). Agent, Lambda, Firehose veya Metric Streams oluşturma.
+- ECS cluster'da `containerInsights = "enhanced"` kullan (sidecar'lar dahil `api`, `otel-collector`, `fluent-bit` container bazlı CPU/RAM metrikleri); çift ölçümü önlemek için `@opentelemetry/host-metrics` ve `HostMetrics` kaldırılır.
+- Hem Migration hem API task'larındaki `fluent-bit` container'larının kendi diagnostic loglarını recursive logging olmadan 14 gün retention'lı CloudWatch log group'larına (`awslogs`, `mode = "non-blocking"`) yönlendir; uygulama/collector/migration container'ları `awsfirelens`'te kalır.
 - Ortak telemetry forwarding politikasını `agent/observability.md` içinde belgele.
 - Dashboard, Grafana alert configuration ve 60 saniyelik public HTTPS Synthetic Monitoring [Post-Deployment Plan](3-post-deployment.md)'a aittir.
 
 #### Eylem Planı
 
-- [ ] **1. [Proje]** `infrastructure/modules/bootstrap/iam.tf` içinde yorum satırında duran Grafana CloudWatch Metric Scrape IAM AssumeRole + External ID rolünü (`grafana_integration`) etkinleştir ve uygula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **2. [Proje]** `agent/observability.md` dosyasında ortak telemetry forwarding politikasını belgele.
+- [x] **1. [Proje]** `infrastructure/modules/bootstrap/iam.tf` içinde yorum satırında duran Grafana CloudWatch Metric Scrape IAM AssumeRole + External ID rolünü (`grafana_integration`) etkinleştir ve uygula.
+    - **Yapılanlar:** `infrastructure/modules/bootstrap/iam.tf` içinde `grafana_integration` IAM rolü (`sts:ExternalId` koşullu trust policy + 3 aksiyonlu `nestjs-skeleton-production-grafana-integration` Customer Managed Policy) etkinleştirildi, `github_terraform` rolüne `/ecs/<prefix>-*` CloudWatch Logs yönetim izni eklendi ve `ecs_api_task_family` sabiti `infrastructure/root.hcl` üzerinden `bootstrap` + `service` katmanlarına bağlandı (`bootstrap/local.hcl.example` güncellendi). `bootstrap` katmanı saved plan → `check-plan-guards.mjs` (`exit 0`) → `apply` ile canlıya alınıp `aws iam get-role` / `get-policy-version` ile doğrulandı. Ayrıca `infrastructure/modules/foundation/ecs/main.tf` (`containerInsights = "enhanced"`, `/ecs/nestjs-skeleton-production-migration/fluent-bit` 14 gün retention + `awslogs` `non-blocking`) ve `infrastructure/modules/service/ecs/main.tf` (`/ecs/nestjs-skeleton-production-api/fluent-bit` 14 gün retention + `awslogs` `non-blocking`) güncellendi; `foundation` (`-target=module.ecs`, RDS/NAT yeniden oluşturmadan) saved plan → `check-plan-guards.mjs` (`exit 0`) → `apply` ile uygulanıp canlıda doğrulandı. Çift ölçümü önlemek için `@opentelemetry/host-metrics` ve `HostMetrics` (`package.json`, `src/tracing.ts`, `src/tracing.spec.ts`) kaldırıldı (`26/26` birim testi geçti).
+- [x] **2. [Proje]** `agent/observability.md` dosyasında ortak telemetry forwarding politikasını belgele.
     - **Doğrulama:** `agent/observability.md` içinde forwarding politikasının belgelendiğini doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [Grafana Cloud]** Production için iki ayrı scoped Access Policy token'ı oluştur: Collector (`metrics:write`, `traces:write`) ve Fluent Bit (`logs:write`); okuma/yönetim yetkisi verme. Ardından eksik olan Loki SSM parametrelerini (`/nestjs-skeleton/production/observability/loki-host` [`String`], `loki-instance-id` [`String`], `loki-token` [`SecureString`]) SSM Parameter Store'a ekle ve mevcut `observability/otlp-headers` değerini production Collector token'ıyla güncelle (`--overwrite`).
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **4. [Grafana Cloud]** Grafana Cloud CloudWatch Metric Scrape entegrasyonunu AWS IAM AssumeRole + External ID ile yapılandır (desteklenen servislerde 2 dakika).
+    - **Yapılanlar:** `agent/observability.md` içine `## Telemetry Forwarding` bölümü (task-local ephemeral buffering, sınırsız retry + exponential backoff/jitter, non-blocking hata davranışı, native graceful shutdown ve sidecar bazlı write-only SSM token izolasyonu) eklendi ve `prettier --check` ile doğrulandı.
+- [x] **3. [Grafana Cloud]** Production için iki ayrı scoped Access Policy token'ı oluştur: Collector (`metrics:write`, `traces:write`) ve Fluent Bit (`logs:write`); okuma/yönetim yetkisi verme. Ardından eksik olan Loki SSM parametrelerini (`/nestjs-skeleton/production/observability/loki-host` [`String`], `loki-instance-id` [`String`], `loki-token` [`SecureString`]) SSM Parameter Store'a ekle ve mevcut `observability/otlp-headers` değerini production Collector token'ıyla güncelle (`--overwrite`).
+    - **Yapılanlar:** Grafana Cloud `prod-eu-west-2` stack'i için iki ayrı write-only Access Policy doğrulandı/oluşturuldu: `nestjs-skeleton-production-otlp-write` (`metrics:write`, `traces:write`; lokal `stack-1826338-otel`'den ayrıldı) ve `nestjs-skeleton-production-loki-write` (`logs:write`; mevcut ve aktif). `/nestjs-skeleton/production/observability/otlp-headers` yeni Collector token'ıyla `v2` (`SecureString`, `alias/aws/ssm`, `Standard`) olarak güncellendi; `loki-*` parametrelerindeki eksik `Project`/`Environment` tag'leri eklendi. Canlı `aws ssm describe-parameters` ve `list-tags-for-resource` ile 5/5 `observability/*` parametresinin tip/tier/KMS uyumu ve 18/18 `/nestjs-skeleton/production/` parametresinin tag uyumu değerler yazdırılmadan doğrulandı.
+- [x] **4. [Grafana Cloud]** Grafana Cloud CloudWatch Metric Scrape entegrasyonunu AWS IAM AssumeRole + External ID ile yapılandır (desteklenen servislerde 2 dakika).
     - **Doğrulama:** Token'ların yalnızca hedeflenen stack ve write scope'larıyla sınırlı olduğunu doğrula. Deployment sonrası Grafana Cloud'da metrics, traces, logs ve AWS CloudWatch metriklerinin aktığını doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **5. [AWS]** Deploy sonrasında ECS account-level varsayılan log driver ayarlarının non-blocking / varsayılan değerlerle çelişmediğini kontrol et; Fargate üzerinde Fluent Bit `10002:10002` socket dizini izinlerini (`/var/run/fluent.sock`, `/var/lib/fluent-bit`) ve `logs:write` token'ıyla Grafana Cloud'a ilk log gönderimini doğrula.
+    - **Yapılanlar:** Canlı `nestjs-skeleton-production-grafana-integration-role` trust policy'si (`arn:aws:iam::008923505280:root` + `sts:ExternalId`) ve 3 aksiyonlu managed policy'si doğrulandı; AWS CloudWatch üzerinde Enhanced Container Insights aktif edildi.
+    - **Kalanlar:** AWS hesabında Free Tier kredilerini korumak için `Activate advanced features` kapalı bırakıldığından AWS'nin otomatik `p-bjrobjtd` SCP'si cross-account `sts:AssumeRole` çağrılarını (`403 AccessDenied`) engelliyor. Grafana Cloud UI'dan `Add account` + 2 dk Scrape Job bağlantısı kullanıcı kararıyla `Activate advanced features` sonrasına ertelendi (AWS/Terraform tarafı hazır, ek kod/altyapı değişikliği gerekmez; [Post-Deployment Plan](3-post-deployment.md) Bölüm `7` altına işlendi).
+- [x] **5. [AWS]** Deploy sonrasında ECS account-level varsayılan log driver ayarlarının non-blocking / varsayılan değerlerle çelişmediğini kontrol et; Fargate üzerinde Fluent Bit `10002:10002` socket dizini izinlerini (`/var/run/fluent.sock`, `/var/lib/fluent-bit`) ve `logs:write` token'ıyla Grafana Cloud'a ilk log gönderimini doğrula.
     - **Doğrulama:** Migration ve API task loglarının recursive logging olmadan Grafana Loki'ye düştüğünü doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+    - **Yapılanlar:** `aws ecs list-account-settings --effective-settings --region eu-north-1` ile `defaultLogDriverMode = "non-blocking"`, long ARN formatları `enabled` ve FireLens/`awslogs` ile çelişkisiz varsayılanlar doğrulandı. Fargate üzerinde Migration task Fluent Bit `10002:10002` socket/storage izinleri ve aynı aktif `logs:write` token'ıyla Loki iletimi Bölüm `3.3`'te doğrulanmıştı; `nestjs-skeleton-production-migration:4` task tanımı `fluent-bit` → `awslogs` (`non-blocking`) ve `migration` → `awsfirelens` olarak güncellendi.
+    - **Kalanlar:** API servisi henüz canlı deploy edilmediği için ilk canlı API deploy'una bağlı telemetry kontrolleri (API `fluent-bit` CloudWatch log group oluşumu, yeni `otlp-write` token'ıyla canlı metrics/traces akışı, recursive logging olmaması ve CloudWatch Enhanced Container Insights'ta container bazlı metrikler / `HostMetrics` tekrarının olmaması) Bölüm `5.1` Adım `7`'ye devredildi.
 
 ---
 
@@ -958,6 +962,7 @@ Operatör lokal ortamdan `bootstrap` ve `foundation` Terraform state'lerini uygu
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 - [ ] **7. [GitHub]** GitHub Actions tek akışla ilk API yayınını tamamlar: `migration` ve Fluent Bit digest'lerini reuse eder, API (`production` target) ve Collector imajlarını yayınlar, `service` state'ini uygular, migration task'ını idempotent olarak çalıştırıp `exitCode: 0` doğrular, API'yi mevcut RDS'e bağlar ve ECS revision ile ALB sağlığını doğrular.
     - **Doğrulama:** GitHub `production` Environment altında ilk başarılı deployment kaydının oluştuğunu ve `https://nestjs-skeleton.ersinkaraer.com/api/health/live` adresinin `204` döndürdüğünü doğrula.
+    - **4.2'den devredilen canlı API telemetry kontrolleri:** `service` apply ile `/ecs/nestjs-skeleton-production-api/fluent-bit` (14 gün retention) log group'unun oluştuğunu; yeni `nestjs-skeleton-production-otlp-write` token'ıyla (`v2`) canlı API metrics/traces ve `nestjs-skeleton-production-loki-write` token'ıyla canlı API log akışının çalıştığını; Fluent Bit diagnostic loglarının CloudWatch Logs'a akıp Loki'de recursive logging oluşturmadığını; AWS CloudWatch Container Insights'ta container bazlı (`api`, `otel-collector`, `fluent-bit`) Enhanced metriklerin göründüğünü ve Grafana Cloud'da yinelenen `HostMetrics` serisi bulunmadığını doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 
 ---

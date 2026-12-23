@@ -30,9 +30,14 @@ inputs = {
 
   # ECS
   ecs_cluster_name          = include.root.locals.ecs_cluster_name
+  ecs_api_task_family       = include.root.locals.ecs_api_task_family
   ecs_migration_task_family = include.root.locals.ecs_migration_task_family
 
   # CloudShell Operator
   cloudshell_operator_role_name      = include.root.locals.cloudshell_operator_role_name
   cloudshell_operator_principal_arns = local.env.cloudshell_operator_principal_arns
+
+  # Grafana Cloud
+  grafana_aws_account_id = local.env.grafana_aws_account_id
+  grafana_external_id    = local.env.grafana_external_id
 }

@@ -34,6 +34,7 @@ locals {
 
   # ECS
   ecs_cluster_name          = "${local.name_prefix}-cluster"
+  ecs_api_task_family       = "${local.name_prefix}-api"
   ecs_migration_task_family = "${local.name_prefix}-migration"
 
   # SSM Parameters

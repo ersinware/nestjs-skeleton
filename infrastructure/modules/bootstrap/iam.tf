@@ -349,7 +349,7 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
       "ecs:TagResource",
       "ecs:UntagResource",
     ]
-    resources = ["arn:aws:ecs:${var.aws_region}:${var.account}:task-definition/${local.name_prefix}-api:*"]
+    resources = ["arn:aws:ecs:${var.aws_region}:${var.account}:task-definition/${var.ecs_api_task_family}:*"]
   }
 
   statement {
@@ -357,6 +357,31 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
     effect    = "Allow"
     actions   = ["application-autoscaling:*"]
     resources = ["*"]
+  }
+
+  statement {
+    sid       = "CloudWatchLogsDescribeGroups"
+    effect    = "Allow"
+    actions   = ["logs:DescribeLogGroups"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "CloudWatchLogsManageECSGroups"
+    effect = "Allow"
+    actions = [
+      "logs:CreateLogGroup",
+      "logs:DeleteLogGroup",
+      "logs:DeleteRetentionPolicy",
+      "logs:ListTagsForResource",
+      "logs:PutRetentionPolicy",
+      "logs:TagResource",
+      "logs:UntagResource",
+    ]
+    resources = [
+      "arn:aws:logs:${var.aws_region}:${var.account}:log-group:/ecs/${local.name_prefix}-*",
+      "arn:aws:logs:${var.aws_region}:${var.account}:log-group:/ecs/${local.name_prefix}-*:*",
+    ]
   }
 }
 
@@ -512,32 +537,51 @@ resource "aws_iam_service_linked_role" "cloudfront_vpc_origin" {
   aws_service_name = "vpcorigin.cloudfront.amazonaws.com"
 }
 
-# TODO(Section 4): Uncomment Grafana Integration Role when Grafana Cloud is configured.
-# data "aws_iam_policy_document" "grafana_trust_policy" {
-#   statement {
-#     sid     = "GrafanaCloudWatchAssumeRole"
-#     effect  = "Allow"
-#     actions = ["sts:AssumeRole"]
-#
-#     principals {
-#       type        = "AWS"
-#       identifiers = ["arn:aws:iam::${var.grafana_aws_account_id}:root"]
-#     }
-#
-#     condition {
-#       test     = "StringEquals"
-#       variable = "sts:ExternalId"
-#       values   = [var.grafana_external_id]
-#     }
-#   }
-# }
-#
-# resource "aws_iam_role" "grafana_integration" {
-#   name               = "${local.name_prefix}-grafana-integration-role"
-#   assume_role_policy = data.aws_iam_policy_document.grafana_trust_policy.json
-# }
-#
-# resource "aws_iam_role_policy_attachment" "grafana_permissions" {
-#   role       = aws_iam_role.grafana_integration.name
-#   policy_arn = "arn:aws:iam::aws:policy/CloudWatchReadOnlyAccess"
-# }
+# Grafana Cloud Integration Role (CloudWatch Metric Scrape)
+data "aws_iam_policy_document" "grafana_integration_trust_policy" {
+  statement {
+    sid     = "GrafanaCloudWatchAssumeRole"
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${var.grafana_aws_account_id}:root"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "sts:ExternalId"
+      values   = [var.grafana_external_id]
+    }
+  }
+}
+
+resource "aws_iam_role" "grafana_integration" {
+  name               = "${local.name_prefix}-grafana-integration-role"
+  assume_role_policy = data.aws_iam_policy_document.grafana_integration_trust_policy.json
+}
+
+data "aws_iam_policy_document" "grafana_integration_permissions_policy" {
+  statement {
+    sid    = "GrafanaCloudWatchMetricScrape"
+    effect = "Allow"
+    actions = [
+      "cloudwatch:GetMetricData",
+      "cloudwatch:ListMetrics",
+      "tag:GetResources",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "grafana_integration" {
+  name        = "${local.name_prefix}-grafana-integration"
+  description = "Read-only CloudWatch metrics and resource tag discovery permissions for Grafana Cloud Metric Scrape."
+  policy      = data.aws_iam_policy_document.grafana_integration_permissions_policy.json
+}
+
+resource "aws_iam_role_policy_attachment" "grafana_integration" {
+  role       = aws_iam_role.grafana_integration.name
+  policy_arn = aws_iam_policy.grafana_integration.arn
+}

@@ -123,6 +123,16 @@ variable "ecs_cluster_name" {
   }
 }
 
+variable "ecs_api_task_family" {
+  description = "ECS task definition family name for the API service."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_api_task_family))
+    error_message = "ecs_api_task_family must be 1-255 alphanumeric, hyphen, or underscore characters."
+  }
+}
+
 variable "ecs_migration_task_family" {
   description = "ECS task definition family name for the standalone Migration task."
   type        = string
@@ -154,24 +164,24 @@ variable "cloudshell_operator_principal_arns" {
   }
 }
 
-# TODO(Section 4): Uncomment when Grafana Cloud integration is configured.
-# variable "grafana_aws_account_id" {
-#   description = "Grafana Cloud AWS account ID for CloudWatch integration trust policy."
-#   type        = string
-#
-#   validation {
-#     condition     = can(regex("^[0-9]{12}$", var.grafana_aws_account_id))
-#     error_message = "grafana_aws_account_id must be a 12-digit AWS account ID."
-#   }
-# }
-#
-# variable "grafana_external_id" {
-#   description = "Grafana Cloud ExternalId for CloudWatch integration trust policy."
-#   type        = string
-#   sensitive   = true
-#
-#   validation {
-#     condition     = length(trimspace(var.grafana_external_id)) > 0
-#     error_message = "grafana_external_id must be a non-empty string."
-#   }
-# }
+# Grafana Cloud
+variable "grafana_aws_account_id" {
+  description = "Grafana Cloud AWS account ID for CloudWatch integration trust policy."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.grafana_aws_account_id))
+    error_message = "grafana_aws_account_id must be a 12-digit AWS account ID."
+  }
+}
+
+variable "grafana_external_id" {
+  description = "Grafana Cloud ExternalId for CloudWatch integration trust policy."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = length(trimspace(var.grafana_external_id)) > 0
+    error_message = "grafana_external_id must be a non-empty string."
+  }
+}

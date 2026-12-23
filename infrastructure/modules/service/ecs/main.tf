@@ -38,8 +38,13 @@ data "aws_ecr_image" "fluent_bit" {
   depends_on = [terraform_data.publish_api_images]
 }
 
+resource "aws_cloudwatch_log_group" "api_fluent_bit" {
+  name              = "/ecs/${var.api_task_family}/fluent-bit"
+  retention_in_days = 14
+}
+
 resource "aws_ecs_task_definition" "api" {
-  family                   = "${local.name_prefix}-api"
+  family                   = var.api_task_family
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
   cpu                      = "1024"
@@ -97,6 +102,16 @@ resource "aws_ecs_task_definition" "api" {
           valueFrom = var.ssm_parameter_arns.observability_loki_token
         },
       ]
+
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.api_fluent_bit.name
+          awslogs-region        = var.aws_region
+          awslogs-stream-prefix = "fluent-bit"
+          mode                  = "non-blocking"
+        }
+      }
     },
     {
       name      = "otel-collector"

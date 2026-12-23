@@ -107,6 +107,7 @@ inputs = {
   assets_domain      = local.env.assets_domain
 
   # ECS & API
+  ecs_api_task_family        = include.root.locals.ecs_api_task_family
   publish_images_script_path = "${dirname(find_in_parent_folders("root.hcl"))}/script/publish-ecr-images.mjs"
   release_sha                = get_env("RELEASE_SHA", trimspace(run_cmd("--terragrunt-quiet", "git", "rev-parse", "HEAD")))
   ssm_parameter_arns         = include.root.locals.ssm_parameter_arns

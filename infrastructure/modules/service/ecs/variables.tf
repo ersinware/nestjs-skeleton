@@ -50,6 +50,16 @@ variable "cluster_arn" {
   }
 }
 
+variable "api_task_family" {
+  description = "ECS task definition family name for the API service."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.api_task_family))
+    error_message = "api_task_family must be 1-255 alphanumeric, hyphen, or underscore characters."
+  }
+}
+
 # Network & Load Balancing
 variable "subnet_ids" {
   description = "Three private ECS subnet IDs across distinct Availability Zones."

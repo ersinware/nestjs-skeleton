@@ -6,7 +6,6 @@
 import type { FastifyOtelInstrumentation } from '@fastify/otel';
 import { Logger as NestLogger } from '@nestjs/common';
 import type { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
-import type { HostMetrics } from '@opentelemetry/host-metrics';
 import type { PeriodicExportingMetricReaderOptions } from '@opentelemetry/sdk-metrics';
 import type { NodeSDK } from '@opentelemetry/sdk-node';
 import 'reflect-metadata';
@@ -42,10 +41,6 @@ describe('OpenTelemetry instrumentation', () => {
          */
         shutdownSdk: Mock<NodeSDK['shutdown']>,
         /**
-         * Records the start of host metrics collection without collecting metrics.
-         */
-        startHostMetrics: Mock<HostMetrics['start']>,
-        /**
          * Captures options passed to `PeriodicExportingMetricReader`.
          */
         metricReaderOptions: PeriodicExportingMetricReaderOptions | undefined,
@@ -75,7 +70,6 @@ describe('OpenTelemetry instrumentation', () => {
         originalListeners = new Set(terminationSignals.flatMap((signal) => process.rawListeners(signal)));
         startSdk = vi.fn<NodeSDK['start']>();
         shutdownSdk = vi.fn<NodeSDK['shutdown']>().mockResolvedValue(undefined);
-        startHostMetrics = vi.fn<HostMetrics['start']>();
         metricReaderOptions = undefined;
         fastifyOtelOptions = undefined;
         autoInstrumentationsConfig = undefined;
@@ -84,11 +78,6 @@ describe('OpenTelemetry instrumentation', () => {
             NodeSDK: class {
                 readonly start = startSdk;
                 readonly shutdown = shutdownSdk;
-            },
-        }));
-        vi.doMock('@opentelemetry/host-metrics', () => ({
-            HostMetrics: class {
-                readonly start = startHostMetrics;
             },
         }));
 
@@ -132,7 +121,6 @@ describe('OpenTelemetry instrumentation', () => {
 
         vi.unstubAllEnvs();
         vi.doUnmock('@opentelemetry/sdk-node');
-        vi.doUnmock('@opentelemetry/host-metrics');
         vi.doUnmock('@opentelemetry/sdk-metrics');
         vi.doUnmock('@fastify/otel');
         vi.doUnmock('@opentelemetry/auto-instrumentations-node');
@@ -149,16 +137,13 @@ describe('OpenTelemetry instrumentation', () => {
         await import('src/tracing.js');
 
         expect(startSdk).not.toHaveBeenCalled();
-        expect(startHostMetrics).not.toHaveBeenCalled();
         expect(terminationSignals.flatMap(getTracingListeners)).toHaveLength(0);
     });
 
-    it('starts the SDK before collecting host metrics when telemetry is enabled', async () => {
+    it('starts the SDK when telemetry is enabled', async () => {
         await import('src/tracing.js');
 
         expect(startSdk).toHaveBeenCalledOnce();
-        expect(startHostMetrics).toHaveBeenCalledOnce();
-        expect(startSdk).toHaveBeenCalledBefore(startHostMetrics);
     });
 
     it('exports metrics every 60 seconds', async () => {

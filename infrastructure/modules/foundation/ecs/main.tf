@@ -11,7 +11,7 @@ resource "aws_ecs_cluster" "main" {
 
   setting {
     name  = "containerInsights"
-    value = "enabled"
+    value = "enhanced"
   }
 }
 
@@ -56,6 +56,11 @@ data "aws_ecr_image" "fluent_bit" {
   image_tag       = "fluent-bit-${var.release_sha}"
 
   depends_on = [terraform_data.publish_migration_images]
+}
+
+resource "aws_cloudwatch_log_group" "migration_fluent_bit" {
+  name              = "/ecs/${var.migration_task_family}/fluent-bit"
+  retention_in_days = 14
 }
 
 resource "aws_ecs_task_definition" "migration" {
@@ -116,6 +121,16 @@ resource "aws_ecs_task_definition" "migration" {
           valueFrom = var.loki_token_ssm_arn
         },
       ]
+
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.migration_fluent_bit.name
+          awslogs-region        = var.aws_region
+          awslogs-stream-prefix = "fluent-bit"
+          mode                  = "non-blocking"
+        }
+      }
     },
     {
       name      = "migration"

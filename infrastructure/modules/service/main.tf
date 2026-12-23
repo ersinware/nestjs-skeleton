@@ -111,8 +111,9 @@ module "ecs" {
   aws_region  = var.aws_region
 
   # Cluster & Service
-  cluster_name = data.aws_ecs_cluster.main.cluster_name
-  cluster_arn  = data.aws_ecs_cluster.main.arn
+  cluster_name    = data.aws_ecs_cluster.main.cluster_name
+  cluster_arn     = data.aws_ecs_cluster.main.arn
+  api_task_family = var.ecs_api_task_family
 
   # Network & Load Balancing
   subnet_ids           = sort(data.aws_subnets.ecs.ids)

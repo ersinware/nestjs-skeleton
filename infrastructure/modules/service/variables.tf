@@ -186,6 +186,11 @@ variable "assets_domain" {
 }
 
 # ECS & API
+variable "ecs_api_task_family" {
+  description = "ECS task definition family name for the API service shared with bootstrap."
+  type        = string
+}
+
 variable "publish_images_script_path" {
   description = "Absolute path to infrastructure/script/publish-ecr-images.mjs."
   type        = string

@@ -1,14 +1,12 @@
 /**
  * @file tracing.ts
- * @description Initializes the OpenTelemetry SDK (traces, metrics, host metrics). Imported at the top of `main.ts`, before the modules its auto-instrumentation patches at require-time.
+ * @description Initializes the OpenTelemetry SDK (traces, metrics). Imported at the top of `main.ts`, before the modules its auto-instrumentation patches at require-time.
  */
 
 import { FastifyOtelInstrumentation } from '@fastify/otel';
-import { metrics } from '@opentelemetry/api';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
-import { HostMetrics } from '@opentelemetry/host-metrics';
 import { AggregationTemporality, InstrumentType, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { SentryContextManager } from '@sentry/nestjs';
@@ -158,9 +156,4 @@ if (
     process.once('SIGINT', handleShutdown);
 
     otelSDK.start();
-
-    new HostMetrics({
-        meterProvider: metrics.getMeterProvider(),
-        name: 'nestjs-host-metrics',
-    }).start();
 }
