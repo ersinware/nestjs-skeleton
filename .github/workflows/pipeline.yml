@@ -1,4 +1,4 @@
-name: CI/CD Pipeline
+name: CI
 
 on:
     push:
@@ -6,7 +6,9 @@ on:
             - main
             - development
         paths:
+            - 'docker/**'
             - 'drizzle/**'
+            - 'infrastructure/**'
             - '.github/workflows/**'
             - 'script/**'
             - 'src/**'
@@ -32,7 +34,9 @@ on:
             - development
         types: [opened, synchronize, reopened]
         paths:
+            - 'docker/**'
             - 'drizzle/**'
+            - 'infrastructure/**'
             - '.github/workflows/**'
             - 'script/**'
             - 'src/**'
@@ -65,6 +69,10 @@ jobs:
     quality:
         name: Quality
         uses: ./.github/workflows/quality.yml
+
+    infrastructure-check:
+        name: Infrastructure check
+        uses: ./.github/workflows/infrastructure-check.yml
 
     unit-test:
         name: Unit test

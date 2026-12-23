@@ -1,0 +1,56 @@
+name: Infrastructure check
+on:
+    workflow_call:
+
+permissions:
+    contents: read
+
+jobs:
+    infrastructure-check:
+        name: Infrastructure check
+        runs-on: ubuntu-24.04
+
+        steps:
+            - name: Check out code
+              uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+            - name: Setup Terraform
+              uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+              with:
+                  terraform_version: ${{ vars.TERRAFORM_VERSION }}
+                  terraform_wrapper: false
+
+            - name: Install Terragrunt
+              env:
+                  TERRAGRUNT_VERSION: ${{ vars.TERRAGRUNT_VERSION }}
+                  TERRAGRUNT_SHA256: ${{ vars.TERRAGRUNT_SHA256 }}
+              run: |
+                  set -euo pipefail
+                  curl -fsSL -o "${RUNNER_TEMP}/terragrunt" "https://github.com/gruntwork-io/terragrunt/releases/download/v${TERRAGRUNT_VERSION}/terragrunt_linux_amd64"
+                  echo "${TERRAGRUNT_SHA256}  ${RUNNER_TEMP}/terragrunt" | sha256sum -c -
+                  chmod +x "${RUNNER_TEMP}/terragrunt"
+                  sudo mv "${RUNNER_TEMP}/terragrunt" /usr/local/bin/terragrunt
+                  terragrunt --version
+
+            - name: Check Terraform formatting
+              run: terraform fmt -check -recursive infrastructure
+
+            - name: Check Terragrunt HCL formatting
+              run: terragrunt hcl fmt --check --working-dir infrastructure
+
+            - name: Prepare example configuration templates
+              run: |
+                  set -euo pipefail
+                  cp infrastructure/environments/production/env.local.hcl.example infrastructure/environments/production/env.local.hcl
+                  cp infrastructure/environments/production/bootstrap/local.hcl.example infrastructure/environments/production/bootstrap/local.hcl
+                  cp infrastructure/environments/production/foundation/local.hcl.example infrastructure/environments/production/foundation/local.hcl
+                  cp infrastructure/environments/production/service/local.hcl.example infrastructure/environments/production/service/local.hcl
+
+            - name: Validate Terragrunt layers (offline)
+              run: |
+                  set -euo pipefail
+                  for layer in bootstrap foundation service; do
+                      echo "Validating production/${layer}..."
+                      terragrunt init -backend=false -input=false --working-dir "infrastructure/environments/production/${layer}"
+                      terragrunt validate --no-auto-init --working-dir "infrastructure/environments/production/${layer}"
+                  done

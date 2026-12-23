@@ -36,9 +36,19 @@ describe('provision-ssm-secrets.mjs', () => {
         readonly failInspectPath?: string;
 
         /**
+         * Raw provider diagnostic appended to a failed parameter lookup.
+         */
+        readonly inspectFailureDetail?: string;
+
+        /**
          * Parameter path that triggers a failure on `ssm put-parameter`.
          */
         readonly failPutPath?: string;
+
+        /**
+         * Whether the provider error includes the attempted value in its diagnostics.
+         */
+        readonly echoRejectedValue?: boolean;
     };
 
     /**
@@ -108,6 +118,7 @@ if (args[0] === 'ssm' && args[1] === 'get-parameter') {
     const name = getFlagValue('--name');
     if (config.failInspectPath && config.failInspectPath === name) {
         process.stderr.write('An error occurred (AccessDeniedException) when calling the GetParameter operation: denied\\n');
+        process.stderr.write(config.inspectFailureDetail ?? '');
         process.exit(254);
     }
     if (config.existingParameters && Object.hasOwn(config.existingParameters, name)) {
@@ -121,6 +132,9 @@ if (args[0] === 'ssm' && args[1] === 'get-parameter') {
 if (args[0] === 'ssm' && args[1] === 'put-parameter') {
     const name = getFlagValue('--name');
     if (config.failPutPath && config.failPutPath === name) {
+        if (config.echoRejectedValue) {
+            process.stderr.write('Rejected parameter value: ' + getFlagValue('--value') + '\\n');
+        }
         process.stderr.write('An error occurred (ParameterAlreadyExists) when calling the PutParameter operation\\n');
         process.exit(254);
     }
@@ -156,15 +170,19 @@ process.exit(1);
             chmodSync(awsStubPath, 0o755);
 
             const result = spawnSync(SCRIPT_PATH, args, {
-                    encoding: 'utf8',
-                    env: {
-                        ...process.env,
-                        PATH: `${binDir}:${NODE_BIN_DIR}:${process.env['PATH'] ?? ''}`,
-                        AWS_STUB_CONFIG: configPath,
-                        AWS_STUB_LOG: logPath,
-                    },
-                }),
-                rawLog = readFileSync(logPath, 'utf8').trim(),
+                encoding: 'utf8',
+                env: {
+                    PATH: `${binDir}:${NODE_BIN_DIR}`,
+                    AWS_STUB_CONFIG: configPath,
+                    AWS_STUB_LOG: logPath,
+                },
+            });
+
+            if (result.error) {
+                throw result.error;
+            }
+
+            const rawLog = readFileSync(logPath, 'utf8').trim(),
                 awsCalls: RecordedAwsCall[] =
                     rawLog.length === 0 ? [] : rawLog.split('\n').map((line) => JSON.parse(line) as RecordedAwsCall);
 
@@ -202,6 +220,26 @@ process.exit(1);
             expect(result.stderr).toContain('provision-ssm-secrets.mjs --mode pre-rds');
             expect(result.awsCalls).toHaveLength(0);
         });
+
+        it.each(['constructor', '__proto__', 'toString'])(
+            'rejects inherited mode name %s before contacting SSM',
+            (mode) => {
+                const result = runScript([
+                    '--mode',
+                    mode,
+                    '--project',
+                    'demo',
+                    '--environment',
+                    'prod',
+                    '--region',
+                    'eu-north-1',
+                ]);
+
+                expect(result.status).toBe(1);
+                expect(result.stderr).toContain('--mode must be "pre-rds" or "post-rds"');
+                expect(result.awsCalls).toHaveLength(0);
+            },
+        );
 
         it.each([
             { label: 'no arguments', args: [] },
@@ -329,7 +367,7 @@ process.exit(1);
             'production',
             '--region',
             'eu-north-1',
-        ];
+        ] as const;
 
         it('creates all 8 pre-rds SecureString parameters with Standard tier, --no-overwrite, and no secret leakage', () => {
             const result = runScript(baseArgs);
@@ -362,6 +400,7 @@ process.exit(1);
                 expect(result.stderr).not.toContain(value!);
             }
 
+            expect(new Set(createdByPath.values()).size).toBe(8);
             expect(createdByPath.get('/nestjs-skeleton/production/db/master-password')).toMatch(
                 RDS_MASTER_PASSWORD_REGEX,
             );
@@ -423,7 +462,7 @@ process.exit(1);
             'app',
             '--port',
             '5433',
-        ];
+        ] as const;
 
         it('creates role-specific PostgreSQL URLs with URI-safe passwords and no secret leakage', () => {
             const result = runScript(postRdsArgs);
@@ -441,15 +480,21 @@ process.exit(1);
                 const path = readFlagValue(call.args, '--name'),
                     value = readFlagValue(call.args, '--value');
 
+                expect(path).toBeDefined();
+                expect(value).toBeDefined();
+                expect(readFlagValue(call.args, '--region')).toBe('eu-north-1');
                 expect(readFlagValue(call.args, '--type')).toBe('SecureString');
                 expect(readFlagValue(call.args, '--tier')).toBe('Standard');
                 expect(call.args).toContain('--no-overwrite');
+                expect(call.args).toContain('Key=Project,Value=nestjs-skeleton');
+                expect(call.args).toContain('Key=Environment,Value=production');
                 urlsByPath.set(path!, value!);
                 expect(result.stdout).toContain(`[CREATED] ${path}`);
                 expect(result.stdout).not.toContain(value!);
                 expect(result.stderr).not.toContain(value!);
             }
 
+            expect(new Set(Array.from(urlsByPath.values(), (url) => new URL(url).password)).size).toBe(3);
             expect(urlsByPath.get('/nestjs-skeleton/production/db/migration-url')).toMatch(
                 new RegExp(
                     `^postgres://app_migration:${URI_SAFE_PASSWORD_PATTERN}@writer\\.cluster\\.eu-north-1\\.rds\\.amazonaws\\.com:5433/app$`,
@@ -482,6 +527,30 @@ process.exit(1);
                 expect(url).toContain(':5432/app');
             }
         });
+
+        it('skips existing database URL parameters without overwriting or leaking their values', () => {
+            const existingUrlSentinel = 'postgres://app_runtime:EXISTING_DB_PASSWORD@writer.internal:5432/app',
+                result = runScript(postRdsArgs, {
+                    existingParameters: {
+                        '/nestjs-skeleton/production/db/runtime-url': existingUrlSentinel,
+                    },
+                });
+
+            expect(result.status).toBe(0);
+            expect(result.stderr).toBe('');
+            expect(result.stdout).toContain('[SKIP] /nestjs-skeleton/production/db/runtime-url (already exists)');
+            expect(result.stdout).not.toContain(existingUrlSentinel);
+            expect(result.stderr).not.toContain(existingUrlSentinel);
+
+            const putPaths = result.awsCalls
+                .filter((call) => call.args[1] === 'put-parameter')
+                .map((call) => readFlagValue(call.args, '--name'));
+
+            expect(putPaths).toEqual([
+                '/nestjs-skeleton/production/db/migration-url',
+                '/nestjs-skeleton/production/db/replica-url',
+            ]);
+        });
     });
 
     describe('AWS CLI failure handling', () => {
@@ -494,18 +563,24 @@ process.exit(1);
             'production',
             '--region',
             'eu-north-1',
-        ];
+        ] as const;
 
-        it('fails fast without writing when get-parameter returns a non-ParameterNotFound error', () => {
-            const result = runScript(baseArgs, {
-                failInspectPath: '/nestjs-skeleton/production/db/master-password',
-            });
+        it('stops provisioning without writing or forwarding provider diagnostics when inspection fails', () => {
+            const path = '/nestjs-skeleton/production/db/master-password',
+                providerDetail = 'Synthetic provider-only diagnostic',
+                result = runScript(baseArgs, {
+                    failInspectPath: path,
+                    inspectFailureDetail: providerDetail,
+                });
 
             expect(result.status).toBe(1);
             expect(result.stdout).toBe('');
-            expect(result.stderr).toContain('failed to inspect SSM parameter');
-            expect(result.stderr).toContain('AccessDeniedException');
-            expect(result.awsCalls.filter((call) => call.args[1] === 'put-parameter')).toHaveLength(0);
+            expect(result.stderr).toContain(`failed to inspect SSM parameter ${path}`);
+            expect(result.stderr).not.toContain('AccessDeniedException');
+            expect(result.stderr).not.toContain(providerDetail);
+            expect(result.awsCalls.map(({ args }) => [args[1], readFlagValue(args, '--name')])).toStrictEqual([
+                ['get-parameter', path],
+            ]);
         });
 
         it('fails fast without echoing the generated secret when put-parameter fails', () => {
@@ -515,11 +590,13 @@ process.exit(1);
 
             expect(result.status).toBe(1);
             expect(result.stderr).toContain('failed to create SSM parameter');
-            expect(result.stderr).toContain('ParameterAlreadyExists');
+            expect(result.stderr).toContain('/nestjs-skeleton/production/db/master-password');
+            expect(result.stderr).not.toContain('ParameterAlreadyExists');
 
             const attemptedPut = result.awsCalls.find((call) => call.args[1] === 'put-parameter'),
                 attemptedSecret = attemptedPut ? readFlagValue(attemptedPut.args, '--value') : undefined;
 
+            expect(result.awsCalls.map(({ args }) => args[1])).toEqual(['get-parameter', 'put-parameter']);
             expect(attemptedSecret).toBeDefined();
             expect(result.stdout).not.toContain(attemptedSecret!);
             expect(result.stderr).not.toContain(attemptedSecret!);
@@ -533,8 +610,28 @@ process.exit(1);
                 },
             });
 
+            if (result.error) {
+                throw result.error;
+            }
+
             expect(result.status).toBe(1);
             expect(result.stderr).toContain('required command not found: aws');
+        });
+
+        it('keeps the rejected secret out of CLI output when AWS diagnostics contain it', () => {
+            const result = runScript(baseArgs, {
+                    failPutPath: '/nestjs-skeleton/production/db/master-password',
+                    echoRejectedValue: true,
+                }),
+                attemptedPut = result.awsCalls.find(({ args }) => args[1] === 'put-parameter'),
+                recordedArgs = attemptedPut?.args ?? [],
+                attemptedSecret = readFlagValue(recordedArgs, '--value') ?? '';
+
+            expect(result.status).toBe(1);
+            expect(attemptedSecret).toMatch(RDS_MASTER_PASSWORD_REGEX);
+            expect(result.stdout).toBe('');
+            expect(result.stderr).toContain('failed to create SSM parameter');
+            expect(result.stderr).not.toContain(attemptedSecret);
         });
     });
 });

@@ -1,6 +1,9 @@
 locals {
-  name_prefix     = "${var.project}-${var.environment}"
-  ecs_cluster_arn = "arn:aws:ecs:${var.aws_region}:${var.account}:cluster/${var.ecs_cluster_name}"
+  name_prefix                  = "${var.project}-${var.environment}"
+  ecs_cluster_arn              = "arn:aws:ecs:${var.aws_region}:${var.account}:cluster/${var.ecs_cluster_name}"
+  ecs_api_service_arn          = "arn:aws:ecs:${var.aws_region}:${var.account}:service/${var.ecs_cluster_name}/${local.name_prefix}-api"
+  ecr_repository_arn_pattern   = "arn:aws:ecr:${var.aws_region}:${var.account}:repository/${local.name_prefix}-*"
+  alb_target_group_arn_pattern = "arn:aws:elasticloadbalancing:${var.aws_region}:${var.account}:targetgroup/${local.name_prefix}-*"
 
   ecs_iam_role_arns = [
     aws_iam_role.ecs_execution.arn,
@@ -62,6 +65,49 @@ resource "aws_iam_role" "ecs_migration" {
 
 # GitHub Actions OIDC Roles (restricted to production environment)
 
+# GitHub Image Build Role
+resource "aws_iam_role" "github_image_build" {
+  name               = "${local.name_prefix}-github-image-build-role"
+  assume_role_policy = data.aws_iam_policy_document.github_oidc_trust_policy.json
+}
+
+data "aws_iam_policy_document" "github_image_build_permissions_policy" {
+  statement {
+    sid       = "ECRGetAuthToken"
+    effect    = "Allow"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "ECRPushProjectImages"
+    effect = "Allow"
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:BatchGetImage",
+      "ecr:CompleteLayerUpload",
+      "ecr:DescribeImages",
+      "ecr:DescribeRepositories",
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:InitiateLayerUpload",
+      "ecr:PutImage",
+      "ecr:UploadLayerPart",
+    ]
+    resources = [local.ecr_repository_arn_pattern]
+  }
+}
+
+resource "aws_iam_policy" "github_image_build" {
+  name        = "${local.name_prefix}-github-image-build"
+  description = "ECR authentication and project repository image push permissions for GitHub Actions."
+  policy      = data.aws_iam_policy_document.github_image_build_permissions_policy.json
+}
+
+resource "aws_iam_role_policy_attachment" "github_image_build" {
+  role       = aws_iam_role.github_image_build.name
+  policy_arn = aws_iam_policy.github_image_build.arn
+}
+
 # GitHub Terraform Role
 resource "aws_iam_role" "github_terraform" {
   name               = "${local.name_prefix}-github-terraform-role"
@@ -87,9 +133,9 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
     sid    = "TerraformServiceStateObjects"
     effect = "Allow"
     actions = [
+      "s3:DeleteObject",
       "s3:GetObject",
       "s3:PutObject",
-      "s3:DeleteObject",
     ]
 
     resources = ["${aws_s3_bucket.tfstate.arn}/service/*"]
@@ -107,50 +153,222 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
       values   = ["ecs-tasks.amazonaws.com"]
     }
   }
-}
 
-resource "aws_iam_role_policy" "github_terraform_permissions" {
-  name   = "${local.name_prefix}-github-terraform-base"
-  role   = aws_iam_role.github_terraform.id
-  policy = data.aws_iam_policy_document.github_terraform_permissions_policy.json
-}
-
-# GitHub Image Build Role
-resource "aws_iam_role" "github_image_build" {
-  name               = "${local.name_prefix}-github-image-build-role"
-  assume_role_policy = data.aws_iam_policy_document.github_oidc_trust_policy.json
-}
-
-data "aws_iam_policy_document" "github_image_build_permissions_policy" {
   statement {
-    sid       = "ECRGetAuthToken"
+    sid    = "IAMReadECSRoles"
+    effect = "Allow"
+    actions = [
+      "iam:GetRole",
+      "iam:ListRoleTags",
+    ]
+    resources = [
+      aws_iam_role.ecs_execution.arn,
+      aws_iam_role.ecs_runtime.arn,
+    ]
+  }
+
+  statement {
+    sid    = "IAMManageECSRuntimeAssetsPolicy"
+    effect = "Allow"
+    actions = [
+      "iam:DeleteRolePolicy",
+      "iam:GetRolePolicy",
+      "iam:PutRolePolicy",
+    ]
+    resources = [aws_iam_role.ecs_runtime.arn]
+  }
+
+  statement {
+    sid    = "ECRReadProjectRepositories"
+    effect = "Allow"
+    actions = [
+      "ecr:DescribeImages",
+      "ecr:DescribeRepositories",
+      "ecr:ListTagsForResource",
+    ]
+    resources = [local.ecr_repository_arn_pattern]
+  }
+
+  statement {
+    sid       = "EC2FoundationReadOnly"
     effect    = "Allow"
-    actions   = ["ecr:GetAuthorizationToken"]
+    actions   = ["ec2:Describe*"]
     resources = ["*"]
   }
 
   statement {
-    sid    = "ECRPushProjectImages"
+    sid    = "EC2CloudFrontIngressRules"
     effect = "Allow"
     actions = [
-      "ecr:BatchCheckLayerAvailability",
-      "ecr:BatchGetImage",
-      "ecr:CompleteLayerUpload",
-      "ecr:GetDownloadUrlForLayer",
-      "ecr:InitiateLayerUpload",
-      "ecr:PutImage",
-      "ecr:UploadLayerPart",
-      "ecr:DescribeImages",
-      "ecr:DescribeRepositories",
+      "ec2:AuthorizeSecurityGroupIngress",
+      "ec2:ModifySecurityGroupRules",
+      "ec2:RevokeSecurityGroupIngress",
+      "ec2:UpdateSecurityGroupRuleDescriptionsIngress",
     ]
-    resources = ["arn:aws:ecr:${var.aws_region}:${var.account}:repository/${local.name_prefix}-*"]
+    resources = [
+      "arn:aws:ec2:${var.aws_region}:${var.account}:security-group/*",
+      "arn:aws:ec2:${var.aws_region}:${var.account}:security-group-rule/*",
+    ]
+  }
+
+  statement {
+    sid    = "EC2TagSecurityGroupRules"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateTags",
+      "ec2:DeleteTags",
+    ]
+    resources = ["arn:aws:ec2:${var.aws_region}:${var.account}:security-group-rule/*"]
+  }
+
+  statement {
+    sid       = "ElastiCacheReadOnly"
+    effect    = "Allow"
+    actions   = ["elasticache:Describe*"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid     = "ElastiCacheManageValkey"
+    effect  = "Allow"
+    actions = ["elasticache:*"]
+    resources = [
+      "arn:aws:elasticache:${var.aws_region}:${var.account}:cluster:${local.name_prefix}-*",
+      "arn:aws:elasticache:${var.aws_region}:${var.account}:parametergroup:${local.name_prefix}-*",
+      "arn:aws:elasticache:${var.aws_region}:${var.account}:replicationgroup:${local.name_prefix}-*",
+      "arn:aws:elasticache:${var.aws_region}:${var.account}:subnetgroup:${local.name_prefix}-*",
+    ]
+  }
+
+  statement {
+    sid    = "S3ManageAssetsBucketConfig"
+    effect = "Allow"
+    actions = [
+      "s3:CreateBucket",
+      "s3:DeleteBucket*",
+      "s3:GetAccelerateConfiguration",
+      "s3:GetBucket*",
+      "s3:GetEncryptionConfiguration",
+      "s3:GetLifecycleConfiguration",
+      "s3:GetReplicationConfiguration",
+      "s3:ListBucket",
+      "s3:PutBucket*",
+      "s3:PutEncryptionConfiguration",
+      "s3:PutLifecycleConfiguration",
+    ]
+    resources = ["arn:aws:s3:::${local.name_prefix}-assets-${var.account}"]
+  }
+
+  statement {
+    sid    = "ACMRequestAndListCertificates"
+    effect = "Allow"
+    actions = [
+      "acm:ListCertificates",
+      "acm:RequestCertificate",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid     = "ACMManageCertificates"
+    effect  = "Allow"
+    actions = ["acm:*"]
+    resources = [
+      "arn:aws:acm:${var.aws_region}:${var.account}:certificate/*",
+      "arn:aws:acm:us-east-1:${var.account}:certificate/*",
+    ]
+  }
+
+  statement {
+    sid       = "ELBv2ReadOnly"
+    effect    = "Allow"
+    actions   = ["elasticloadbalancing:Describe*"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid     = "ELBv2ManageALB"
+    effect  = "Allow"
+    actions = ["elasticloadbalancing:*"]
+    resources = [
+      "arn:aws:elasticloadbalancing:${var.aws_region}:${var.account}:loadbalancer/app/${local.name_prefix}-*",
+      local.alb_target_group_arn_pattern,
+      "arn:aws:elasticloadbalancing:${var.aws_region}:${var.account}:listener/app/${local.name_prefix}-*",
+    ]
+  }
+
+  statement {
+    sid       = "CloudFrontManageCDN"
+    effect    = "Allow"
+    actions   = ["cloudfront:*"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "ECSReadCluster"
+    effect    = "Allow"
+    actions   = ["ecs:DescribeClusters"]
+    resources = [local.ecs_cluster_arn]
+  }
+
+  statement {
+    sid    = "ECSManageAPIService"
+    effect = "Allow"
+    actions = [
+      "ecs:CreateService",
+      "ecs:DeleteService",
+      "ecs:DescribeServices",
+      "ecs:ListTagsForResource",
+      "ecs:TagResource",
+      "ecs:UntagResource",
+      "ecs:UpdateService",
+    ]
+    resources = [
+      local.ecs_cluster_arn,
+      local.ecs_api_service_arn,
+    ]
+  }
+
+  statement {
+    sid    = "ECSRegisterAndReadTaskDefinitions"
+    effect = "Allow"
+    actions = [
+      "ecs:DescribeTaskDefinition",
+      "ecs:RegisterTaskDefinition",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "ECSManageAPITaskDefinitions"
+    effect = "Allow"
+    actions = [
+      "ecs:DeleteTaskDefinitions",
+      "ecs:DeregisterTaskDefinition",
+      "ecs:ListTagsForResource",
+      "ecs:TagResource",
+      "ecs:UntagResource",
+    ]
+    resources = ["arn:aws:ecs:${var.aws_region}:${var.account}:task-definition/${local.name_prefix}-api:*"]
+  }
+
+  statement {
+    sid       = "ApplicationAutoScalingManageECS"
+    effect    = "Allow"
+    actions   = ["application-autoscaling:*"]
+    resources = ["*"]
   }
 }
 
-resource "aws_iam_role_policy" "github_image_build_permissions" {
-  name   = "${local.name_prefix}-github-image-build-ecr"
-  role   = aws_iam_role.github_image_build.id
-  policy = data.aws_iam_policy_document.github_image_build_permissions_policy.json
+resource "aws_iam_policy" "github_terraform" {
+  name        = "${local.name_prefix}-github-terraform"
+  description = "Service layer Terraform state, discovery, and resource management permissions for GitHub Actions."
+  policy      = data.aws_iam_policy_document.github_terraform_permissions_policy.json
+}
+
+resource "aws_iam_role_policy_attachment" "github_terraform" {
+  role       = aws_iam_role.github_terraform.name
+  policy_arn = aws_iam_policy.github_terraform.arn
 }
 
 # GitHub Deployment Role
@@ -190,12 +408,12 @@ data "aws_iam_policy_document" "github_deployment_permissions_policy" {
     sid    = "ECSDeployAPIService"
     effect = "Allow"
     actions = [
-      "ecs:UpdateService",
       "ecs:DescribeServices",
+      "ecs:UpdateService",
     ]
     resources = [
       local.ecs_cluster_arn,
-      "arn:aws:ecs:${var.aws_region}:${var.account}:service/${var.ecs_cluster_name}/${local.name_prefix}-api",
+      local.ecs_api_service_arn,
     ]
   }
 
@@ -207,6 +425,30 @@ data "aws_iam_policy_document" "github_deployment_permissions_policy" {
       "ecs:RegisterTaskDefinition",
     ]
     resources = ["*"]
+  }
+
+  statement {
+    sid       = "ECRReadProjectImages"
+    effect    = "Allow"
+    actions   = ["ecr:DescribeImages"]
+    resources = [local.ecr_repository_arn_pattern]
+  }
+
+  statement {
+    sid    = "EC2ReadMigrationNetwork"
+    effect = "Allow"
+    actions = [
+      "ec2:DescribeSecurityGroups",
+      "ec2:DescribeSubnets",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "ELBv2ReadTargetHealth"
+    effect    = "Allow"
+    actions   = ["elasticloadbalancing:DescribeTargetHealth"]
+    resources = [local.alb_target_group_arn_pattern]
   }
 
   statement {
@@ -223,10 +465,15 @@ data "aws_iam_policy_document" "github_deployment_permissions_policy" {
   }
 }
 
-resource "aws_iam_role_policy" "github_deployment_permissions" {
-  name   = "${local.name_prefix}-github-deployment-base"
-  role   = aws_iam_role.github_deployment.id
-  policy = data.aws_iam_policy_document.github_deployment_permissions_policy.json
+resource "aws_iam_policy" "github_deployment" {
+  name        = "${local.name_prefix}-github-deployment"
+  description = "ECS migration execution, API service rollout, and read-only deployment verification permissions."
+  policy      = data.aws_iam_policy_document.github_deployment_permissions_policy.json
+}
+
+resource "aws_iam_role_policy_attachment" "github_deployment" {
+  role       = aws_iam_role.github_deployment.name
+  policy_arn = aws_iam_policy.github_deployment.arn
 }
 
 # CloudShell Operator Role

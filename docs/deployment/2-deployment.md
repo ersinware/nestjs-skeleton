@@ -789,7 +789,7 @@ Tekil CDN/ingress mimarisi, VPC Origin ile internete kapalı ALB koruması ve OA
 
 ## [ ] 4. CI/CD ve observability
 
-### [ ] 4.1. CI/CD configuration
+### [x] 4.1. CI/CD configuration
 
 #### Ön Koşul
 
@@ -837,14 +837,15 @@ concurrency:
 
 #### Eylem Planı
 
-- [ ] **1. [Proje]** `.github/workflows/` altında infrastructure ve application deployment workflow'larını oluştur: `main` CI başarısı şartı, `production` Environment, OIDC kimlik doğrulaması, `production` concurrency grubu (`cancel-in-progress: false`, `queue: max`), native path filtreleri, `terraform fmt -check` / `terragrunt hcl fmt --check` / `terragrunt validate`, saved plan + Bölüm 2.3 delete kontrolü, Migration `RunTask` / `tasks-stopped` beklemesi ve tam commit SHA action pin'leme kurallarını uygula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **2. [Proje]** `agent/data-and-state.md` dosyasına Drizzle expand/contract geliştirme kuralını ekle.
+- [x] **1. [Proje]** `.github/workflows/` altında infrastructure ve application deployment workflow'larını oluştur: `main` CI başarısı şartı, `production` Environment, OIDC kimlik doğrulaması, `production` concurrency grubu (`cancel-in-progress: false`, `queue: max`), native path filtreleri, `terraform fmt -check` / `terragrunt hcl fmt --check` / `terragrunt validate`, saved plan + Bölüm 2.3 delete kontrolü, Migration `RunTask` / `tasks-stopped` beklemesi ve tam commit SHA action pin'leme kurallarını uygula.
+    - **Yapılanlar:** `infrastructure/modules/bootstrap/iam.tf` içindeki 3 GitHub Actions OIDC rolü (`github_image_build`, `github_terraform`, `github_deployment`) tekil Customer Managed Policy yapısına güncellendi ve `bootstrap` katmanı `check-plan-guards.mjs` + `apply` ile canlı AWS IAM'da doğrulandı. `.github/workflows/infrastructure-check.yml` (`on: workflow_call`, AWS kimliksiz offline `fmt`/`validate`), `.github/workflows/pipeline.yml` (`docker/**` ve `infrastructure/**` path'leri + paralel `infrastructure-check` job'ı) ve `.github/workflows/deploy.yml` (`verify-ci` → `build-publish-images` → `service-infra` → `migrate` → `deploy-api`, `production` Environment, `concurrency: { group: production, cancel-in-progress: false, queue: max }`, tüm harici `uses:` 40 karakterlik SHA pin'li) oluşturuldu/güncellendi.
+- [x] **2. [Proje]** `agent/data-and-state.md` dosyasına Drizzle expand/contract geliştirme kuralını ekle.
     - **Doğrulama:** Workflow dosyalarında `concurrency.group: production` ve `cancel-in-progress: false` tanımlandığını, docs-only değişikliklerin release tetiklemediğini ve tüm `uses:` satırlarının SHA pin'li olduğunu doğrula. `agent/data-and-state.md` içinde expand/contract kuralının yer aldığını doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [GitHub]** Workflow değişiklikleri `main`'e merge edildikten sonra Actions sekmesinden workflow'ların tetikleyici ve Environment kurallarına uygun göründüğünü kontrol et.
+    - **Yapılanlar:** `agent/data-and-state.md` `## Persistence & Transactions` bölümüne mevcut `npm run drizzle:generate` maddesinin hemen altına tek maddelik Drizzle expand/contract şema geliştirme kuralı eklendi. Tüm workflow dosyaları YAML parse, 40 karakterlik hex SHA pin (`2` + `0` + `11` harici `uses:`), minimum `permissions:`, `concurrency`, docs-only dışlaması ve Prettier (`--check`) kontrollerinden geçti.
+- [x] **3. [GitHub]** Workflow değişiklikleri `main`'e merge edildikten sonra Actions sekmesinden workflow'ların tetikleyici ve Environment kurallarına uygun göründüğünü kontrol et.
     - **Doğrulama:** `development` ve PR tetiklemelerinde deployment workflow'unun çalışmadığını doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+    - **Yapılanlar:** GitHub Repository Variables (`5`: `NODE_VERSION`, `SDK_REPO`, `TERRAFORM_VERSION`, `TERRAGRUNT_SHA256`, `TERRAGRUNT_VERSION`), Repository Secrets (`1`: `SDK_REPO_PAT`), `production` Environment Variables (`24`) ve `production` Environment Secrets (`1`: `CLOUDFLARE_API_TOKEN`) `gh` CLI üzerinden değerler yazdırılmadan yüklendi ve `gh api --paginate` ile isim bazında doğrulandı.
+    - **Kalanlar:** `4.2. Telemetry configuration` tamamlanmadan `main` üzerinde canlı AWS deploy'u otomatik tetiklememek için `main` merge'i `4.2` sonrasına bırakıldı. `PR → development` aşamasında `pipeline.yml` içindeki `infrastructure-check` job'ının geçtiği ve `development`/PR tetiklemelerinde `deploy.yml`'in çalışmadığı doğrulanacak; `main` merge sonrası `deploy.yml`'in Actions sekmesinde `production` Environment ve tetikleyici kurallarıyla görünmesi, variable/secret çözümlemesi ve docs-only dışlaması sırasıyla Bölüm `5.1` (Adım 6–7) ve `5.2` (Adım 1) kapsamında canlı doğrulanacak.
 
 ---
 
@@ -898,7 +899,7 @@ Bölüm 1–4 kapsamındaki tüm proje ve dış kaynak hazırlıkları tamamlanm
 
 #### Özet
 
-Operatör lokal ortamdan `bootstrap` ve `foundation` Terraform state'lerini uygular, CloudShell üzerinden veritabanı rollerini/parolalarını hazırlar, ECS konsolundan ilk Migration task'ını çalıştırır, grant'leri uygular ve GitHub Actions manuel ilk yayın moduyla `service` state'ini + ilk API yayınını başlatır.
+Operatör lokal ortamdan `bootstrap` ve `foundation` Terraform state'lerini uygular, CloudShell üzerinden veritabanı rollerini/parolalarını hazırlar, ECS konsolundan ilk Migration task'ını çalıştırır, grant'leri uygular ve GitHub Actions `deploy.yml` akışını manuel çalıştırarak `service` state'ini + ilk API yayınını başlatır.
 
 #### Amaç
 
@@ -911,8 +912,8 @@ Operatör lokal ortamdan `bootstrap` ve `foundation` Terraform state'lerini uygu
 #### Teknik Kararlar
 
 - Bölüm 2–4 geliştirme ve doğrulama sürecinde oluşturulmuş tüm AWS kaynaklarını, Terraform state'lerini (`service`, `foundation`, `bootstrap`) ve SSM parametrelerini ilk yayın öncesinde sıfırlamak için Adım 0'daki kontrollü **Tam Sıfırlama (Clean-Slate Teardown)** ön adımı uygulanır _(bu istisnai sıfırlama ilk kurulum doğrulaması içindir; normal operasyonel teardown `bootstrap` state'ini kapsamaz)_.
-- İlk kurulum sırası: `bootstrap` (local state → `init -migrate-state`) → `foundation` (ağ, RDS, SSM URL'leri, ECR, migration + Fluent Bit build/push, ilk Migration task revision) → harici SSM parametreleri → CloudShell `01-before-migration.sql` + `\password` → ECS konsolunda ilk Migration task (`exit code 0`) → CloudShell `02-after-migration.sql` → GitHub Actions `main` manuel ilk yayın modu → API + Collector imajları + `service apply`.
-- İlk yayın modu sonraki deploy'larda migration atlamak için kullanılamaz.
+- İlk kurulum sırası: `bootstrap` (local state → `init -migrate-state`) → `foundation` (ağ, RDS, SSM URL'leri, ECR, migration + Fluent Bit build/push, ilk Migration task revision) → harici SSM parametreleri → CloudShell `01-before-migration.sql` + `\password` → ECS konsolunda ilk Migration task (`exit code 0`) → CloudShell `02-after-migration.sql` → GitHub Actions `main` manuel `deploy.yml` çalıştırması → eksik imajlar + `service apply` + idempotent migration kontrolü + ilk API yayını.
+- Ayrı bir ilk yayın modu yoktur; `npm run db:migrate:init` idempotent olduğu için `deploy.yml` her çalıştırmada aynı tek akışı yürütür.
 
 #### Eylem Planı
 
@@ -952,11 +953,10 @@ Operatör lokal ortamdan `bootstrap` ve `foundation` Terraform state'lerini uygu
 - [ ] **5. [AWS]** **CloudShell VPC'de:** Aynı writer üzerinde [02-after-migration.sql](postgresql/02-after-migration.sql) içeriğini çalıştır. Runtime rolünün writer erişimini ve replica rolünün reader üzerindeki izinlerini doğrula. [PostgreSQL operatör adımları](postgresql/README.md)
     - **Doğrulama:** ECS Migration task'ının `STOPPED` durumunda ve `exitCode: 0` ile sonlandığını doğrula. `app_runtime` ve `app_replica` rollerinin ilgili endpoint'lerden beklenen tablo/okuma/yazma erişimlerine sahip olduğunu doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **6. [GitHub]** **GitHub Actions'ta:** **Deployment → Run workflow** üzerinden `main` için ilk yayın modunu seç. Bu seçim SQL işlemlerinin tamamlandığını bildirir. Workflow, ilk başarılı production yayını henüz yokken bu modu kabul eder.
+- [ ] **6. [GitHub]** **GitHub Actions'ta:** **Deployment → Run workflow** üzerinden `main` branch'i için `deploy.yml` akışını başlat. Ayrı mod seçimi yoktur; workflow mevcut imajları reuse edip eksiklerini yayınlar, `service` state'ini uygular, idempotent migration task'ını çalıştırıp `exitCode: 0` doğrulaması yapar ve ilk API yayınını başlatır.
+    - **4.1'den devredilen `main` merge kontrolleri:** `deploy.yml` çalıştırılmadan önce/sırasında Actions sekmesinde `Deploy` (`deploy.yml`) ve `CI` (`pipeline.yml` + `infrastructure-check`) workflow'larının doğru tetikleyici ve `production` Environment kurallarıyla göründüğünü, `development` ve PR tetiklemelerinde `deploy.yml`'in çalışmadığını ve `Repository` / `production` Environment değişken ile secret'larının sorunsuz çözümlendiğini kontrol et.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **7. [GitHub]** CI’ı geçen workflow commit’i ile çalıştırılan ECS task revision’ındaki migration imajının commit’i eşleşmeli ve o task başarıyla bitmiş olmalı. Eşleşme veya başarı doğrulanamıyorsa yayını durdur.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **8. [GitHub]** GitHub Actions ilk API yayınını yapar: manuel migration sonucunu kullanır, aynı commit'in Fluent Bit digest'ini alır, API (`production` target) ve Collector imajlarını yayınlar, `service` state'ini uygular, API'yi mevcut RDS'e bağlar ve ECS revision ile ALB sağlığını doğrular.
+- [ ] **7. [GitHub]** GitHub Actions tek akışla ilk API yayınını tamamlar: `migration` ve Fluent Bit digest'lerini reuse eder, API (`production` target) ve Collector imajlarını yayınlar, `service` state'ini uygular, migration task'ını idempotent olarak çalıştırıp `exitCode: 0` doğrular, API'yi mevcut RDS'e bağlar ve ECS revision ile ALB sağlığını doğrular.
     - **Doğrulama:** GitHub `production` Environment altında ilk başarılı deployment kaydının oluştuğunu ve `https://nestjs-skeleton.ersinkaraer.com/api/health/live` adresinin `204` döndürdüğünü doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 
@@ -984,7 +984,7 @@ Tam otomatik CD hattı, her release'de çalışan idempotent migration adımı v
 
 - Başarılı `main` CI sonrasında production deploy tetiklendiğinde GitHub Actions, ortak production concurrency grubu içinde o commit’in mevcut ECR digest’lerini kullanır ve yalnızca eksik imajları yayınlar. Gerekli altyapı değişikliklerini uygular ve release’in Migration task revision’ını kaydeder.
 - **Her production deploy’da** workflow ECS üzerinden `npm run db:migrate:init` çalıştırır. Migration path filtresi veya Git diff kontrolü ekleme. Drizzle kayıtlı geçmişe göre bekleyen migration’ları uygular. Ardından pg-boss migrate ve queue provisioning çalışır. İmajın ECR’da mevcut olması bu adımı atlatmaz. CI/E2E yalnızca geçici PostgreSQL servisini kullanır.
-- Migration container’ı exit code `0` verince workflow API servisini yeni revision’a geçirir ve ECS/ALB sağlığını doğrular. Yeni nesneler ayrıca yönetici grant’i gerektiriyorsa release’i o noktada beklet; operatör CloudShell’de writer üzerinde grant’i uygulayıp doğruladıktan sonra aynı release’in API yayını devam eder.
+- Migration container’ı exit code `0` verince workflow API servisini yeni revision’a geçirir ve ECS/ALB sağlığını doğrular. Yeni nesneler ayrıca yönetici grant’i gerektiriyorsa operatör CloudShell’de writer üzerinde grant’i uygulayıp doğruladıktan sonra aynı `deploy.yml` workflow'u yeniden çalıştırılır (`Re-run` veya `workflow_dispatch`); ayrı bir devam modu yoktur.
 - Terraform veya migration hatasında pipeline'ı durdur; otomatik tersine apply veya database downgrade yapma. ECS Circuit Breaker önceki başarılı revision'a otomatik döner. Uygulama rollback için önceki uyumlu revision/digest kullanılabilir; ilk release başarısızsa trafik açılmaz.
 - Özel smoke test, smoke-test rollback veya release kayıt altyapısı oluşturma. AWS ECS/ALB health check, Circuit Breaker ve hedef revision doğrulamasını kullan; release geçmişi GitHub Actions, ECS ve ECR'nin mevcut kayıtlarında tutulur.
 - Production trafiği açılmadan Bölüm 1'deki nihai maliyet, Bölüm 2'deki engine/storage kombinasyonları, Bölüm 3'teki task definition, pool/connection kapasitesi ve health kontrolleri, Bölüm 4'teki telemetry configuration uyumluluğu doğrulanmış olmalı. Sayısal limitler başlangıç kapasitesidir, OOM olmayacağı garantisi değildir.
@@ -992,7 +992,7 @@ Tam otomatik CD hattı, her release'de çalışan idempotent migration adımı v
 #### Eylem Planı
 
 - [ ] **1. [GitHub]** İlk deployment sonrası release kapsamındaki bir `main` push'unda workflow'un otomatik tetiklendiğini, Migration task'ının çalıştığını ve API servisinin yeni revision'a geçtiğini izle.
-    - **Doğrulama:** GitHub Actions workflow run'ının `production` concurrency grubunda başarıyla tamamlandığını, Migration task'ının `exitCode: 0` verdiğini ve yeni ECS revision'ının ALB üzerinde sağlıklı olduğunu doğrula.
+    - **Doğrulama:** GitHub Actions workflow run'ının `production` concurrency grubunda başarıyla tamamlandığını, Migration task'ının `exitCode: 0` verdiğini ve yeni ECS revision'ının ALB üzerinde sağlıklı olduğunu doğrula. Ayrıca docs-only değişikliklerin (`docs/**`, `*.md`) `CI` ve `deploy.yml` release akışını tetiklemediğini doğrula (`4.1`'den devredildi).
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
 - [ ] **2. [AWS]** Yeni şema nesnesi eklenen release'lerde gerekiyorsa CloudShell VPC üzerinden yönetici grant SQL'ini uygula.
     - **Doğrulama:** `app_runtime` ve `app_replica` rollerinin yeni nesnelere beklenen erişime sahip olduğunu doğrula.

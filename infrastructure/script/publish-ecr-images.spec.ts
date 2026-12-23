@@ -61,6 +61,11 @@ describe('publish-ecr-images.mjs', () => {
         readonly failDescribeTag?: string;
 
         /**
+         * Raw provider diagnostic appended to a failed image lookup.
+         */
+        readonly describeFailureDetail?: string;
+
+        /**
          * Sentinel token returned by `aws ecr get-login-password`.
          */
         readonly loginPassword?: string;
@@ -227,6 +232,7 @@ if (args[0] === 'ecr' && args[1] === 'describe-images') {
     const tag = imageIds.replace(/^imageTag=/, '');
     if (config.failDescribeTag && config.failDescribeTag === tag) {
         process.stderr.write('An error occurred (AccessDeniedException) when calling DescribeImages\\n');
+        process.stderr.write(config.describeFailureDetail ?? '');
         process.exit(254);
     }
     if (Object.hasOwn(state.digests, tag)) {
@@ -722,14 +728,31 @@ process.exit(1);
             expect(result.stderr).toContain('ECR repository not found');
         });
 
-        it('fails fast when describe-images returns a non-ImageNotFoundException error', () => {
-            const result = runScript(baseArgs, { failDescribeTag: `migration-${SAMPLE_SHA}` });
+        it('withholds the release manifest when a later image lookup fails and suppresses provider diagnostics', () => {
+            const apiTag = `api-${SAMPLE_SHA}`,
+                migrationTag = `migration-${SAMPLE_SHA}`,
+                providerDetail = 'Synthetic provider-only diagnostic',
+                result = runScript(
+                    [...baseArgs.slice(0, -1), 'api,migration,fluent-bit'],
+                    {
+                        initialDigests: { [apiTag]: DIGESTS.api },
+                        failDescribeTag: migrationTag,
+                        describeFailureDetail: providerDetail,
+                    },
+                    'release/images.json',
+                );
 
             expect(result.status).toBe(1);
             expect(result.stdout).toBe('');
-            expect(result.stderr).toContain('failed to inspect ECR image');
-            expect(result.stderr).toContain('AccessDeniedException');
-            expect(result.calls.filter((call) => call.command === 'docker')).toHaveLength(0);
+            expect(result.outputJsonContent).toBeUndefined();
+            expect(result.stderr).toContain(`failed to inspect ECR image ${migrationTag}`);
+            expect(result.stderr).not.toContain('AccessDeniedException');
+            expect(result.stderr).not.toContain(providerDetail);
+            expect(result.calls.map(({ command, args }) => [command, args[1]])).toStrictEqual([
+                ['aws', 'describe-repositories'],
+                ['aws', 'describe-images'],
+                ['aws', 'describe-images'],
+            ]);
         });
 
         it('fails fast when describe-images returns a malformed digest', () => {

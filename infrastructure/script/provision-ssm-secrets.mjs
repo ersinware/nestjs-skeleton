@@ -10,6 +10,33 @@ import process from 'node:process';
 import { parseArgs } from 'node:util';
 
 /**
+ * Shared SSM parameter relative path suffixes loaded from `infrastructure/ssm-parameters.json`.
+ */
+const SSM_PARAMETERS = JSON.parse(readFileSync(new URL('../ssm-parameters.json', import.meta.url), 'utf8'));
+
+/**
+ * Secret specifications provisioned per CLI mode.
+ * Each entry maps an `infrastructure/ssm-parameters.json` suffix to its secret value generator.
+ */
+const PROVISIONING_MODES = Object.freeze({
+    'pre-rds': Object.freeze([
+        { suffix: SSM_PARAMETERS.db_master_password, generate: generateRdsMasterPassword },
+        { suffix: SSM_PARAMETERS.app_hashing_key, generate: generateHexSecret },
+        { suffix: SSM_PARAMETERS.app_jwt_access_secret, generate: generateHexSecret },
+        { suffix: SSM_PARAMETERS.app_jwt_refresh_secret, generate: generateHexSecret },
+        { suffix: SSM_PARAMETERS.app_jwt_invite_secret, generate: generateHexSecret },
+        { suffix: SSM_PARAMETERS.app_jwt_activation_secret, generate: generateHexSecret },
+        { suffix: SSM_PARAMETERS.app_jwt_upload_secret, generate: generateHexSecret },
+        { suffix: SSM_PARAMETERS.app_jwt_email_confirm_secret, generate: generateHexSecret },
+    ]),
+    'post-rds': Object.freeze([
+        { suffix: SSM_PARAMETERS.db_migration_url, generate: createDbUrlGenerator('app_migration', 'writerEndpoint') },
+        { suffix: SSM_PARAMETERS.db_runtime_url, generate: createDbUrlGenerator('app_runtime', 'writerEndpoint') },
+        { suffix: SSM_PARAMETERS.db_replica_url, generate: createDbUrlGenerator('app_replica', 'readerEndpoint') },
+    ]),
+});
+
+/**
  * RDS-safe alphabet excluding characters rejected by RDS master password validation (`/`, `@`, `"`, `'`, `\`, space).
  */
 const RDS_MASTER_PASSWORD_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%^&*()-_=+';
@@ -28,24 +55,6 @@ const PASSWORD_LENGTH = 32;
  * Byte length for generated hex-encoded application secrets (produces 64 lowercase hex characters).
  */
 const HEX_SECRET_BYTES = 32;
-
-/**
- * Shared SSM parameter relative path suffixes loaded from `infrastructure/ssm-parameters.json`.
- */
-const SSM_PARAMETERS = JSON.parse(readFileSync(new URL('../ssm-parameters.json', import.meta.url), 'utf8'));
-
-/**
- * Application-level SSM parameter suffixes provisioned in `pre-rds` mode as 32-byte hex secrets.
- */
-const APP_SECRET_NAMES = [
-    SSM_PARAMETERS.app_hashing_key,
-    SSM_PARAMETERS.app_jwt_access_secret,
-    SSM_PARAMETERS.app_jwt_refresh_secret,
-    SSM_PARAMETERS.app_jwt_invite_secret,
-    SSM_PARAMETERS.app_jwt_activation_secret,
-    SSM_PARAMETERS.app_jwt_upload_secret,
-    SSM_PARAMETERS.app_jwt_email_confirm_secret,
-];
 
 /**
  * CLI usage text printed on `--help` or argument validation failure.
@@ -101,28 +110,36 @@ function generateFromAlphabet(alphabet, length) {
 }
 
 /**
- * Generates a secret value for the specified provisioning generator kind.
+ * Generates an RDS-compatible master password.
  *
- * @param spec Secret generator descriptor.
- * @returns Generated secret string.
+ * @returns Generated master password string.
  */
-function generateSecretValue(spec) {
-    switch (spec.kind) {
-        case 'rds_master_password': {
-            return generateFromAlphabet(RDS_MASTER_PASSWORD_ALPHABET, PASSWORD_LENGTH);
-        }
-        case 'hex_32': {
-            return randomBytes(HEX_SECRET_BYTES).toString('hex');
-        }
-        case 'db_url': {
-            const rolePassword = generateFromAlphabet(URI_SAFE_PASSWORD_ALPHABET, PASSWORD_LENGTH);
+function generateRdsMasterPassword() {
+    return generateFromAlphabet(RDS_MASTER_PASSWORD_ALPHABET, PASSWORD_LENGTH);
+}
 
-            return `postgres://${spec.dbRole}:${rolePassword}@${spec.dbEndpoint}:${spec.dbPort}/${spec.dbName}`;
-        }
-        default: {
-            throw new ProvisionSecretsError(`unknown secret generator: ${spec.kind}`);
-        }
-    }
+/**
+ * Generates a 32-byte lowercase hexadecimal application secret.
+ *
+ * @returns Generated 64-character hex secret string.
+ */
+function generateHexSecret() {
+    return randomBytes(HEX_SECRET_BYTES).toString('hex');
+}
+
+/**
+ * Creates a generator that builds a PostgreSQL connection URI for the given role and endpoint option key.
+ *
+ * @param dbRole PostgreSQL role name embedded in the URI.
+ * @param endpointKey CLI option key supplying the target host (`writerEndpoint` or `readerEndpoint`).
+ * @returns Generator function accepting validated CLI options and returning a connection URI.
+ */
+function createDbUrlGenerator(dbRole, endpointKey) {
+    return (options) => {
+        const rolePassword = generateFromAlphabet(URI_SAFE_PASSWORD_ALPHABET, PASSWORD_LENGTH);
+
+        return `postgres://${dbRole}:${rolePassword}@${options[endpointKey]}:${options.port}/${options.dbName}`;
+    };
 }
 
 /**
@@ -153,45 +170,46 @@ function runAwsCli(args) {
 /**
  * Ensures an SSM `SecureString` parameter exists without overwriting an existing value or printing its secret.
  *
- * @param options Parameter path, AWS metadata, and secret generator descriptor.
+ * @param params.path Full SSM parameter path.
+ * @param params.region Target AWS region.
+ * @param params.project Project tag value.
+ * @param params.environment Environment tag value.
+ * @param params.generateValue Callback producing the secret value only when creation is needed.
  * @throws {ProvisionSecretsError} When inspecting or creating the SSM parameter fails.
  */
-function ensureSsmSecureString({ path, region, project, environment, spec }) {
+function ensureSsmSecureString({ path, region, project, environment, generateValue }) {
     const inspectResult = runAwsCli(['ssm', 'get-parameter', '--name', path, '--region', region]);
-
     if (inspectResult.status === 0) {
         process.stdout.write(`[SKIP] ${path} (already exists)\n`);
 
         return;
     }
 
-    const inspectError = inspectResult.stderr.trim();
-    if (!inspectError.includes('ParameterNotFound')) {
-        throw new ProvisionSecretsError(`failed to inspect SSM parameter ${path}: ${inspectError}`);
+    if (!inspectResult.stderr.includes('ParameterNotFound')) {
+        throw new ProvisionSecretsError(`failed to inspect SSM parameter ${path}`);
     }
 
-    const secretValue = generateSecretValue(spec),
-        putResult = runAwsCli([
-            'ssm',
-            'put-parameter',
-            '--name',
-            path,
-            '--region',
-            region,
-            '--type',
-            'SecureString',
-            '--tier',
-            'Standard',
-            '--no-overwrite',
-            '--tags',
-            `Key=Project,Value=${project}`,
-            `Key=Environment,Value=${environment}`,
-            '--value',
-            secretValue,
-        ]);
+    const putResult = runAwsCli([
+        'ssm',
+        'put-parameter',
+        '--name',
+        path,
+        '--region',
+        region,
+        '--type',
+        'SecureString',
+        '--tier',
+        'Standard',
+        '--no-overwrite',
+        '--tags',
+        `Key=Project,Value=${project}`,
+        `Key=Environment,Value=${environment}`,
+        '--value',
+        generateValue(),
+    ]);
 
     if (putResult.status !== 0) {
-        throw new ProvisionSecretsError(`failed to create SSM parameter ${path}: ${putResult.stderr.trim()}`);
+        throw new ProvisionSecretsError(`failed to create SSM parameter ${path}`);
     }
 
     process.stdout.write(`[CREATED] ${path}\n`);
@@ -246,8 +264,12 @@ function parseCliOptions(args) {
         throw new ProvisionSecretsError('--mode, --project, --environment, and --region are required.', true);
     }
 
-    if (mode !== 'pre-rds' && mode !== 'post-rds') {
-        throw new ProvisionSecretsError('--mode must be "pre-rds" or "post-rds".', true);
+    if (!Object.hasOwn(PROVISIONING_MODES, mode)) {
+        const supportedModes = Object.keys(PROVISIONING_MODES)
+            .map((name) => `"${name}"`)
+            .join(' or ');
+
+        throw new ProvisionSecretsError(`--mode must be ${supportedModes}.`, true);
     }
 
     if (mode === 'post-rds') {
@@ -309,58 +331,14 @@ function main(args) {
     const prefix = `/${options.project}/${options.environment}`;
 
     try {
-        if (options.mode === 'pre-rds') {
+        for (const { suffix, generate } of PROVISIONING_MODES[options.mode]) {
             ensureSsmSecureString({
-                path: `${prefix}/${SSM_PARAMETERS.db_master_password}`,
+                path: `${prefix}/${suffix}`,
                 region: options.region,
                 project: options.project,
                 environment: options.environment,
-                spec: { kind: 'rds_master_password' },
+                generateValue: () => generate(options),
             });
-
-            for (const name of APP_SECRET_NAMES) {
-                ensureSsmSecureString({
-                    path: `${prefix}/${name}`,
-                    region: options.region,
-                    project: options.project,
-                    environment: options.environment,
-                    spec: { kind: 'hex_32' },
-                });
-            }
-        } else {
-            const dbTargets = [
-                {
-                    suffix: SSM_PARAMETERS.db_migration_url,
-                    dbRole: 'app_migration',
-                    dbEndpoint: options.writerEndpoint,
-                },
-                {
-                    suffix: SSM_PARAMETERS.db_runtime_url,
-                    dbRole: 'app_runtime',
-                    dbEndpoint: options.writerEndpoint,
-                },
-                {
-                    suffix: SSM_PARAMETERS.db_replica_url,
-                    dbRole: 'app_replica',
-                    dbEndpoint: options.readerEndpoint,
-                },
-            ];
-
-            for (const target of dbTargets) {
-                ensureSsmSecureString({
-                    path: `${prefix}/${target.suffix}`,
-                    region: options.region,
-                    project: options.project,
-                    environment: options.environment,
-                    spec: {
-                        kind: 'db_url',
-                        dbRole: target.dbRole,
-                        dbEndpoint: target.dbEndpoint,
-                        dbPort: options.port,
-                        dbName: options.dbName,
-                    },
-                });
-            }
         }
     } catch (error) {
         process.stderr.write(`Error: ${error instanceof ProvisionSecretsError ? error.message : String(error)}\n`);

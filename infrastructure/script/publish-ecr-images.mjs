@@ -188,13 +188,11 @@ function describeImageDigest(repositoryName, region, tag) {
         return digest;
     }
 
-    const errorMessage = result.stderr.trim();
-
-    if (errorMessage.includes('ImageNotFoundException')) {
+    if (result.stderr.includes('ImageNotFoundException')) {
         return null;
     }
 
-    throw new PublishImagesError(`failed to inspect ECR image ${tag}: ${errorMessage}`);
+    throw new PublishImagesError(`failed to inspect ECR image ${tag}`);
 }
 
 /**
