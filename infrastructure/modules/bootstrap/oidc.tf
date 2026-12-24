@@ -1,7 +1,12 @@
+locals {
+  github_oidc_host     = "token.actions.githubusercontent.com"
+  github_oidc_audience = "sts.amazonaws.com"
+}
+
 # GitHub Actions OIDC Provider
 resource "aws_iam_openid_connect_provider" "github" {
-  url            = "https://token.actions.githubusercontent.com"
-  client_id_list = ["sts.amazonaws.com"]
+  url            = "https://${local.github_oidc_host}"
+  client_id_list = [local.github_oidc_audience]
   thumbprint_list = [
     "6938fd4d98bab03faadb97b34396831e3780aea1",
     "1c58a3a8518e8759bf075b76b750d4f2df264fcd",
@@ -22,14 +27,14 @@ data "aws_iam_policy_document" "github_oidc_trust_policy" {
 
     condition {
       test     = "StringEquals"
-      variable = "token.actions.githubusercontent.com:aud"
-      values   = ["sts.amazonaws.com"]
+      variable = "${local.github_oidc_host}:aud"
+      values   = [local.github_oidc_audience]
     }
 
     condition {
       test     = "StringEquals"
-      variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repository}:environment:${var.github_environment}"]
+      variable = "${local.github_oidc_host}:sub"
+      values   = ["repo:${var.github_repository}:environment:${var.environment}"]
     }
   }
 }

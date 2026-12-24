@@ -13,26 +13,39 @@ terraform {
 
 inputs = {
   # Core
-  aws_region = include.root.locals.aws_region
+  account = include.root.locals.aws_account_id
 
   # Terraform State
-  tfstate_bucket_name = include.root.locals.state_bucket
+  tfstate_bucket_name  = include.root.locals.state_bucket
+  service_state_prefix = dirname(include.root.locals.state_keys.service)
 
   # GitHub OIDC
-  github_repository  = local.env.github_repository
-  github_environment = include.root.locals.environment
+  github_repository = local.env.github_repository
 
-  # ECS Task Roles
+  # IAM Roles
   ecs_execution_role_name           = include.root.locals.ecs_execution_role_name
   ecs_migration_execution_role_name = include.root.locals.ecs_migration_execution_role_name
   ecs_runtime_role_name             = include.root.locals.ecs_runtime_role_name
   ecs_migration_role_name           = include.root.locals.ecs_migration_role_name
 
-  # ECS
-  ecs_cluster_name          = include.root.locals.ecs_cluster_name
-  ecs_migration_task_family = include.root.locals.ecs_migration_task_family
-
   # CloudShell Operator
   cloudshell_operator_role_name      = include.root.locals.cloudshell_operator_role_name
   cloudshell_operator_principal_arns = local.env.cloudshell_operator_principal_arns
+
+  # Storage
+  assets_bucket_name = include.root.locals.assets_bucket_name
+
+  # Certificates & CDN
+  viewer_certificate_region = include.root.locals.viewer_certificate_region
+
+  # ECS
+  ecs_cluster_name          = include.root.locals.ecs_cluster_name
+  ecs_api_service_name      = include.root.locals.ecs_api_service_name
+  ecs_api_task_family       = include.root.locals.ecs_api_task_family
+  ecs_migration_task_family = include.root.locals.ecs_migration_task_family
+  ecs_log_group_prefix      = include.root.locals.ecs_log_group_prefix
+
+  # Grafana Cloud
+  grafana_aws_account_id = local.env.grafana_aws_account_id
+  grafana_external_id    = local.env.grafana_external_id
 }

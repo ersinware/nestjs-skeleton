@@ -1,14 +1,4 @@
 # Core
-variable "otel_service_name" {
-  description = "Service name used as OTEL_SERVICE_NAME for Fluent Bit log labels."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.otel_service_name)) > 0
-    error_message = "otel_service_name must be a non-empty string."
-  }
-}
-
 variable "environment" {
   description = "Target deployment environment name used as DEPLOYMENT_ENVIRONMENT_NAME for Fluent Bit log labels."
   type        = string
@@ -40,6 +30,16 @@ variable "cluster_name" {
   }
 }
 
+variable "capacity_provider" {
+  description = "Capacity provider associated with the ECS cluster and used by the API service."
+  type        = string
+
+  validation {
+    condition     = contains(["FARGATE", "FARGATE_SPOT"], var.capacity_provider)
+    error_message = "capacity_provider must be a Fargate capacity provider."
+  }
+}
+
 # IAM Roles
 variable "migration_execution_role_name" {
   description = "Name of the ECS Migration task execution IAM role created in bootstrap."
@@ -58,6 +58,37 @@ variable "migration_task_role_name" {
   validation {
     condition     = length(trimspace(var.migration_task_role_name)) > 0
     error_message = "migration_task_role_name must be a non-empty string."
+  }
+}
+
+# Migration Task
+variable "migration_task_family" {
+  description = "ECS task definition family name for the standalone Migration task."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.migration_task_family))
+    error_message = "migration_task_family must be 1-255 alphanumeric, hyphen, or underscore characters."
+  }
+}
+
+variable "log_group_prefix" {
+  description = "A project-scoped CloudWatch name prefix for ECS log groups."
+  type        = string
+
+  validation {
+    condition     = can(regex("^/[-a-zA-Z0-9_.#/]+-$", var.log_group_prefix))
+    error_message = "log_group_prefix must be a project-scoped CloudWatch name prefix for ECS log groups."
+  }
+}
+
+variable "otel_service_name" {
+  description = "Service name used as OTEL_SERVICE_NAME for Fluent Bit log labels."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.otel_service_name)) > 0
+    error_message = "otel_service_name must be a non-empty string."
   }
 }
 
@@ -82,13 +113,30 @@ variable "ecr_repository_url" {
   }
 }
 
+variable "image_types" {
+  description = "Distinct release image types used by the ECR publisher and tag selectors."
+  type = object({
+    migration  = string
+    fluent_bit = string
+  })
+
+  validation {
+    condition     = length(distinct(values(var.image_types))) == length(var.image_types) && alltrue([for image in values(var.image_types) : can(regex("^[a-z][a-z0-9-]*$", image))])
+    error_message = "image_types must be unique lowercase names starting with a letter and containing only letters, digits and hyphens."
+  }
+}
+
 variable "publish_images_script_path" {
-  description = "Absolute path to infrastructure/script/publish-ecr-images.mjs."
+  description = "Absolute path to the ECR image publisher."
   type        = string
 
   validation {
-    condition     = startswith(var.publish_images_script_path, "/") && endswith(var.publish_images_script_path, "/publish-ecr-images.mjs")
-    error_message = "publish_images_script_path must be an absolute path ending with /publish-ecr-images.mjs."
+    condition = (
+      abspath(var.publish_images_script_path) == var.publish_images_script_path &&
+      can(regex("/infrastructure/script/[a-z0-9-]+[.]mjs$", var.publish_images_script_path)) &&
+      try(fileexists(var.publish_images_script_path), false)
+    )
+    error_message = "publish_images_script_path must be an absolute path to an existing Node.js module in infrastructure/script."
   }
 }
 
@@ -102,53 +150,21 @@ variable "release_sha" {
   }
 }
 
-# Migration Task
-variable "migration_task_family" {
-  description = "ECS task definition family name for the standalone Migration task."
-  type        = string
+# Migration Secrets
+variable "ssm_parameter_arns" {
+  description = "SSM parameters used by the migration task and its log router."
+  type = object({
+    db_migration_url               = string
+    observability_loki_token       = string
+    observability_loki_host        = string
+    observability_loki_instance_id = string
+  })
 
   validation {
-    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.migration_task_family))
-    error_message = "migration_task_family must be 1-255 alphanumeric, hyphen, or underscore characters."
-  }
-}
-
-variable "migration_db_url_ssm_arn" {
-  description = "SSM Parameter Store ARN for the app_migration PostgreSQL writer URL."
-  type        = string
-
-  validation {
-    condition     = can(regex("^arn:aws:ssm:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:parameter/.+$", var.migration_db_url_ssm_arn))
-    error_message = "migration_db_url_ssm_arn must be a valid AWS SSM parameter ARN."
-  }
-}
-
-variable "loki_host_ssm_arn" {
-  description = "SSM Parameter Store ARN for the Grafana Cloud Loki hostname."
-  type        = string
-
-  validation {
-    condition     = can(regex("^arn:aws:ssm:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:parameter/.+$", var.loki_host_ssm_arn))
-    error_message = "loki_host_ssm_arn must be a valid AWS SSM parameter ARN."
-  }
-}
-
-variable "loki_instance_id_ssm_arn" {
-  description = "SSM Parameter Store ARN for the Grafana Cloud Loki instance ID."
-  type        = string
-
-  validation {
-    condition     = can(regex("^arn:aws:ssm:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:parameter/.+$", var.loki_instance_id_ssm_arn))
-    error_message = "loki_instance_id_ssm_arn must be a valid AWS SSM parameter ARN."
-  }
-}
-
-variable "loki_token_ssm_arn" {
-  description = "SSM Parameter Store ARN for the Grafana Cloud Loki write token."
-  type        = string
-
-  validation {
-    condition     = can(regex("^arn:aws:ssm:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:parameter/.+$", var.loki_token_ssm_arn))
-    error_message = "loki_token_ssm_arn must be a valid AWS SSM parameter ARN."
+    condition = alltrue([
+      for arn in values(var.ssm_parameter_arns) :
+      can(regex("^arn:aws:ssm:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:parameter/.+$", arn))
+    ])
+    error_message = "Every entry in ssm_parameter_arns must be a valid AWS SSM Parameter Store ARN."
   }
 }

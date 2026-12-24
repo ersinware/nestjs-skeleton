@@ -1,5 +1,5 @@
 resource "aws_ecs_service" "api" {
-  name                               = "${local.name_prefix}-api"
+  name                               = var.api_service_name
   cluster                            = var.cluster_arn
   task_definition                    = aws_ecs_task_definition.api.arn
   desired_count                      = 2
@@ -10,7 +10,7 @@ resource "aws_ecs_service" "api" {
   enable_ecs_managed_tags            = true
 
   capacity_provider_strategy {
-    capacity_provider = "FARGATE"
+    capacity_provider = var.capacity_provider
     weight            = 1
   }
 
@@ -35,7 +35,7 @@ resource "aws_ecs_service" "api" {
 
   load_balancer {
     target_group_arn = var.alb_target_group_arn
-    container_name   = "api"
+    container_name   = local.api_container_name
     container_port   = var.api_env.PORT
   }
 

@@ -1,14 +1,4 @@
 # Core
-variable "project" {
-  description = "Project identifier used in task family naming."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.project)) > 0
-    error_message = "project must be a non-empty string."
-  }
-}
-
 variable "environment" {
   description = "Target deployment environment name."
   type        = string
@@ -26,6 +16,16 @@ variable "aws_region" {
   validation {
     condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.aws_region))
     error_message = "aws_region must be a valid AWS region identifier (e.g., eu-north-1)."
+  }
+}
+
+variable "name_prefix" {
+  description = "A project and environment prefix for AWS resource names."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]*[a-z0-9]$", var.name_prefix))
+    error_message = "name_prefix must contain lowercase letters, digits or internal hyphens."
   }
 }
 
@@ -50,18 +50,58 @@ variable "cluster_arn" {
   }
 }
 
+variable "capacity_provider" {
+  description = "Capacity provider associated with the ECS cluster and used by the API service."
+  type        = string
+
+  validation {
+    condition     = contains(["FARGATE", "FARGATE_SPOT"], var.capacity_provider)
+    error_message = "capacity_provider must be a Fargate capacity provider."
+  }
+}
+
+variable "api_service_name" {
+  description = "An ECS API service name with 1-255 letters, digits, hyphens or underscores."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.api_service_name))
+    error_message = "api_service_name must be an ECS API service name with 1-255 letters, digits, hyphens or underscores."
+  }
+}
+
+variable "api_task_family" {
+  description = "ECS task definition family name for the API service."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.api_task_family))
+    error_message = "api_task_family must be 1-255 alphanumeric, hyphen, or underscore characters."
+  }
+}
+
+variable "log_group_prefix" {
+  description = "A project-scoped CloudWatch name prefix for ECS log groups."
+  type        = string
+
+  validation {
+    condition     = can(regex("^/[-a-zA-Z0-9_.#/]+-$", var.log_group_prefix))
+    error_message = "log_group_prefix must be a project-scoped CloudWatch name prefix for ECS log groups."
+  }
+}
+
 # Network & Load Balancing
 variable "subnet_ids" {
-  description = "Three private ECS subnet IDs across distinct Availability Zones."
+  description = "Private ECS subnet IDs across distinct Availability Zones."
   type        = list(string)
 
   validation {
     condition = (
-      length(var.subnet_ids) == 3 &&
-      length(distinct(var.subnet_ids)) == 3 &&
+      length(var.subnet_ids) > 0 &&
+      length(distinct(var.subnet_ids)) == length(var.subnet_ids) &&
       alltrue([for id in var.subnet_ids : can(regex("^subnet-[0-9a-f]+$", id))])
     )
-    error_message = "subnet_ids must contain 3 distinct valid AWS subnet IDs."
+    error_message = "subnet_ids must contain distinct valid AWS subnet IDs."
   }
 }
 
@@ -92,6 +132,16 @@ variable "alb_listener_arn" {
   validation {
     condition     = can(regex("^arn:aws:elasticloadbalancing:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:listener/app/.+$", var.alb_listener_arn))
     error_message = "alb_listener_arn must be a valid AWS ALB listener ARN."
+  }
+}
+
+variable "liveness_path" {
+  description = "An absolute HTTP path for the API liveness probe."
+  type        = string
+
+  validation {
+    condition     = can(regex("^/[a-zA-Z0-9_./-]+$", var.liveness_path))
+    error_message = "liveness_path must be an absolute HTTP path for the API liveness probe."
   }
 }
 
@@ -154,13 +204,31 @@ variable "ecr_repository_url" {
   }
 }
 
+variable "image_types" {
+  description = "Distinct release image types used by the ECR publisher and tag selectors."
+  type = object({
+    api            = string
+    otel_collector = string
+    fluent_bit     = string
+  })
+
+  validation {
+    condition     = length(distinct(values(var.image_types))) == length(var.image_types) && alltrue([for image in values(var.image_types) : can(regex("^[a-z][a-z0-9-]*$", image))])
+    error_message = "image_types must be unique lowercase names starting with a letter and containing only letters, digits and hyphens."
+  }
+}
+
 variable "publish_images_script_path" {
-  description = "Absolute path to infrastructure/script/publish-ecr-images.mjs."
+  description = "Absolute path to the ECR image publisher."
   type        = string
 
   validation {
-    condition     = startswith(var.publish_images_script_path, "/") && endswith(var.publish_images_script_path, "/publish-ecr-images.mjs")
-    error_message = "publish_images_script_path must be an absolute path ending with /publish-ecr-images.mjs."
+    condition = (
+      abspath(var.publish_images_script_path) == var.publish_images_script_path &&
+      can(regex("/infrastructure/script/[a-z0-9-]+[.]mjs$", var.publish_images_script_path)) &&
+      try(fileexists(var.publish_images_script_path), false)
+    )
+    error_message = "publish_images_script_path must be an absolute path to an existing Node.js module in infrastructure/script."
   }
 }
 
@@ -253,6 +321,16 @@ variable "ssm_parameter_arns" {
       can(regex("^arn:aws:ssm:[a-z]{2}(-[a-z]+)+-[0-9]+:[0-9]{12}:parameter/.+$", arn))
     ])
     error_message = "Every entry in ssm_parameter_arns must be a valid AWS SSM Parameter Store ARN."
+  }
+}
+
+variable "otel_collector_address" {
+  description = "A loopback OTLP listener with a valid TCP port."
+  type        = string
+
+  validation {
+    condition     = can(regex("^127[.]0[.]0[.]1:[1-9][0-9]{0,4}$", var.otel_collector_address)) && try(tonumber(split(":", var.otel_collector_address)[1]) <= 65535, false)
+    error_message = "otel_collector_address must be a loopback OTLP listener with a valid TCP port."
   }
 }
 

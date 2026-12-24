@@ -1,9 +1,5 @@
-locals {
-  name_prefix = "${var.project}-${var.environment}"
-}
-
 resource "aws_lb" "api" {
-  name                       = "${local.name_prefix}-alb"
+  name                       = "${var.name_prefix}-alb"
   internal                   = true
   load_balancer_type         = "application"
   subnets                    = var.subnet_ids
@@ -14,7 +10,7 @@ resource "aws_lb" "api" {
 }
 
 resource "aws_lb_target_group" "api" {
-  name                 = "${local.name_prefix}-api"
+  name                 = "${var.name_prefix}-api"
   port                 = var.app_port
   protocol             = "HTTP"
   target_type          = "ip"
@@ -29,7 +25,7 @@ resource "aws_lb_target_group" "api" {
   health_check {
     enabled             = true
     protocol            = "HTTP"
-    path                = "/api/health/live"
+    path                = var.liveness_path
     interval            = 10
     timeout             = 5
     healthy_threshold   = 2
@@ -40,7 +36,7 @@ resource "aws_lb_target_group" "api" {
 
 resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.api.arn
-  port              = 443
+  port              = var.alb_https_port
   protocol          = "HTTPS"
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn   = var.certificate_arn

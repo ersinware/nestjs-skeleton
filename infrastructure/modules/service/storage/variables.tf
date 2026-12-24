@@ -1,31 +1,22 @@
 # Core
-variable "account" {
-  description = "Target 12-digit AWS account ID."
+variable "name_prefix" {
+  description = "A project and environment prefix for AWS resource names."
   type        = string
 
   validation {
-    condition     = can(regex("^[0-9]{12}$", var.account))
-    error_message = "account must be a 12-digit AWS account ID."
+    condition     = can(regex("^[a-z0-9][a-z0-9-]*[a-z0-9]$", var.name_prefix))
+    error_message = "name_prefix must contain lowercase letters, digits or internal hyphens."
   }
 }
 
-variable "project" {
-  description = "Project identifier used in resource naming."
+# Storage
+variable "bucket_name" {
+  description = "A valid S3 asset bucket name."
   type        = string
 
   validation {
-    condition     = length(trimspace(var.project)) > 0
-    error_message = "project must be a non-empty string."
-  }
-}
-
-variable "environment" {
-  description = "Target deployment environment name."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.environment)) > 0
-    error_message = "environment must be a non-empty string."
+    condition     = can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.bucket_name))
+    error_message = "bucket_name must be a valid S3 asset bucket name."
   }
 }
 

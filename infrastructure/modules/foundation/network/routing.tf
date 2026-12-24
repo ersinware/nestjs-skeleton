@@ -3,7 +3,7 @@ resource "aws_nat_gateway" "regional" {
   availability_mode = "regional"
 
   tags = {
-    Name = "${local.name_prefix}-regional-nat-gateway"
+    Name = "${var.name_prefix}-regional-nat-gateway"
   }
 
   depends_on = [aws_internet_gateway.main]
@@ -13,7 +13,7 @@ resource "aws_route_table" "alb" {
   vpc_id = aws_vpc.main.id
 
   tags = {
-    Name = "${local.name_prefix}-alb-rt"
+    Name = "${var.name_prefix}-alb-rt"
   }
 }
 
@@ -21,7 +21,7 @@ resource "aws_route_table" "ecs" {
   vpc_id = aws_vpc.main.id
 
   tags = {
-    Name = "${local.name_prefix}-ecs-rt"
+    Name = "${var.name_prefix}-ecs-rt"
   }
 }
 
@@ -35,7 +35,7 @@ resource "aws_route_table" "data" {
   vpc_id = aws_vpc.main.id
 
   tags = {
-    Name = "${local.name_prefix}-data-rt"
+    Name = "${var.name_prefix}-data-rt"
   }
 }
 

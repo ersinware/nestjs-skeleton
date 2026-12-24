@@ -9,16 +9,6 @@ variable "account" {
   }
 }
 
-variable "project" {
-  description = "Project identifier used in resource naming and default tags."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.project)) > 0
-    error_message = "project must be a non-empty string."
-  }
-}
-
 variable "environment" {
   description = "Target deployment environment name."
   type        = string
@@ -39,6 +29,16 @@ variable "aws_region" {
   }
 }
 
+variable "name_prefix" {
+  description = "A project and environment prefix for AWS resource names."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]*[a-z0-9]$", var.name_prefix))
+    error_message = "name_prefix must contain lowercase letters, digits or internal hyphens."
+  }
+}
+
 # Terraform State
 variable "tfstate_bucket_name" {
   description = "S3 bucket name for Terraform remote state shared with the Terragrunt backend configuration."
@@ -47,6 +47,16 @@ variable "tfstate_bucket_name" {
   validation {
     condition     = can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.tfstate_bucket_name))
     error_message = "tfstate_bucket_name must be a valid S3 bucket name (3-63 lowercase alphanumeric, hyphen, or dot characters)."
+  }
+}
+
+variable "service_state_prefix" {
+  description = "A single S3 key prefix for the service state and its lock file."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]*$", var.service_state_prefix))
+    error_message = "service_state_prefix must be a single S3 key prefix for the service state and its lock file."
   }
 }
 
@@ -61,17 +71,7 @@ variable "github_repository" {
   }
 }
 
-variable "github_environment" {
-  description = "GitHub deployment environment name bound to the OIDC subject claim."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.github_environment)) > 0
-    error_message = "github_environment must be a non-empty string."
-  }
-}
-
-# ECS Task Roles
+# IAM Roles
 variable "ecs_execution_role_name" {
   description = "Name of the ECS API task execution IAM role shared across layers."
   type        = string
@@ -112,27 +112,6 @@ variable "ecs_migration_role_name" {
   }
 }
 
-# ECS
-variable "ecs_cluster_name" {
-  description = "Name of the ECS cluster shared across layers."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.ecs_cluster_name)) > 0
-    error_message = "ecs_cluster_name must be a non-empty string."
-  }
-}
-
-variable "ecs_migration_task_family" {
-  description = "ECS task definition family name for the standalone Migration task."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_migration_task_family))
-    error_message = "ecs_migration_task_family must be 1-255 alphanumeric, hyphen, or underscore characters."
-  }
-}
-
 # CloudShell Operator
 variable "cloudshell_operator_role_name" {
   description = "Name of the CloudShell operator IAM role shared across layers."
@@ -154,24 +133,97 @@ variable "cloudshell_operator_principal_arns" {
   }
 }
 
-# TODO(Section 4): Uncomment when Grafana Cloud integration is configured.
-# variable "grafana_aws_account_id" {
-#   description = "Grafana Cloud AWS account ID for CloudWatch integration trust policy."
-#   type        = string
-#
-#   validation {
-#     condition     = can(regex("^[0-9]{12}$", var.grafana_aws_account_id))
-#     error_message = "grafana_aws_account_id must be a 12-digit AWS account ID."
-#   }
-# }
-#
-# variable "grafana_external_id" {
-#   description = "Grafana Cloud ExternalId for CloudWatch integration trust policy."
-#   type        = string
-#   sensitive   = true
-#
-#   validation {
-#     condition     = length(trimspace(var.grafana_external_id)) > 0
-#     error_message = "grafana_external_id must be a non-empty string."
-#   }
-# }
+# Storage
+variable "assets_bucket_name" {
+  description = "A valid S3 asset bucket name."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.assets_bucket_name))
+    error_message = "assets_bucket_name must be a valid S3 asset bucket name."
+  }
+}
+
+# Certificates & CDN
+variable "viewer_certificate_region" {
+  description = "AWS region required for CloudFront viewer certificates."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.viewer_certificate_region))
+    error_message = "viewer_certificate_region must be a valid AWS region identifier."
+  }
+}
+
+# ECS
+variable "ecs_cluster_name" {
+  description = "Name of the ECS cluster shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_cluster_name)) > 0
+    error_message = "ecs_cluster_name must be a non-empty string."
+  }
+}
+
+variable "ecs_api_service_name" {
+  description = "An ECS API service name with 1-255 letters, digits, hyphens or underscores."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_api_service_name))
+    error_message = "ecs_api_service_name must be an ECS API service name with 1-255 letters, digits, hyphens or underscores."
+  }
+}
+
+variable "ecs_api_task_family" {
+  description = "ECS task definition family name for the API service."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_api_task_family))
+    error_message = "ecs_api_task_family must be 1-255 alphanumeric, hyphen, or underscore characters."
+  }
+}
+
+variable "ecs_migration_task_family" {
+  description = "ECS task definition family name for the standalone Migration task."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_migration_task_family))
+    error_message = "ecs_migration_task_family must be 1-255 alphanumeric, hyphen, or underscore characters."
+  }
+}
+
+variable "ecs_log_group_prefix" {
+  description = "A project-scoped CloudWatch name prefix for ECS log groups."
+  type        = string
+
+  validation {
+    condition     = can(regex("^/[-a-zA-Z0-9_.#/]+-$", var.ecs_log_group_prefix))
+    error_message = "ecs_log_group_prefix must be a project-scoped CloudWatch name prefix for ECS log groups."
+  }
+}
+
+# Grafana Cloud
+variable "grafana_aws_account_id" {
+  description = "Grafana Cloud AWS account ID for CloudWatch integration trust policy."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.grafana_aws_account_id))
+    error_message = "grafana_aws_account_id must be a 12-digit AWS account ID."
+  }
+}
+
+variable "grafana_external_id" {
+  description = "Grafana Cloud ExternalId for CloudWatch integration trust policy."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = length(trimspace(var.grafana_external_id)) > 0
+    error_message = "grafana_external_id must be a non-empty string."
+  }
+}

@@ -4,11 +4,6 @@ variable "account" {
   type        = string
 }
 
-variable "project" {
-  description = "Project identifier used in resource naming and SSM parameter paths."
-  type        = string
-}
-
 variable "environment" {
   description = "Target deployment environment name."
   type        = string
@@ -16,6 +11,11 @@ variable "environment" {
 
 variable "aws_region" {
   description = "AWS region for foundation resources."
+  type        = string
+}
+
+variable "name_prefix" {
+  description = "Project and environment prefix for AWS resource names."
   type        = string
 }
 
@@ -31,7 +31,7 @@ variable "vpc_cidr" {
 }
 
 variable "availability_zones" {
-  description = "Three distinct AWS Availability Zones within aws_region for the 3-AZ network topology."
+  description = "Distinct AWS Availability Zones within aws_region, one per subnet in each tier."
   type        = list(string)
 }
 
@@ -41,7 +41,7 @@ variable "alb_subnet_name_prefix" {
 }
 
 variable "alb_subnet_cidrs" {
-  description = "Three distinct IPv4 CIDR blocks for the Internal ALB subnets, aligned with availability_zones."
+  description = "Distinct IPv4 CIDR blocks for the Internal ALB subnets, aligned with availability_zones."
   type        = list(string)
 }
 
@@ -51,7 +51,7 @@ variable "ecs_subnet_name_prefix" {
 }
 
 variable "ecs_subnet_cidrs" {
-  description = "Three distinct IPv4 CIDR blocks for the Private ECS subnets, aligned with availability_zones."
+  description = "Distinct IPv4 CIDR blocks for the Private ECS subnets, aligned with availability_zones."
   type        = list(string)
 }
 
@@ -61,7 +61,7 @@ variable "data_subnet_name_prefix" {
 }
 
 variable "data_subnet_cidrs" {
-  description = "Three distinct IPv4 CIDR blocks for the Isolated Data subnets, aligned with availability_zones."
+  description = "Distinct IPv4 CIDR blocks for the Isolated Data subnets, aligned with availability_zones."
   type        = list(string)
 }
 
@@ -95,7 +95,7 @@ variable "valkey_port" {
   type        = number
 }
 
-# Secrets & IAM
+# IAM Roles
 variable "ecs_execution_role_name" {
   description = "Name of the ECS API task execution IAM role created in bootstrap."
   type        = string
@@ -106,11 +106,17 @@ variable "ecs_migration_execution_role_name" {
   type        = string
 }
 
+variable "ecs_migration_role_name" {
+  description = "Name of the ECS Migration task IAM role created in bootstrap."
+  type        = string
+}
+
 variable "cloudshell_operator_role_name" {
   description = "Name of the CloudShell operator IAM role created in bootstrap."
   type        = string
 }
 
+# SSM Parameters
 variable "ssm_parameter_arns" {
   description = "Map of logical parameter keys to SSM Parameter Store ARNs sourced from infrastructure/ssm-parameters.json."
   type        = map(string)
@@ -120,6 +126,15 @@ variable "ssm_parameter_arns" {
 variable "ecr_repository_name" {
   description = "Name of the release ECR repository shared across layers."
   type        = string
+}
+
+variable "image_types" {
+  description = "Distinct release image types used by the ECR publisher and tag selectors."
+  type = object({
+    api            = string
+    otel_collector = string
+    fluent_bit     = string
+  })
 }
 
 variable "ecr_untagged_retention_days" {
@@ -151,11 +166,6 @@ variable "cost_anomaly_threshold_usd" {
 # RDS PostgreSQL
 variable "db_engine_version" {
   description = "PostgreSQL engine version for the Multi-AZ DB Cluster."
-  type        = string
-}
-
-variable "db_parameter_group_family" {
-  description = "DB cluster parameter group family matching the PostgreSQL major version."
   type        = string
 }
 
@@ -205,18 +215,8 @@ variable "ecs_cluster_name" {
   type        = string
 }
 
-variable "ecs_migration_role_name" {
-  description = "Name of the ECS Migration task IAM role created in bootstrap."
-  type        = string
-}
-
-variable "publish_images_script_path" {
-  description = "Absolute path to infrastructure/script/publish-ecr-images.mjs."
-  type        = string
-}
-
-variable "release_sha" {
-  description = "40-character lowercase Git commit SHA used to tag and resolve immutable release images."
+variable "ecs_capacity_provider" {
+  description = "Capacity provider associated with the ECS cluster and used by the API service."
   type        = string
 }
 
@@ -225,7 +225,23 @@ variable "ecs_migration_task_family" {
   type        = string
 }
 
+variable "ecs_log_group_prefix" {
+  description = "A project-scoped CloudWatch name prefix for ECS log groups."
+  type        = string
+}
+
 variable "otel_service_name" {
   description = "Service name used as OTEL_SERVICE_NAME for Fluent Bit log labels."
+  type        = string
+}
+
+# Container Images
+variable "publish_images_script_path" {
+  description = "Absolute path to the ECR image publisher."
+  type        = string
+}
+
+variable "release_sha" {
+  description = "40-character lowercase Git commit SHA used to tag and resolve immutable release images."
   type        = string
 }

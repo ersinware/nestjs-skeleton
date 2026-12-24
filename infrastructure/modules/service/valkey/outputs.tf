@@ -1,3 +1,4 @@
+# Stores
 output "stores" {
   description = "Map of Valkey store primary endpoints consumed by the ECS API task."
   value = {

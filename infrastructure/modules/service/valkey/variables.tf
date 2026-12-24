@@ -1,36 +1,26 @@
 # Core
-variable "project" {
-  description = "Project identifier used in resource naming."
+variable "name_prefix" {
+  description = "A project and environment prefix for AWS resource names."
   type        = string
 
   validation {
-    condition     = length(trimspace(var.project)) > 0
-    error_message = "project must be a non-empty string."
-  }
-}
-
-variable "environment" {
-  description = "Target deployment environment name."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.environment)) > 0
-    error_message = "environment must be a non-empty string."
+    condition     = can(regex("^[a-z0-9][a-z0-9-]*[a-z0-9]$", var.name_prefix))
+    error_message = "name_prefix must contain lowercase letters, digits or internal hyphens."
   }
 }
 
 # Network
 variable "subnet_ids" {
-  description = "Three distinct isolated data subnet IDs across Availability Zones for the ElastiCache subnet group."
+  description = "Distinct isolated data subnet IDs across Availability Zones for the ElastiCache subnet group."
   type        = list(string)
 
   validation {
     condition = (
-      length(var.subnet_ids) == 3 &&
-      length(distinct(var.subnet_ids)) == 3 &&
+      length(var.subnet_ids) > 0 &&
+      length(distinct(var.subnet_ids)) == length(var.subnet_ids) &&
       alltrue([for id in var.subnet_ids : can(regex("^subnet-[0-9a-f]+$", id))])
     )
-    error_message = "subnet_ids must contain exactly three distinct valid AWS subnet IDs."
+    error_message = "subnet_ids must contain distinct valid AWS subnet IDs."
   }
 }
 
@@ -52,16 +42,6 @@ variable "engine_version" {
   validation {
     condition     = can(regex("^[0-9]+\\.[0-9]+(\\.[0-9]+)?$", var.engine_version))
     error_message = "engine_version must be a valid major.minor or major.minor.patch Valkey version (e.g., 9.1)."
-  }
-}
-
-variable "parameter_group_family" {
-  description = "ElastiCache parameter group family matching the Valkey major version."
-  type        = string
-
-  validation {
-    condition     = can(regex("^valkey[0-9]+$", var.parameter_group_family))
-    error_message = "parameter_group_family must match valkey<major> (e.g., valkey9)."
   }
 }
 
@@ -104,15 +84,8 @@ variable "stores" {
   }
 
   validation {
-    condition = (
-      length(distinct([for store in values(var.stores) : store.id_suffix])) == length(var.stores) &&
-      alltrue([
-        for store in values(var.stores) :
-        length("${var.project}-${var.environment}-${store.id_suffix}") <= 40 &&
-        can(regex("^[a-z]([a-z0-9]|-[a-z0-9])+$", "${var.project}-${var.environment}-${store.id_suffix}"))
-      ])
-    )
-    error_message = "Each store's replication group ID (<project>-<environment>-<id_suffix>) must be unique, at most 40 characters, start with a lowercase letter, contain only lowercase alphanumeric characters or single hyphens, and not end with a hyphen."
+    condition     = length(distinct([for store in values(var.stores) : store.id_suffix])) == length(var.stores)
+    error_message = "Each store must have a unique id_suffix."
   }
 
   validation {

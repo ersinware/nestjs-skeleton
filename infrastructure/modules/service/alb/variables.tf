@@ -1,21 +1,11 @@
 # Core
-variable "project" {
-  description = "Project identifier used in load balancer and target group naming."
+variable "name_prefix" {
+  description = "A project and environment prefix for AWS resource names."
   type        = string
 
   validation {
-    condition     = length(trimspace(var.project)) > 0
-    error_message = "project must be a non-empty string."
-  }
-}
-
-variable "environment" {
-  description = "Target deployment environment name."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.environment)) > 0
-    error_message = "environment must be a non-empty string."
+    condition     = can(regex("^[a-z0-9][a-z0-9-]*[a-z0-9]$", var.name_prefix))
+    error_message = "name_prefix must contain lowercase letters, digits or internal hyphens."
   }
 }
 
@@ -31,16 +21,16 @@ variable "vpc_id" {
 }
 
 variable "subnet_ids" {
-  description = "Three private ALB subnet IDs across distinct Availability Zones."
+  description = "Private ALB subnet IDs across distinct Availability Zones."
   type        = list(string)
 
   validation {
     condition = (
-      length(var.subnet_ids) == 3 &&
-      length(distinct(var.subnet_ids)) == 3 &&
+      length(var.subnet_ids) > 0 &&
+      length(distinct(var.subnet_ids)) == length(var.subnet_ids) &&
       alltrue([for id in var.subnet_ids : can(regex("^subnet-[0-9a-f]+$", id))])
     )
-    error_message = "subnet_ids must contain 3 distinct valid AWS subnet IDs."
+    error_message = "subnet_ids must contain distinct valid AWS subnet IDs."
   }
 }
 
@@ -65,6 +55,16 @@ variable "certificate_arn" {
   }
 }
 
+variable "alb_https_port" {
+  description = "An integer HTTPS listener port between 1 and 65535."
+  type        = number
+
+  validation {
+    condition     = var.alb_https_port >= 1 && var.alb_https_port <= 65535 && floor(var.alb_https_port) == var.alb_https_port
+    error_message = "alb_https_port must be an integer HTTPS listener port between 1 and 65535."
+  }
+}
+
 # Target Group
 variable "app_port" {
   description = "TCP port on which ECS API containers receive traffic from the Internal ALB."
@@ -73,5 +73,15 @@ variable "app_port" {
   validation {
     condition     = var.app_port >= 1 && var.app_port <= 65535 && floor(var.app_port) == var.app_port
     error_message = "app_port must be an integer between 1 and 65535."
+  }
+}
+
+variable "liveness_path" {
+  description = "An absolute HTTP path for the API liveness probe."
+  type        = string
+
+  validation {
+    condition     = can(regex("^/[a-zA-Z0-9_./-]+$", var.liveness_path))
+    error_message = "liveness_path must be an absolute HTTP path for the API liveness probe."
   }
 }

@@ -1,3 +1,7 @@
+locals {
+  asset_objects_arn = "${aws_s3_bucket.assets.arn}/*"
+}
+
 # ECS Runtime Role Asset Bucket Policy (scoped to this bucket and actual app storage operations)
 data "aws_iam_policy_document" "ecs_runtime_s3_permissions_policy" {
   statement {
@@ -9,7 +13,7 @@ data "aws_iam_policy_document" "ecs_runtime_s3_permissions_policy" {
     ]
     resources = [
       aws_s3_bucket.assets.arn,
-      "${aws_s3_bucket.assets.arn}/*",
+      local.asset_objects_arn,
     ]
   }
 
@@ -22,13 +26,13 @@ data "aws_iam_policy_document" "ecs_runtime_s3_permissions_policy" {
       "s3:AbortMultipartUpload",
     ]
     resources = [
-      "${aws_s3_bucket.assets.arn}/*",
+      local.asset_objects_arn,
     ]
   }
 }
 
 resource "aws_iam_role_policy" "ecs_runtime_s3_permissions" {
-  name   = "${local.name_prefix}-ecs-runtime-s3"
+  name   = "${var.name_prefix}-ecs-runtime-s3"
   role   = var.ecs_runtime_role_name
   policy = data.aws_iam_policy_document.ecs_runtime_s3_permissions_policy.json
 }

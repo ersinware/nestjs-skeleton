@@ -1,6 +1,6 @@
 # Private S3 Standard Asset Bucket
 resource "aws_s3_bucket" "assets" {
-  bucket        = "${local.name_prefix}-assets-${var.account}"
+  bucket        = var.bucket_name
   force_destroy = false
 }
 

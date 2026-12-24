@@ -1,3 +1,3 @@
 locals {
-  name_prefix = "${var.project}-${var.environment}"
+  api_container_name = "api"
 }

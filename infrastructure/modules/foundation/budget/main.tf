@@ -1,10 +1,6 @@
-locals {
-  name_prefix = "${var.project}-${var.environment}"
-}
-
 # Monthly AWS Cost Budget
 resource "aws_budgets_budget" "monthly" {
-  name         = "${local.name_prefix}-monthly-budget"
+  name         = "${var.name_prefix}-monthly-budget"
   budget_type  = "COST"
   limit_amount = tostring(var.monthly_budget_limit_usd)
   limit_unit   = "USD"
@@ -45,13 +41,13 @@ resource "aws_budgets_budget" "monthly" {
 
 # AWS Cost Anomaly Detection
 resource "aws_ce_anomaly_monitor" "services" {
-  name              = "${local.name_prefix}-service-anomaly-monitor"
+  name              = "${var.name_prefix}-service-anomaly-monitor"
   monitor_type      = "DIMENSIONAL"
   monitor_dimension = "SERVICE"
 }
 
 resource "aws_ce_anomaly_subscription" "alerts" {
-  name             = "${local.name_prefix}-service-anomaly-alerts"
+  name             = "${var.name_prefix}-service-anomaly-alerts"
   frequency        = "DAILY"
   monitor_arn_list = [aws_ce_anomaly_monitor.services.arn]
 
