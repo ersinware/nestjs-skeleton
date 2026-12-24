@@ -427,16 +427,36 @@ data "aws_iam_policy_document" "github_deployment_permissions_policy" {
   }
 
   statement {
-    sid    = "ECSInspectMigrationAndTasks"
-    effect = "Allow"
-    actions = [
-      "ecs:DescribeTasks",
-      "ecs:ListTasks",
-    ]
-    resources = [
-      local.ecs_cluster_arn,
-      "arn:aws:ecs:${var.aws_region}:${var.account}:task/${var.ecs_cluster_name}/*",
-    ]
+    sid       = "ECSTagMigrationTaskOnRun"
+    effect    = "Allow"
+    actions   = ["ecs:TagResource"]
+    resources = ["arn:aws:ecs:${var.aws_region}:${var.account}:task/${var.ecs_cluster_name}/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ecs:CreateAction"
+      values   = ["RunTask"]
+    }
+  }
+
+  statement {
+    sid       = "ECSListClusterTasks"
+    effect    = "Allow"
+    actions   = ["ecs:ListTasks"]
+    resources = ["*"]
+
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [local.ecs_cluster_arn]
+    }
+  }
+
+  statement {
+    sid       = "ECSInspectMigrationTasks"
+    effect    = "Allow"
+    actions   = ["ecs:DescribeTasks"]
+    resources = ["arn:aws:ecs:${var.aws_region}:${var.account}:task/${var.ecs_cluster_name}/*"]
   }
 
   statement {
@@ -483,7 +503,7 @@ data "aws_iam_policy_document" "github_deployment_permissions_policy" {
     sid       = "ELBv2ReadTargetHealth"
     effect    = "Allow"
     actions   = ["elasticloadbalancing:DescribeTargetHealth"]
-    resources = [local.alb_target_group_arn_pattern]
+    resources = ["*"]
   }
 
   statement {
