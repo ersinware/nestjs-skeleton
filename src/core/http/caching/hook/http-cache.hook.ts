@@ -4,7 +4,7 @@
  */
 
 import type { onSendHookHandler } from 'fastify';
-import { HEADER_CACHE_CONTROL, HttpCachePolicy } from 'src/core/http/caching/http-cache-policy.enum';
+import { CACHE_CONTROL_NO_STORE, HEADER_CACHE_CONTROL } from 'src/core/http/caching/http-cache-policy';
 import { isSafeMethod } from 'src/core/http/caching/safe-method.util';
 import type { IHashingPort } from 'src/core/security/hashing';
 
@@ -41,13 +41,13 @@ const HEADER_IF_NONE_MATCH = 'if-none-match';
 export function createHttpCacheHook(hashingPort: IHashingPort): onSendHookHandler {
     return (request, reply, payload, done) => {
         if (reply.statusCode >= 400 || !reply.hasHeader(HEADER_CACHE_CONTROL)) {
-            reply.header(HEADER_CACHE_CONTROL, HttpCachePolicy.NO_STORE);
+            reply.header(HEADER_CACHE_CONTROL, CACHE_CONTROL_NO_STORE);
         }
 
         if (!(
             isSafeMethod(request.method) &&
             reply.statusCode === 200 &&
-            reply.getHeader(HEADER_CACHE_CONTROL) !== HttpCachePolicy.NO_STORE &&
+            reply.getHeader(HEADER_CACHE_CONTROL) !== CACHE_CONTROL_NO_STORE &&
             (typeof payload === 'string' || Buffer.isBuffer(payload))
         )) {
             done();

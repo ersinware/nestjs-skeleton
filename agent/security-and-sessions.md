@@ -29,7 +29,7 @@
 - Administrative hierarchy is an additional domain restriction, never a substitute for the operation permission required by the endpoint.
 - An admin cannot administer itself; the root account cannot be administered; permission managers can be administered only by root. Only root may appoint or dismiss permission managers, and root authority cannot be granted through the normal API.
 - Exactly one root account may exist. Root provisioning or transfer occurs outside ordinary administrative mutations and must preserve permission, session, and audit invariants atomically.
-- Every API instance requires the same valid `INITIAL_ROOT_EMAIL`. Startup provisioning is insert-only and treats an existing address or root conflict as a no-op; only startup provisioning may assign initial root permissions, and login requires completed activation.
+- Every API instance requires the same valid `INITIAL_ROOT_EMAIL` and `INITIAL_ROOT_NAME`. Startup provisioning is insert-only and treats an existing address or root conflict as a no-op; only startup provisioning may assign initial root permissions, and login requires completed activation.
 - Permission replacement is a full-set operation. An unchanged set is a no-op; a real change retires access tokens but does not revoke refresh credentials.
 - Pending admins follow the same administration hierarchy as active admins. Self-service account mutations require completed activation.
 
@@ -59,3 +59,9 @@
 - Rate-limit storage is required distributed security state. Do not retry an ambiguous counter mutation, use process-local fallback, or fail open when storage is unavailable.
 - A budget rejection returns 429 with `Retry-After`; recognized required-storage unavailability or timeout returns 503. Other failures preserve their normal exception semantics.
 - Do not run incompatible rate-limit mappings concurrently during rollout; code and policy changes that alter shared counter semantics must be deployed coherently.
+
+## Cloud & CI Identity
+
+- Use temporary credentials only (IAM Identity Center/SSO for operators, GitHub OIDC scoped to repository and deployment environment for CI/CD); do not create IAM users or static access keys.
+- Keep IAM roles separated by responsibility rather than sharing roles across CI, Terraform, ECS, or operator tasks; limit CD Terraform access to the `service` state (`bootstrap` and `foundation` are operator-only). Scope `iam:PassRole` to explicit target role ARNs with `iam:PassedToService`, constrain service trust policies with `aws:SourceAccount`, and constrain cross-account trust policies with `sts:ExternalId`.
+- Store runtime secrets in SSM Standard Parameter Store (`SecureString` with AWS-managed `aws/ssm`; no Secrets Manager or custom KMS keys) outside Terraform state and saved plans—never create secret-bearing Terraform resources (`aws_ssm_parameter`, `random_password`) or overwrite existing secrets; consume them via ephemeral/write-only references (`ephemeral.aws_ssm_parameter`, `*_wo`) where Terraform needs a value. Scope SSM read policies to explicit parameter ARNs without wildcards, and keep separate ECS execution roles per task class so migration, API, and operator roles cannot read each other's credentials.

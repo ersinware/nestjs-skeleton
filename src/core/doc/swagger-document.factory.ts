@@ -8,7 +8,7 @@
 import { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
 import { ACTIVE_VERSIONS, APIVersion } from 'src/core/config';
-import { DOC_CONTACT, DOC_LICENSE, DOC_SERVERS, VERSION_CONFIG } from 'src/core/doc/doc.config';
+import { DOC_CONTACT, DOC_LICENSE, VERSION_CONFIG, type DocServer } from 'src/core/doc/doc.config';
 import { ResponsePaginationDto } from 'src/core/http';
 
 /**
@@ -16,10 +16,15 @@ import { ResponsePaginationDto } from 'src/core/http';
  *
  * @param app The NestJS application instance.
  * @param version The targeted API version.
+ * @param servers OpenAPI server entries to publish on the document.
  * @returns The processed OpenAPI document.
  */
-export function createSwaggerDocument(app: INestApplication, version: APIVersion): OpenAPIObject {
-    const document = SwaggerModule.createDocument(app, createSwaggerBuilder(version).build(), {
+export function createSwaggerDocument(
+    app: INestApplication,
+    version: APIVersion,
+    servers: readonly DocServer[],
+): OpenAPIObject {
+    const document = SwaggerModule.createDocument(app, createSwaggerBuilder(version, servers).build(), {
         // Makes the base pagination schema available for DTO-based assertions.
         extraModels: [ResponsePaginationDto],
         ignoreGlobalPrefix: false,
@@ -54,9 +59,10 @@ export function createSwaggerDocument(app: INestApplication, version: APIVersion
  * Creates a DocumentBuilder pre-populated with the version's metadata from the doc config.
  *
  * @param version The targeted API version.
+ * @param servers OpenAPI server entries to publish on the document.
  * @returns The configured builder.
  */
-function createSwaggerBuilder(version: APIVersion): DocumentBuilder {
+function createSwaggerBuilder(version: APIVersion, servers: readonly DocServer[]): DocumentBuilder {
     const config = VERSION_CONFIG[version],
         builder = new DocumentBuilder()
             .setTitle(config.title)
@@ -66,7 +72,7 @@ function createSwaggerBuilder(version: APIVersion): DocumentBuilder {
             .setLicense(DOC_LICENSE.name, DOC_LICENSE.url)
             .addBearerAuth();
 
-    DOC_SERVERS.forEach(({ url, description }) => {
+    servers.forEach(({ url, description }) => {
         builder.addServer(url, description);
     });
 

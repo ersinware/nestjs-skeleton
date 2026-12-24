@@ -27,6 +27,11 @@ describe('createSwaggerDocument', () => {
     type JsonSchema = NonNullable<NonNullable<OpenAPIObject['components']>['schemas']>[string];
 
     /**
+     * Public API server passed to the document factory.
+     */
+    const server = { url: 'https://api.example.test', description: 'Public API.' } as const;
+
+    /**
      * Replaces the route scan while letting the factory build and transform the document.
      */
     let scan: MockInstance<typeof SwaggerModule.createDocument>;
@@ -42,7 +47,7 @@ describe('createSwaggerDocument', () => {
         scan.mockImplementationOnce((_, config) => ({ ...config, paths, ...extras }));
 
         // Only Swagger's scanner uses the Nest application.
-        return createSwaggerDocument({} as INestApplication, VERSION_1);
+        return createSwaggerDocument({} as INestApplication, VERSION_1, [server]);
     }
 
     /**
@@ -75,13 +80,26 @@ describe('createSwaggerDocument', () => {
     });
 
     describe('document generation', () => {
-        it('documents the API version and preserves versioned and version-neutral routes with their global prefix', () => {
+        it('documents the API version and server and preserves routes with their global prefix', () => {
             const document = generateDocument({ '/api/v1/profiles': {}, '/api/health/live': {} });
 
             expect(document.info).toMatchObject({ version: '1.0.0' });
+            expect(document.servers).toEqual([server]);
             expect(document.components?.securitySchemes?.['bearer']).toMatchObject({ type: 'http', scheme: 'bearer' });
             expect(Object.keys(document.paths)).toStrictEqual(['/api/v1/profiles', '/api/health/live']);
             expect(scan.mock.lastCall?.[2]?.ignoreGlobalPrefix).toBe(false);
+        });
+
+        it('publishes multiple supplied servers in order', () => {
+            scan.mockImplementationOnce((_, config) => ({ ...config, paths: {} }));
+
+            const servers = [
+                { url: 'https://api.example.test', description: 'Primary API.' },
+                { url: 'https://staging-api.example.test', description: 'Staging API.' },
+            ] as const;
+
+            // Only Swagger's scanner uses the Nest application.
+            expect(createSwaggerDocument({} as INestApplication, VERSION_1, servers).servers).toEqual([...servers]);
         });
 
         it('builds a stable operation ID from the controller and handler names', () => {

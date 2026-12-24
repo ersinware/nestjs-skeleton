@@ -45,7 +45,11 @@ describe('EmailerAdapter', () => {
         fetchMock = vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(Response.json({ id: 'email-id' })));
         vi.stubGlobal('fetch', fetchMock);
         adapter = new EmailerAdapter(
-            new ConfigService({ [ENV.EMAIL_API_KEY]: 're_test_key', [ENV.EMAIL_FROM_ADDRESS]: 'sender@example.com' }),
+            new ConfigService({
+                [ENV.EMAIL_API_KEY]: 're_test_key',
+                [ENV.EMAIL_FROM_NAME]: 'Account Support',
+                [ENV.EMAIL_FROM_ADDRESS]: 'sender@example.com',
+            }),
         );
     });
 
@@ -77,7 +81,12 @@ describe('EmailerAdapter', () => {
                     method: 'POST',
                     authorization: 'Bearer re_test_key',
                     key: expectedKey,
-                    body: { from: 'sender@example.com', to: payload.to, subject: payload.subject, html: payload.body },
+                    body: {
+                        from: 'Account Support <sender@example.com>',
+                        to: payload.to,
+                        subject: payload.subject,
+                        html: payload.body,
+                    },
                 } as const;
 
             expect(requests).toStrictEqual([expectedRequest, expectedRequest]);

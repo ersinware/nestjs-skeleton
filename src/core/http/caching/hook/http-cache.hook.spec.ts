@@ -6,7 +6,11 @@
 import { HttpStatus } from '@nestjs/common';
 import type { onSendHookHandler } from 'fastify';
 import { createHttpCacheHook } from 'src/core/http/caching/hook/http-cache.hook';
-import { HttpCachePolicy } from 'src/core/http/caching/http-cache-policy.enum';
+import {
+    CACHE_CONTROL_NO_STORE,
+    HttpCachePolicy,
+    STATIC_CACHE_CONTROL_HEADERS,
+} from 'src/core/http/caching/http-cache-policy';
 import type { IHashingPort } from 'src/core/security/hashing';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
@@ -18,7 +22,19 @@ describe('createHttpCacheHook', () => {
         /**
          * Weak validator for the test digest.
          */
-        etag = `W/"${digest}"`;
+        etag = `W/"${digest}"`,
+        /**
+         * Private revalidating `Cache-Control` header value.
+         */
+        privateRevalidateHeader = STATIC_CACHE_CONTROL_HEADERS[HttpCachePolicy.PRIVATE_REVALIDATE],
+        /**
+         * Public revalidating `Cache-Control` header value.
+         */
+        publicRevalidateHeader = STATIC_CACHE_CONTROL_HEADERS[HttpCachePolicy.PUBLIC_REVALIDATE],
+        /**
+         * Public fresh `Cache-Control` header value for a 60-second lifetime.
+         */
+        publicFreshHeader = 'public, max-age=60, s-maxage=60';
 
     let /**
          * Captures the bytes and purpose passed to the hashing port.
@@ -52,7 +68,7 @@ describe('createHttpCacheHook', () => {
     }: {
         readonly method?: string;
         readonly statusCode?: number;
-        readonly policy?: HttpCachePolicy;
+        readonly policy?: string;
         readonly payload?: unknown;
         readonly ifNoneMatch?: string;
     }): { readonly statusCode: number; readonly headers: ReadonlyMap<string, string> } {
@@ -69,10 +85,12 @@ describe('createHttpCacheHook', () => {
                 },
                 code: (status: number) => {
                     reply.statusCode = status;
+
                     return reply;
                 },
                 removeHeader: (name: string) => {
                     headers.delete(name);
+
                     return reply;
                 },
             };
@@ -106,24 +124,25 @@ describe('createHttpCacheHook', () => {
 
     it.each([
         { statusCode: HttpStatus.OK },
-        { statusCode: HttpStatus.FORBIDDEN, policy: HttpCachePolicy.PRIVATE_REVALIDATE },
-        { statusCode: HttpStatus.INTERNAL_SERVER_ERROR, policy: HttpCachePolicy.PUBLIC_REVALIDATE },
+        { statusCode: HttpStatus.FORBIDDEN, policy: privateRevalidateHeader },
+        { statusCode: HttpStatus.INTERNAL_SERVER_ERROR, policy: publicRevalidateHeader },
+        { statusCode: HttpStatus.INTERNAL_SERVER_ERROR, policy: publicFreshHeader },
     ])('uses no-store when no policy applies to the response (%j)', (options) => {
         const { headers, statusCode } = runHook({ ...options, ifNoneMatch: '*' });
 
         expect(statusCode).toBe(options.statusCode);
-        expect(headers.get('cache-control')).toBe('no-store');
+        expect(headers.get('cache-control')).toBe(CACHE_CONTROL_NO_STORE);
         expect(headers.has('etag')).toBe(false);
         expect(hmacSha256).not.toHaveBeenCalled();
         expect(done).toHaveBeenCalledExactlyOnceWith();
     });
 
     it.each([
-        { method: 'POST', policy: HttpCachePolicy.PRIVATE_REVALIDATE },
-        { statusCode: HttpStatus.NO_CONTENT, policy: HttpCachePolicy.PRIVATE_REVALIDATE },
-        { policy: HttpCachePolicy.NO_STORE },
-        { payload: null, policy: HttpCachePolicy.PRIVATE_REVALIDATE },
-        { payload: { data: 1 }, policy: HttpCachePolicy.PRIVATE_REVALIDATE },
+        { method: 'POST', policy: privateRevalidateHeader },
+        { statusCode: HttpStatus.NO_CONTENT, policy: privateRevalidateHeader },
+        { policy: CACHE_CONTROL_NO_STORE },
+        { payload: null, policy: privateRevalidateHeader },
+        { payload: { data: 1 }, policy: privateRevalidateHeader },
     ])('skips validation for an ineligible response (%j)', (options) => {
         const { headers } = runHook({ ...options, ifNoneMatch: '*' });
 
@@ -134,8 +153,9 @@ describe('createHttpCacheHook', () => {
     });
 
     it.each([
-        ['GET', '{"data":1}', HttpCachePolicy.PRIVATE_REVALIDATE],
-        ['HEAD', Buffer.from('{"data":1}'), HttpCachePolicy.PUBLIC_REVALIDATE],
+        ['GET', '{"data":1}', privateRevalidateHeader],
+        ['HEAD', Buffer.from('{"data":1}'), publicRevalidateHeader],
+        ['GET', '{"data":1}', publicFreshHeader],
     ] as const)('validates the serialized %s response', (method, payload, policy) => {
         const { headers, statusCode } = runHook({ method, payload, policy, ifNoneMatch: 'W/"different"' });
 
@@ -149,7 +169,7 @@ describe('createHttpCacheHook', () => {
     it.each([' * ', etag, `"${digest}"`, `W/"different", "${digest}" `])(
         'switches to a bodyless 304 when the client validator matches (%s)',
         (ifNoneMatch) => {
-            const { headers, statusCode } = runHook({ policy: HttpCachePolicy.PRIVATE_REVALIDATE, ifNoneMatch });
+            const { headers, statusCode } = runHook({ policy: privateRevalidateHeader, ifNoneMatch });
 
             expect(statusCode).toBe(HttpStatus.NOT_MODIFIED);
             expect(headers.get('cache-control')).toBe('private, no-cache');
@@ -160,10 +180,21 @@ describe('createHttpCacheHook', () => {
         },
     );
 
+    it('preserves a PUBLIC_FRESH cache header on a bodyless 304 response', () => {
+        const { headers, statusCode } = runHook({ policy: publicFreshHeader, ifNoneMatch: etag });
+
+        expect(statusCode).toBe(HttpStatus.NOT_MODIFIED);
+        expect(headers.get('cache-control')).toBe(publicFreshHeader);
+        expect(headers.get('etag')).toBe(etag);
+        expect(headers.has('content-type')).toBe(false);
+        expect(headers.has('content-length')).toBe(false);
+        expect(done).toHaveBeenCalledExactlyOnceWith(null, null);
+    });
+
     it('leaves the payload with Fastify when a HEAD validator matches', () => {
         const { headers, statusCode } = runHook({
             method: 'HEAD',
-            policy: HttpCachePolicy.PRIVATE_REVALIDATE,
+            policy: privateRevalidateHeader,
             ifNoneMatch: etag,
         });
 
@@ -173,7 +204,7 @@ describe('createHttpCacheHook', () => {
     });
 
     it('sends the representation when the client has no validator', () => {
-        const { headers, statusCode } = runHook({ policy: HttpCachePolicy.PRIVATE_REVALIDATE });
+        const { headers, statusCode } = runHook({ policy: privateRevalidateHeader });
 
         expect(statusCode).toBe(HttpStatus.OK);
         expect(headers.get('etag')).toBe(etag);

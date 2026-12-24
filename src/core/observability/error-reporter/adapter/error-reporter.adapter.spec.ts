@@ -61,7 +61,8 @@ describe('ErrorReporterAdapter', () => {
         expect(logError.mock.calls).toStrictEqual([[{ ...reportContext, message: error.message, error }]]);
     });
 
-    it.each([
+    it.each<{ readonly thrownValue: unknown; readonly message: string }>([
+        { thrownValue: { message: 'Worker failed.', detail: 'private' }, message: 'Worker failed.' },
         { thrownValue: 'Job failed.', message: 'Job failed.' },
         {
             thrownValue: {

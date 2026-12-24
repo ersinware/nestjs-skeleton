@@ -1,0 +1,21 @@
+locals {
+  # Storage
+  asset_cors_allowed_origins = ["https://app.example.com"]
+
+  # Certificates & CDN
+  cloudflare_zone_id = "00000000000000000000000000000000"
+  api_domain         = "api.example.com"
+  assets_domain      = "assets.example.com"
+
+  # API
+  api_env = {
+    ADMIN_INVITE_URL        = "https://app.example.com/admin/activate"
+    INITIAL_ROOT_EMAIL      = "root@example.com"
+    INITIAL_ROOT_NAME       = "Root"
+    USER_ACTIVATION_URL     = "https://app.example.com/user/activate"
+    ADMIN_EMAIL_CONFIRM_URL = "https://app.example.com/admin/email/confirm"
+    USER_EMAIL_CONFIRM_URL  = "https://app.example.com/user/email/confirm"
+    EMAIL_FROM_NAME         = "Example App"
+    EMAIL_FROM_ADDRESS      = "noreply@example.com"
+  }
+}

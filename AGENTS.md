@@ -14,15 +14,17 @@ Production-ready NestJS reference skeleton: strict DDD, Hexagonal Architecture, 
 
 ## Critical Note — Updating the Guides
 
-When a new feature, rule, or engineering approach is introduced, evaluate whether `AGENTS.md` or the relevant `agent/*.md` guide must be updated.
+When introducing a feature, rule, or engineering decision, evaluate whether `AGENTS.md` or the relevant `agent/*.md` guide needs an update.
 
 Use this test:
 
 > **Would not knowing this make a future human or AI agent meaningfully more likely to make the wrong engineering decision?**
 
-If yes, document it.
+If yes, document it; otherwise omit it.
 
-Keep recurring engineering rules, invariants, and project-specific architecture, security, reliability, or scalability decisions that must guide future changes. Keep each rule in its owning guide, avoid duplication, and keep the guidance concise. Do not add code-obvious facts, implementation narration, history/progress notes, or technical details that do not affect future decisions; leave tool-specific implementation details such as ESLint mechanics in configuration comments.
+- **Include:** Recurring engineering rules, security/design invariants, intentional constraints or prohibitions (what must not be added or bypassed), and contracts not yet obvious from existing code.
+- **Omit:** Already-configured settings, directory layouts, or resource inventories readable from existing files; implementation narration; one-off setup procedures; history/progress notes; and tool mechanics better kept in configuration comments.
+- Keep each rule concise, in its owning guide, and free of duplication.
 
 ## Reading the Guide
 
@@ -30,17 +32,17 @@ Keep recurring engineering rules, invariants, and project-specific architecture,
 
 Before changing or reviewing an area, read every applicable topic guide below. Follow relevant cross-references and expand the selection as affected behavior becomes clear. For repository-wide reviews or guide reorganization, read all topic guides.
 
-| Area                                                                                                                     | Required guide                                                     |
-| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| Source/test architecture, boundaries, imports, placement, DI, CQRS, object-storage ownership                             | [Architecture](agent/architecture.md)                              |
-| Code style, naming, JSDoc, types, environment/configuration, route constants                                             | [Coding Conventions](agent/coding-conventions.md)                  |
-| Aggregates, persistence, transactions, schemas, concurrency, caching, object-storage identity/lifecycle                  | [Data & State](agent/data-and-state.md)                            |
-| Jobs, queues, cross-context mutations, reconciliation, cache invalidation                                                | [Jobs & Messaging](agent/jobs-and-messaging.md)                    |
-| Authentication, authorization, administration, credentials, sessions, rate limiting, email HTML, protected-object access | [Security & Sessions](agent/security-and-sessions.md)              |
-| Refusals, exceptions, dependency failures, error mapping                                                                 | [Exceptions](agent/exceptions.md)                                  |
-| Endpoints, controllers, DTOs, validation, responses, Swagger, HTTP caching, BFF, health                                  | [HTTP](agent/http.md)                                              |
-| Logs, tracing, metrics, audit, telemetry, outages, health checks                                                         | [Observability](agent/observability.md)                            |
-| Test code, fixtures, configuration, support, verification                                                                | [Testing](agent/testing.md) and guides for the behavior under test |
+| Area                                                                                                                                        | Required guide                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Source/test architecture, boundaries, imports, placement, DI, CQRS, object-storage ownership, cloud infrastructure                          | [Architecture](agent/architecture.md)                              |
+| Code style, naming, JSDoc, types, environment/configuration, route constants, Terraform/Terragrunt conventions                              | [Coding Conventions](agent/coding-conventions.md)                  |
+| Aggregates, persistence, transactions, schemas, concurrency, caching, object-storage identity/lifecycle                                     | [Data & State](agent/data-and-state.md)                            |
+| Jobs, queues, cross-context mutations, reconciliation, cache invalidation                                                                   | [Jobs & Messaging](agent/jobs-and-messaging.md)                    |
+| Authentication, authorization, administration, credentials, sessions, rate limiting, email HTML, protected-object access, cloud/CI identity | [Security & Sessions](agent/security-and-sessions.md)              |
+| Refusals, exceptions, dependency failures, error mapping                                                                                    | [Exceptions](agent/exceptions.md)                                  |
+| Endpoints, controllers, DTOs, validation, responses, Swagger, HTTP caching, BFF, health                                                     | [HTTP](agent/http.md)                                              |
+| Logs, tracing, metrics, audit, telemetry, outages, health checks                                                                            | [Observability](agent/observability.md)                            |
+| Test code, fixtures, configuration, support, verification, CI workflows                                                                     | [Testing](agent/testing.md) and guides for the behavior under test |
 
 For mutation evidence and durable delivery, read both [Jobs & Messaging](agent/jobs-and-messaging.md) and [Audit](agent/observability.md#audit). For health or dependency availability, read [Health Probes](agent/http.md#health-probes), [Dependency Outages](agent/observability.md#dependency-outages), and relevant data/session failure rules.
 
@@ -50,4 +52,4 @@ Use Conventional Commits: `<type>(<scope>): <summary>`; add an optional body and
 
 ## Reference Stack
 
-NestJS (SWC, Fastify); PostgreSQL (Drizzle, pg-boss); Redis; Vitest. Verify specific packages, tooling, and versions against `package.json` and configuration rather than treating this list as exhaustive.
+NestJS (SWC, Fastify); PostgreSQL (Drizzle, pg-boss); Redis; Vitest; Terraform & Terragrunt (AWS). Verify specific packages, tooling, and versions against `package.json` and configuration rather than treating this list as exhaustive.

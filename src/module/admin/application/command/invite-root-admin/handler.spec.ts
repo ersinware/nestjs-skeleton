@@ -58,7 +58,11 @@ describe('InviteRootAdminCommandHandler', () => {
             transaction,
             { load: vi.fn<IAdminWriterPort['load']>(), save },
             { record },
-            new ConfigService({ [ENV.NODE_ENV]: environment, [ENV.INITIAL_ROOT_EMAIL]: email }),
+            new ConfigService({
+                [ENV.NODE_ENV]: environment,
+                [ENV.INITIAL_ROOT_EMAIL]: email,
+                [ENV.INITIAL_ROOT_NAME]: 'İpek Kaya',
+            }),
         );
     }
 
@@ -99,7 +103,7 @@ describe('InviteRootAdminCommandHandler', () => {
                 const [admin] = save.mock.calls[0]!;
 
                 expect(admin.id).toBe('01960000-0000-7000-8000-000000000001');
-                expect(admin.name).toBe('Root');
+                expect(admin.name).toBe('İpek Kaya');
                 expect(admin.email).toBe(email);
                 expect(admin.toSnapshot().password).toBeNull();
                 expect(admin.permissions).toEqual(getHoldablePermissions(PrincipalType.ADMIN));

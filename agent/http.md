@@ -21,7 +21,10 @@
 ## HTTP Caching
 
 - Every GET/HEAD handler declares its cache policy at method level. Do not place cache-policy metadata on controller classes or non-GET/HEAD methods. Other methods and error responses are `no-store`.
-- Identity-scoped or audited responses must revalidate before reuse. Shared caching is only for identity-free, shareable data; freshness that can bypass the server requires an explicit decision and must not be used where guards or audit must run on every access.
+- Identity-scoped reads use `PRIVATE_REVALIDATE`; health probes and live/sensitive reads use `NO_STORE`.
+- Shared caching is origin-driven (`Cache-Control`), keyed only by URL path and query string, and allowed only on `@Public`, identity-free GET/HEAD reads:
+    - `PUBLIC_REVALIDATE`: shared caches store the representation but revalidate with the application on every request, so guards, rate limiting, and `@Audited` still run.
+    - `PUBLIC_FRESH`: browsers and CDN serve fresh responses without reaching the application. Use only on `@Public`, non-`@Audited`, strictly identity-free reads that do not rely on in-app rate limiting or live state, tolerate bounded staleness, and do not vary on request headers (e.g., pass locale via path or query string, not `Accept-Language`).
 - ETags validate the serialized representation and may save response transfer, but they do not skip handler execution, authorization, audit, or application reads. Do not treat HTTP validation as application caching.
 - `204`, `304`, and payloadless `202` responses remain bodyless.
 

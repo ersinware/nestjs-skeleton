@@ -477,6 +477,11 @@ describe('Admin HTTP mutations', () => {
 
         describe('Initial root provisioning', () => {
             /**
+             * Exercises Unicode persistence and HTML escaping in the invitation.
+             */
+            const rootName = "İpek O'Neil";
+
+            /**
              * Enables provisioning for a scenario instance using disposable test configuration.
              *
              * @param email Address supplied to the provisioning handler
@@ -489,6 +494,7 @@ describe('Admin HTTP mutations', () => {
                         ...validateConfig(process.env),
                         [ENV.NODE_ENV]: Environment.DEVELOPMENT,
                         [ENV.INITIAL_ROOT_EMAIL]: email,
+                        [ENV.INITIAL_ROOT_NAME]: rootName,
                     }),
                 };
             }
@@ -545,6 +551,8 @@ describe('Admin HTTP mutations', () => {
                 const message = sendEmail.mock.calls.find(([payload]) => payload.to === email)?.[0];
                 assert(message);
 
+                expect(message.body).toContain('İpek O&#39;Neil');
+
                 const form = { token: readEmailToken(message.body), password, avatar },
                     response = await http
                         .post(activationInitiatePath)
@@ -566,7 +574,9 @@ describe('Admin HTTP mutations', () => {
                 const accounts = await database.select().from(admin),
                     rootPermissions = getHoldablePermissions(PrincipalType.ADMIN);
 
-                expect(accounts).toMatchObject([{ email, password: null, permissions: rootPermissions }]);
+                expect(accounts).toMatchObject([
+                    { email, name: rootName, password: null, permissions: rootPermissions },
+                ]);
 
                 const [account] = accounts;
                 assert(account);
@@ -597,6 +607,7 @@ describe('Admin HTTP mutations', () => {
                 expect(expectDataDto(profile.body, ResponseAdminDto)).toMatchObject({
                     id: account.id,
                     email,
+                    name: rootName,
                     permissions: rootPermissions,
                 });
 
@@ -613,6 +624,7 @@ describe('Admin HTTP mutations', () => {
                 );
                 expect(await readAdmin(account.id)).toMatchObject({
                     email,
+                    name: rootName,
                     inviteId: null,
                     permissions: rootPermissions,
                 });

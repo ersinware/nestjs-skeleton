@@ -78,14 +78,18 @@ describe('eslint.config.mjs', () => {
             await expect(new ESLint().isPathIgnored(filePath)).resolves.toBe(true);
         });
 
-        it.each(['eslint.config.mjs', '.lintstagedrc.js', 'script/spectral-unicode.mjs'])(
-            'runs syntax-based rules without a TypeScript program for %s',
-            async (filePath) => {
-                const [result] = await new ESLint().lintText('debugger;\nPromise.resolve();\n', { filePath });
+        it.each([
+            'eslint.config.mjs',
+            '.lintstagedrc.js',
+            'script/spectral-unicode.mjs',
+            'infrastructure/script/check-plan-guards.mjs',
+            'infrastructure/script/provision-ssm-secrets.mjs',
+            'infrastructure/script/publish-ecr-images.mjs',
+        ])('runs syntax-based rules without a TypeScript program for %s', async (filePath) => {
+            const [result] = await new ESLint().lintText('debugger;\nPromise.resolve();\n', { filePath });
 
-                expect(result?.messages.map(({ ruleId }) => ruleId)).toEqual(['no-debugger']);
-            },
-        );
+            expect(result?.messages.map(({ ruleId }) => ruleId)).toEqual(['no-debugger']);
+        });
 
         // Loading the full TypeScript project can take longer while the other test files run.
         it('keeps type-aware rules enabled for project TypeScript', { timeout: 60_000 }, async () => {

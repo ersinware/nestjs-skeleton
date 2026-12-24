@@ -32,6 +32,7 @@ describe('GET /api/v1/docs', () => {
         const { content: document } = JSON.parse(scalarConfiguration) as { readonly content: OpenAPIObject };
         expect(document.openapi).toMatch(/^3\./u);
         expect(document.info.version).toBe('1.0.0');
+        expect(document.servers).toEqual([{ url: 'http://localhost:3000', description: 'API server.' }]);
         expect(document.paths['/api/v1/auth/admin/login']?.post).toBeDefined();
 
         const livePath = '/api/health/live',
