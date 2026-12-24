@@ -76,6 +76,7 @@ resource "aws_ecs_task_definition" "migration" {
   memory                   = "1024"
   execution_role_arn       = data.aws_iam_role.ecs_migration_execution.arn
   task_role_arn            = data.aws_iam_role.ecs_migration.arn
+  skip_destroy             = true
 
   runtime_platform {
     operating_system_family = "LINUX"

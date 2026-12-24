@@ -27,7 +27,8 @@ jobs:
              github.event.workflow_run.head_branch == 'main') ||
             (github.event_name == 'workflow_dispatch' &&
              github.ref == 'refs/heads/main')
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-24.04-arm
+        timeout-minutes: 5
         environment: production
         permissions:
             actions: read
@@ -72,7 +73,8 @@ jobs:
     build-publish-images:
         name: Build & publish images
         needs: verify-ci
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-24.04-arm
+        timeout-minutes: 20
         environment: production
         permissions:
             contents: read
@@ -93,11 +95,6 @@ jobs:
               uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
               with:
                   node-version: ${{ vars.NODE_VERSION }}
-
-            - name: Set up QEMU
-              uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-              with:
-                  platforms: arm64
 
             - name: Set up Docker Buildx
               uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -133,7 +130,8 @@ jobs:
     apply-service-infrastructure:
         name: Apply service infrastructure
         needs: [verify-ci, build-publish-images]
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-24.04-arm
+        timeout-minutes: 30
         environment: production
         permissions:
             contents: read
@@ -162,7 +160,7 @@ jobs:
                   TERRAGRUNT_SHA256: ${{ vars.TERRAGRUNT_SHA256 }}
               run: |
                   set -euo pipefail
-                  curl -fsSL -o "${RUNNER_TEMP}/terragrunt" "https://github.com/gruntwork-io/terragrunt/releases/download/v${TERRAGRUNT_VERSION}/terragrunt_linux_amd64"
+                  curl -fsSL -o "${RUNNER_TEMP}/terragrunt" "https://github.com/gruntwork-io/terragrunt/releases/download/v${TERRAGRUNT_VERSION}/terragrunt_linux_arm64"
                   echo "${TERRAGRUNT_SHA256}  ${RUNNER_TEMP}/terragrunt" | sha256sum -c -
                   chmod +x "${RUNNER_TEMP}/terragrunt"
                   sudo mv "${RUNNER_TEMP}/terragrunt" /usr/local/bin/terragrunt
@@ -214,7 +212,8 @@ jobs:
     migrate:
         name: Run database migration
         needs: [verify-ci, build-publish-images, apply-service-infrastructure]
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-24.04-arm
+        timeout-minutes: 15
         environment: production
         permissions:
             contents: read
@@ -340,7 +339,8 @@ jobs:
     deploy-api:
         name: Deploy API service
         needs: [verify-ci, build-publish-images, apply-service-infrastructure, migrate]
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-24.04-arm
+        timeout-minutes: 20
         environment: production
         permissions:
             contents: read
@@ -400,16 +400,22 @@ jobs:
                       --cluster "${ECS_CLUSTER_NAME}" \
                       --services "${ECS_API_SERVICE_NAME}"
 
-                  SERVICE_JSON="$(
-                      aws ecs describe-services \
-                          --cluster "${ECS_CLUSTER_NAME}" \
-                          --services "${ECS_API_SERVICE_NAME}" \
-                          --query 'services[0]' \
-                          --output json
-                  )"
+                  for _ in $(seq 1 24); do
+                      SERVICE_JSON="$(
+                          aws ecs describe-services \
+                              --cluster "${ECS_CLUSTER_NAME}" \
+                              --services "${ECS_API_SERVICE_NAME}" \
+                              --query 'services[0]' \
+                              --output json
+                      )"
+                      ROLLOUT_STATE="$(echo "${SERVICE_JSON}" | jq -er '.deployments[] | select(.status == "PRIMARY") | .rolloutState')"
+                      if [ "${ROLLOUT_STATE}" != 'IN_PROGRESS' ]; then
+                          break
+                      fi
+                      sleep 5
+                  done
 
                   PRIMARY_TASK_DEF="$(echo "${SERVICE_JSON}" | jq -er '.deployments[] | select(.status == "PRIMARY") | .taskDefinition')"
-                  ROLLOUT_STATE="$(echo "${SERVICE_JSON}" | jq -er '.deployments[] | select(.status == "PRIMARY") | .rolloutState')"
                   DESIRED_COUNT="$(echo "${SERVICE_JSON}" | jq -er '.desiredCount')"
                   RUNNING_COUNT="$(echo "${SERVICE_JSON}" | jq -er '.runningCount')"
                   TARGET_GROUP_ARN="$(echo "${SERVICE_JSON}" | jq -er '.loadBalancers[0].targetGroupArn')"
