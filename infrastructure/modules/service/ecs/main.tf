@@ -70,6 +70,7 @@ resource "aws_ecs_task_definition" "api" {
   memory                   = "2048"
   execution_role_arn       = var.execution_role_arn
   task_role_arn            = var.task_role_arn
+  skip_destroy             = true
 
   runtime_platform {
     operating_system_family = "LINUX"

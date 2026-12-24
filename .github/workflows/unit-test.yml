@@ -8,7 +8,7 @@ permissions:
 jobs:
     unit-test:
         name: Unit tests & coverage
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-24.04-arm
 
         steps:
             - name: Check out code

@@ -340,9 +340,10 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
   }
 
   statement {
-    sid    = "ECSRegisterAndReadTaskDefinitions"
+    sid    = "ECSRegisterAndDeregisterTaskDefinitions"
     effect = "Allow"
     actions = [
+      "ecs:DeregisterTaskDefinition",
       "ecs:DescribeTaskDefinition",
       "ecs:RegisterTaskDefinition",
     ]
@@ -354,7 +355,6 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
     effect = "Allow"
     actions = [
       "ecs:DeleteTaskDefinitions",
-      "ecs:DeregisterTaskDefinition",
       "ecs:ListTagsForResource",
       "ecs:TagResource",
       "ecs:UntagResource",
