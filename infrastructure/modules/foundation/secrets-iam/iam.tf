@@ -1,7 +1,3 @@
-locals {
-  name_prefix = "${var.project}-${var.environment}"
-}
-
 # Bootstrap IAM Role Lookups
 data "aws_iam_role" "ecs_execution" {
   name = var.ecs_execution_role_name
@@ -46,7 +42,7 @@ data "aws_iam_policy_document" "ecs_execution_ssm_permissions_policy" {
 }
 
 resource "aws_iam_role_policy" "ecs_execution_ssm_permissions" {
-  name   = "${local.name_prefix}-ecs-execution-ssm"
+  name   = "${var.name_prefix}-ecs-execution-ssm"
   role   = data.aws_iam_role.ecs_execution.name
   policy = data.aws_iam_policy_document.ecs_execution_ssm_permissions_policy.json
 }
@@ -70,7 +66,7 @@ data "aws_iam_policy_document" "ecs_migration_execution_ssm_permissions_policy" 
 }
 
 resource "aws_iam_role_policy" "ecs_migration_execution_ssm_permissions" {
-  name   = "${local.name_prefix}-ecs-migration-execution-ssm"
+  name   = "${var.name_prefix}-ecs-migration-execution-ssm"
   role   = data.aws_iam_role.ecs_migration_execution.name
   policy = data.aws_iam_policy_document.ecs_migration_execution_ssm_permissions_policy.json
 }
@@ -94,7 +90,7 @@ data "aws_iam_policy_document" "cloudshell_operator_ssm_permissions_policy" {
 }
 
 resource "aws_iam_role_policy" "cloudshell_operator_ssm_permissions" {
-  name   = "${local.name_prefix}-cloudshell-operator-ssm"
+  name   = "${var.name_prefix}-cloudshell-operator-ssm"
   role   = data.aws_iam_role.cloudshell_operator.name
   policy = data.aws_iam_policy_document.cloudshell_operator_ssm_permissions_policy.json
 }

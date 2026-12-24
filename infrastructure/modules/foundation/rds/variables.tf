@@ -1,21 +1,11 @@
 # Core
-variable "project" {
-  description = "Project identifier used in resource naming."
+variable "name_prefix" {
+  description = "A project and environment prefix for AWS resource names."
   type        = string
 
   validation {
-    condition     = length(trimspace(var.project)) > 0
-    error_message = "project must be a non-empty string."
-  }
-}
-
-variable "environment" {
-  description = "Target deployment environment name."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.environment)) > 0
-    error_message = "environment must be a non-empty string."
+    condition     = can(regex("^[a-z0-9][a-z0-9-]*[a-z0-9]$", var.name_prefix))
+    error_message = "name_prefix must contain lowercase letters, digits or internal hyphens."
   }
 }
 
@@ -58,16 +48,6 @@ variable "engine_version" {
   validation {
     condition     = can(regex("^[0-9]+\\.[0-9]+$", var.engine_version))
     error_message = "engine_version must be a major.minor PostgreSQL version (e.g., 18.7)."
-  }
-}
-
-variable "parameter_group_family" {
-  description = "DB cluster parameter group family matching the PostgreSQL major version."
-  type        = string
-
-  validation {
-    condition     = can(regex("^postgres[0-9]+$", var.parameter_group_family))
-    error_message = "parameter_group_family must match postgres<major> (e.g., postgres18)."
   }
 }
 

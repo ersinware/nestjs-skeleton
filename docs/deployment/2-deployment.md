@@ -845,7 +845,7 @@ concurrency:
 - [x] **3. [GitHub]** Workflow değişiklikleri `main`'e merge edildikten sonra Actions sekmesinden workflow'ların tetikleyici ve Environment kurallarına uygun göründüğünü kontrol et.
     - **Doğrulama:** `development` ve PR tetiklemelerinde deployment workflow'unun çalışmadığını doğrula.
     - **Yapılanlar:** GitHub Repository Variables (`5`: `NODE_VERSION`, `SDK_REPO`, `TERRAFORM_VERSION`, `TERRAGRUNT_SHA256`, `TERRAGRUNT_VERSION`), Repository Secrets (`1`: `SDK_REPO_PAT`), `production` Environment Variables (`24`) ve `production` Environment Secrets (`1`: `CLOUDFLARE_API_TOKEN`) `gh` CLI üzerinden değerler yazdırılmadan yüklendi ve `gh api --paginate` ile isim bazında doğrulandı.
-    - **Kalanlar:** `4.2. Telemetry configuration` tamamlanmadan `main` üzerinde canlı AWS deploy'u otomatik tetiklememek için `main` merge'i `4.2` sonrasına bırakıldı. `PR → development` aşamasında `pipeline.yml` içindeki `infrastructure-check` job'ının geçtiği ve `development`/PR tetiklemelerinde `deploy.yml`'in çalışmadığı doğrulanacak; `main` merge sonrası `deploy.yml`'in Actions sekmesinde `production` Environment ve tetikleyici kurallarıyla görünmesi, variable/secret çözümlemesi ve docs-only dışlaması sırasıyla Bölüm `5.1` (Adım 6–7) ve `5.2` (Adım 1) kapsamında canlı doğrulanacak.
+    - **Kalanlar:** `4.2. Telemetry configuration` tamamlanmadan `main` üzerinde canlı AWS deploy'u otomatik tetiklememek için `main` merge'i `4.2` sonrasına bırakıldı. `PR → development` aşamasında `pipeline.yml` içindeki `infrastructure-check` job'ının geçtiği ve `development`/PR tetiklemelerinde `deploy.yml`'in çalışmadığı doğrulanacak; `main` merge sonrası `deploy.yml`'in Actions sekmesinde `production` Environment ve tetikleyici kurallarıyla görünmesi, variable/secret çözümlemesi ve docs-only dışlaması sırasıyla Bölüm `5.1` ve `5.2` (Adım 1) kapsamında canlı doğrulanacak.
 
 ---
 
@@ -889,78 +889,48 @@ Staged telemetry ve sidecar yapılandırmaları (`src/tracing.ts`, `docker/otel-
 - [x] **5. [AWS]** Deploy sonrasında ECS account-level varsayılan log driver ayarlarının non-blocking / varsayılan değerlerle çelişmediğini kontrol et; Fargate üzerinde Fluent Bit `10002:10002` socket dizini izinlerini (`/var/run/fluent.sock`, `/var/lib/fluent-bit`) ve `logs:write` token'ıyla Grafana Cloud'a ilk log gönderimini doğrula.
     - **Doğrulama:** Migration ve API task loglarının recursive logging olmadan Grafana Loki'ye düştüğünü doğrula.
     - **Yapılanlar:** `aws ecs list-account-settings --effective-settings --region eu-north-1` ile `defaultLogDriverMode = "non-blocking"`, long ARN formatları `enabled` ve FireLens/`awslogs` ile çelişkisiz varsayılanlar doğrulandı. Fargate üzerinde Migration task Fluent Bit `10002:10002` socket/storage izinleri ve aynı aktif `logs:write` token'ıyla Loki iletimi Bölüm `3.3`'te doğrulanmıştı; `nestjs-skeleton-production-migration:4` task tanımı `fluent-bit` → `awslogs` (`non-blocking`) ve `migration` → `awsfirelens` olarak güncellendi.
-    - **Kalanlar:** API servisi henüz canlı deploy edilmediği için ilk canlı API deploy'una bağlı telemetry kontrolleri (API `fluent-bit` CloudWatch log group oluşumu, yeni `otlp-write` token'ıyla canlı metrics/traces akışı, recursive logging olmaması ve CloudWatch Enhanced Container Insights'ta container bazlı metrikler / `HostMetrics` tekrarının olmaması) Bölüm `5.1` Adım `7`'ye devredildi.
+    - **Kalanlar:** API servisi henüz canlı deploy edilmediği için ilk canlı API deploy'una bağlı telemetry kontrolleri (API `fluent-bit` CloudWatch log group oluşumu, yeni `otlp-write` token'ıyla canlı metrics/traces akışı, recursive logging olmaması ve CloudWatch Enhanced Container Insights'ta container bazlı metrikler / `HostMetrics` tekrarının olmaması) Bölüm `5.1` Adım `4`'e devredildi.
 
 ---
 
 ## [ ] 5. İlk deployment
 
-### [ ] 5.1. İlk kurulum ve ilk API yayını
+### [ ] 5.1. İlk API yayını ve canlı doğrulama
 
 #### Ön Koşul
 
-Bölüm 1–4 kapsamındaki tüm proje ve dış kaynak hazırlıkları tamamlanmış, CI'ı geçen ilk `main` commit'i hazır olmalı.
+Bölüm 1–4 tamamlanmış olmalı.
 
 #### Özet
 
-Operatör lokal ortamdan `bootstrap` ve `foundation` Terraform state'lerini uygular, CloudShell üzerinden veritabanı rollerini/parolalarını hazırlar, ECS konsolundan ilk Migration task'ını çalıştırır, grant'leri uygular ve GitHub Actions `deploy.yml` akışını manuel çalıştırarak `service` state'ini + ilk API yayınını başlatır.
+Mevcut çalışma branch'indeki değişiklikler PR akışıyla (`infra/deployment → development → main`) `main`'e alınır; kredi korumak amacıyla daha önce kapatılan `foundation` kaynakları (`RDS` + `NAT Gateway`) geri getirilip yeni oluşan RDS üzerinde veritabanı rol/migration/grant el sıkışması tamamlanır; ardından GitHub Actions üzerinden `main` branch'i için `deploy.yml` manuel başlatılarak ilk API yayını ve `4.1`/`4.2`'den devredilen canlı doğrulamalar yapılır.
 
 #### Amaç
 
-İlk veritabanı şema/rol kurulumunu güvenli bir el sıkışma sırasıyla tamamlamak ve sonraki otomatik `main` release'lerinin temelini atmak.
+Mevcut çalışan `bootstrap`, `tfstate` bucket ve SSM yapılandırmasını gereksiz yere sıfırlamadan değişiklikleri korumalı `main` branch'ine taşıyıp tek bir üretim CD akışıyla `service` altyapısını ve API servisini canlıya almak, ardından temel erişilebilirlik ve telemetry akışını doğrulamak.
 
 #### Kazanım
 
-Çalışan production altyapısı, doğrulanmış veritabanı izolasyonu ve sonraki commit'ler için tam otomatik CD hattı.
+Güncel `main` commit'i üzerinde canlı çalışan production API servisi, doğrulanmış GitHub Actions CD hattı ve eksiksiz çalışan metrics/traces/logs akışı.
 
 #### Teknik Kararlar
 
-- Bölüm 2–4 geliştirme ve doğrulama sürecinde oluşturulmuş tüm AWS kaynaklarını, Terraform state'lerini (`service`, `foundation`, `bootstrap`) ve SSM parametrelerini ilk yayın öncesinde sıfırlamak için Adım 0'daki kontrollü **Tam Sıfırlama (Clean-Slate Teardown)** ön adımı uygulanır _(bu istisnai sıfırlama ilk kurulum doğrulaması içindir; normal operasyonel teardown `bootstrap` state'ini kapsamaz)_.
-- İlk kurulum sırası: `bootstrap` (local state → `init -migrate-state`) → `foundation` (ağ, RDS, SSM URL'leri, ECR, migration + Fluent Bit build/push, ilk Migration task revision) → harici SSM parametreleri → CloudShell `01-before-migration.sql` + `\password` → ECS konsolunda ilk Migration task (`exit code 0`) → CloudShell `02-after-migration.sql` → GitHub Actions `main` manuel `deploy.yml` çalıştırması → eksik imajlar + `service apply` + idempotent migration kontrolü + ilk API yayını.
-- Ayrı bir ilk yayın modu yoktur; `npm run db:migrate:init` idempotent olduğu için `deploy.yml` her çalıştırmada aynı tek akışı yürütür.
+- GitHub branch protection / ruleset kuralları gereği `development` ve `main` branch'lerine doğrudan push yapılamaz; tüm değişiklikler PR ve zorunlu CI check'ler üzerinden (`infra/deployment → development → main`) merge edilir.
+- Tam sıfırlama (`clean-slate teardown`) ve dış değerlerin temini dahil uçtan uca sıfırdan kurulum provası, kalıcı adım adım deployment rehberiyle birlikte tek seferde [Post-Deployment Plan](3-post-deployment.md) Bölüm `7` kapsamında yürütülür. Burada mevcut `bootstrap`, `tfstate` S3 bucket ve 18 SSM parametresi korunur.
+- Kapatılan `foundation` kaynaklarının (`RDS` + `NAT Gateway`) geri getirilmesi ve yeni oluşan boş RDS üzerindeki DB el sıkışması (`01-before-migration.sql` + SSM parolaları → ECS Migration task → `02-after-migration.sql`) `docs/deployment/temp.aws-startup.md` akışına göre yürütülür. RDS endpoint host'u değiştiyse SSM `/nestjs-skeleton/production/db/{migration,runtime,replica}-url` parametrelerindeki host kısmı güncellenir.
+- Ayrı bir ilk yayın modu yoktur; `npm run db:migrate:init` idempotent olduğu için `deploy.yml` her çalıştırmada aynı tek akışı yürütür (mevcut `migration` ve Fluent Bit digest'lerini reuse eder, eksik API ve Collector imajlarını yayınlar, `service` state'ini uygular, migration task'ını çalıştırır ve API servisini günceller).
 
 #### Eylem Planı
 
-- [ ] **0. [Lokal / AWS] Tam Sıfırlama (Clean-Slate Teardown) — Ön Adım:** Bölüm 2–4 geliştirme/doğrulama sürecinde oluşturulmuş tüm AWS kaynaklarını, Terraform state'lerini (`service`, `foundation`, `bootstrap` dahil) ve SSM parametrelerini kontrollü şekilde sıfırlayarak Adım 1'den itibaren gerçek bir sıfırdan kurulum doğrulaması hazırla.
-    - **Ters sırada silme:** İşlemi kesinlikle `service` → `foundation` → `bootstrap` → SSM parametreleri sırasıyla yürüt _(SSM parametreleri en son silinir; `foundation destroy` sırasında `ephemeral.aws_ssm_parameter` referansı hâlâ okunabilir olmalıdır)_.
-    - **Silme öncesi kaldırılması/boşaltılması gereken koruma kilitleri:**
-        - **`service` S3 asset bucket:** Bucket `versioning` etkin olduğundan `service destroy` öncesinde tüm object versiyonları ve delete marker'lar boşaltılır; ardından `terragrunt --working-dir infrastructure/environments/production/service destroy` çalıştırılır.
-        - **RDS (`nestjs-skeleton-production-postgres`):** `deletion_protection = true` kilidi kaldırılır (`modify-db-cluster --no-deletion-protection --apply-immediately` veya geçici konfigürasyon ile). `skip_final_snapshot = false` ayarı için **final snapshot kararı** verilir: geliştirme/doğrulama verisi korunmayacaksa ya destroy öncesi geçici olarak `skip_final_snapshot = true` seçilir ya da oluşan `nestjs-skeleton-production-postgres-final-snapshot` destroy sonrası ayrıca silinir (maliyet ve yeniden kurulumda isim çakışmasını önlemek için).
-        - **ECR (`nestjs-skeleton-production-release`):** `force_delete = false` olduğundan `foundation destroy` öncesinde repodaki tüm container imajları (`aws ecr batch-delete-image`) silinir.
-        - **CloudTrail S3 bucket:** `force_destroy = false` olduğundan önce CloudTrail logging durdurulur (veya trail hedef alınarak silinir) ve bucket'taki tüm log nesneleri boşaltılır; ardından `terragrunt --working-dir infrastructure/environments/production/foundation destroy` çalıştırılır.
-        - **`bootstrap` `tfstate` S3 bucket (`nestjs-skeleton-production-tfstate-<account_id>`):** `force_destroy = false` ve `versioning = Enabled` olduğundan, ayrıca `bootstrap` kendi state'ini bu bucket'ta tuttuğundan: önce `bootstrap` state'i geçici olarak local backend'e çekilir, ardından bucket'taki tüm state dosyaları (`service/`, `foundation/`, `bootstrap/`), `.tflock` dosyaları, noncurrent object versiyonları ve delete marker'lar (`list-object-versions` → `delete-objects`) tamamen temizlenir; sonrasında `bootstrap` destroy edilir ve oluşan geçici lokal `terraform.tfstate*` dosyaları silinir.
-        - **SSM Parameter Store:** Terraform state'i dışında yönetilen `/nestjs-skeleton/production/` prefix'i altındaki tüm parametreler (`db/*`, `app/*`, `observability/*`) AWS CLI ile silinir.
-    - **Yeniden kurulum gereklilikleri (Adım 1 öncesi/sırası):**
-        - `tfstate` S3 bucket'ı silindiği için `bootstrap` yeniden kurulumu doğrudan remote S3 backend ile başlatılamaz; Bölüm 1.2'deki gibi önce **local state → `apply` → `init -migrate-state`** akışıyla S3 backend'e (`bootstrap/terraform.tfstate`) taşınır ve lokal `terraform.tfstate*` dosyaları temizlenir.
-        - `provision-ssm-secrets.mjs` yalnızca dahili DB ve uygulama secret'larını (`db/*`, `app/hashing-key`, `app/jwt-*`) üretir; **üretmediği harici SSM parametreleri** (`app/email-api-key`, `app/sentry-dsn`, `observability/otlp-*`, `observability/loki-*`) `Standard` tier ve `aws/ssm` KMS key ile SSM Parameter Store'a tekrar girilmelidir.
-    - **Doğrulama:** `service`, `foundation` ve `bootstrap` kaynaklarının tamamen kaldırıldığını, `nestjs-skeleton-production-*` RDS/Valkey/ECR/S3/VPC kaynakları ile `/nestjs-skeleton/production/` altındaki SSM parametrelerinin AWS'de kalmadığını ve silme için yapılmış geçici konfigürasyon/backend değişikliklerinin çalışma ağacından geri alındığını doğrula.
+- [ ] **1. [Git / GitHub]** Mevcut çalışma branch'indeki (`infra/deployment`) bekleyen değişiklikleri commit/push et. GitHub kuralları gereği doğrudan push yapılamadığından önce `infra/deployment → development` PR'ı oluşturup CI (`pipeline.yml` + `infrastructure-check`) geçtikten sonra merge et (`development` push'unda `deploy.yml`'in çalışmadığını doğrula); ardından `development → main` PR'ı oluşturup `main`'e merge et.
+    - **Not:** `main`'e ilk merge sonrasında `deploy.yml` otomatik tetiklenebilir (`workflow_run` → `CI` tamamlandığında); eğer RDS/NAT henüz ayağa kalkmadıysa önce Adım 2'yi tamamlayıp ardından `main` PR'ını merge etmek veya otomatik koşu durursa Adım 2 sonrasında `workflow_dispatch` ile yeniden çalıştırmak gerekir.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-
-- [ ] **1. [Lokal]** CI’ı geçen ilk `main` commit’inin temiz checkout’undan çalış. AWS IAM Identity Center (veya Free Plan'da `aws login`) kurulum profilini seç (`export AWS_PROFILE=<profil>`). Lokal AWS CLI, Terraform, Terragrunt ve Linux ARM64 imaj üretebilen Docker Buildx gerekir. Adım 0'da tam sıfırlama yapıldıysa `bootstrap` için önce `local state → init -migrate-state` akışını uygula ve `provision-ssm-secrets.mjs` dışında kalan harici SSM parametrelerini (`app/email-api-key`, `app/sentry-dsn`, `observability/otlp-*`, `observability/loki-*`) tekrar gir. Repository kökünden planlanan Terragrunt giriş noktalarını çalıştır:
-
-    ```sh
-    terragrunt --working-dir infrastructure/environments/production/bootstrap init
-    terragrunt --working-dir infrastructure/environments/production/bootstrap apply
-    terragrunt --working-dir infrastructure/environments/production/foundation init
-    terragrunt --working-dir infrastructure/environments/production/foundation apply
-    ```
-
+- [ ] **2. [Lokal / AWS]** Mevcut `docs/deployment/temp.aws-startup.md` akışıyla kapatılan `foundation` kaynaklarını (`RDS` + `NAT Gateway`) `foundation apply` ile geri getir (RDS endpoint host'u değiştiyse SSM DB URL host'larını güncelle) ve yeni RDS üzerinde DB rol/migration/grant el sıkışmasını tamamla: CloudShell VPC'de [01-before-migration.sql](postgresql/01-before-migration.sql) + SSM rol parolaları → ECS Migration task (`exitCode: 0`) → CloudShell VPC'de [02-after-migration.sql](postgresql/02-after-migration.sql). [PostgreSQL operatör adımları](postgresql/README.md)
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-
-- [ ] **2. [Lokal]** `foundation apply` sırasında Terraform'un çağırdığı lokal build adımı aynı AWS profiliyle ECR'a giriş yapar; root Dockerfile `migration` target'ını ve `docker/fluent-bit/` context'ini `linux/arm64` için build edip ECR'a push eder ve iki digest ile ilk Migration task revision'ını kaydeder. İlk revision aynı SHA'ya bağlı kalır.
-    - **Doğrulama:** `bootstrap` state'inin S3 backend'de olduğunu (`terragrunt --working-dir infrastructure/environments/production/bootstrap state list`) ve `foundation apply` çıktısının hatasız tamamlandığını doğrula. ECR'da `migration-<sha>` ve Fluent Bit imajlarının digest'leriyle oluştuğunu doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [AWS]** **CloudShell VPC'de:** `psql` ile RDS writer'a yönetici olarak bağlan. [01-before-migration.sql](postgresql/01-before-migration.sql) içeriğini çalıştır ve rollere SSM’deki bağlantı parolalarını `\password` ile ata.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **4. [AWS]** **ECS Konsolunda:** **Task definitions → Migration revision → Run task** ile ilk task'ı production cluster, private subnet ve Migration security group ile başlat. Container `npm run db:migrate:init` çalıştırır. Task durduğunda Migration container'ının exit code'u `0` olmalı.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **5. [AWS]** **CloudShell VPC'de:** Aynı writer üzerinde [02-after-migration.sql](postgresql/02-after-migration.sql) içeriğini çalıştır. Runtime rolünün writer erişimini ve replica rolünün reader üzerindeki izinlerini doğrula. [PostgreSQL operatör adımları](postgresql/README.md)
-    - **Doğrulama:** ECS Migration task'ının `STOPPED` durumunda ve `exitCode: 0` ile sonlandığını doğrula. `app_runtime` ve `app_replica` rollerinin ilgili endpoint'lerden beklenen tablo/okuma/yazma erişimlerine sahip olduğunu doğrula.
-    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **6. [GitHub]** **GitHub Actions'ta:** **Deployment → Run workflow** üzerinden `main` branch'i için `deploy.yml` akışını başlat. Ayrı mod seçimi yoktur; workflow mevcut imajları reuse edip eksiklerini yayınlar, `service` state'ini uygular, idempotent migration task'ını çalıştırıp `exitCode: 0` doğrulaması yapar ve ilk API yayınını başlatır.
+- [ ] **3. [GitHub]** **GitHub Actions'ta:** **Deployment → Run workflow** üzerinden `main` branch'i için `deploy.yml` akışını başlat (Adım 1 sonrası `main` merge ile otomatik tetiklendiyse o koşuyu izle).
     - **4.1'den devredilen `main` merge kontrolleri:** `deploy.yml` çalıştırılmadan önce/sırasında Actions sekmesinde `Deploy` (`deploy.yml`) ve `CI` (`pipeline.yml` + `infrastructure-check`) workflow'larının doğru tetikleyici ve `production` Environment kurallarıyla göründüğünü, `development` ve PR tetiklemelerinde `deploy.yml`'in çalışmadığını ve `Repository` / `production` Environment değişken ile secret'larının sorunsuz çözümlendiğini kontrol et.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **7. [GitHub]** GitHub Actions tek akışla ilk API yayınını tamamlar: `migration` ve Fluent Bit digest'lerini reuse eder, API (`production` target) ve Collector imajlarını yayınlar, `service` state'ini uygular, migration task'ını idempotent olarak çalıştırıp `exitCode: 0` doğrular, API'yi mevcut RDS'e bağlar ve ECS revision ile ALB sağlığını doğrular.
+- [ ] **4. [GitHub / AWS / Grafana Cloud]** `deploy.yml` tamamlandıktan sonra canlı erişilebilirlik ve telemetry doğrulamalarını yap.
     - **Doğrulama:** GitHub `production` Environment altında ilk başarılı deployment kaydının oluştuğunu ve `https://nestjs-skeleton.ersinkaraer.com/api/health/live` adresinin `204` döndürdüğünü doğrula.
     - **4.2'den devredilen canlı API telemetry kontrolleri:** `service` apply ile `/ecs/nestjs-skeleton-production-api/fluent-bit` (14 gün retention) log group'unun oluştuğunu; yeni `nestjs-skeleton-production-otlp-write` token'ıyla (`v2`) canlı API metrics/traces ve `nestjs-skeleton-production-loki-write` token'ıyla canlı API log akışının çalıştığını; Fluent Bit diagnostic loglarının CloudWatch Logs'a akıp Loki'de recursive logging oluşturmadığını; AWS CloudWatch Container Insights'ta container bazlı (`api`, `otel-collector`, `fluent-bit`) Enhanced metriklerin göründüğünü ve Grafana Cloud'da yinelenen `HostMetrics` serisi bulunmadığını doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_

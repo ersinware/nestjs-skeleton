@@ -1,9 +1,11 @@
 # Shared Settings
 
 locals {
-  name_prefix      = "${var.project}-${var.environment}"
-  api_origin_id    = "${local.name_prefix}-api-alb"
-  assets_origin_id = "${local.name_prefix}-assets-s3"
+  api_origin_ssl_protocols = ["TLSv1.2"]
+  api_origin_id            = "${var.name_prefix}-api-alb"
+  assets_origin_id         = "${var.name_prefix}-assets-s3"
+
+  asset_objects_arn = "${var.assets_bucket_arn}/*"
 
   error_response_codes = [
     400,
@@ -21,7 +23,7 @@ locals {
 }
 
 resource "aws_cloudfront_response_headers_policy" "hsts" {
-  name = "${local.name_prefix}-hsts"
+  name = "${var.name_prefix}-hsts"
 
   security_headers_config {
     strict_transport_security {
@@ -45,14 +47,14 @@ data "aws_cloudfront_origin_request_policy" "all_viewer" {
 resource "aws_cloudfront_vpc_origin" "api" {
   vpc_origin_endpoint_config {
     arn                    = var.alb_arn
-    name                   = "${local.name_prefix}-api-vpc-origin"
+    name                   = "${var.name_prefix}-api-vpc-origin"
     http_port              = 80
-    https_port             = 443
+    https_port             = var.alb_https_port
     origin_protocol_policy = "https-only"
 
     origin_ssl_protocols {
-      items    = ["TLSv1.2"]
-      quantity = 1
+      items    = local.api_origin_ssl_protocols
+      quantity = length(local.api_origin_ssl_protocols)
     }
   }
 }
@@ -68,13 +70,13 @@ resource "aws_vpc_security_group_ingress_rule" "alb_from_cloudfront_vpc_origin" 
   security_group_id            = var.alb_security_group_id
   referenced_security_group_id = data.aws_security_group.cloudfront_vpc_origin.id
   ip_protocol                  = "tcp"
-  from_port                    = 443
-  to_port                      = 443
+  from_port                    = var.alb_https_port
+  to_port                      = var.alb_https_port
   description                  = "Allow HTTPS ingress from CloudFront VPC Origin."
 }
 
 resource "aws_cloudfront_distribution" "api" {
-  comment         = "${local.name_prefix} API distribution"
+  comment         = "${var.name_prefix} API distribution"
   enabled         = true
   is_ipv6_enabled = true
   http_version    = "http2and3"
@@ -122,7 +124,7 @@ resource "aws_cloudfront_distribution" "api" {
   }
 
   tags = {
-    Name = "${local.name_prefix}-api-cdn"
+    Name = "${var.name_prefix}-api-cdn"
   }
 }
 
@@ -138,7 +140,7 @@ resource "cloudflare_dns_record" "api" {
 # Assets CloudFront Settings
 
 resource "aws_cloudfront_cache_policy" "assets" {
-  name        = "${local.name_prefix}-assets-cache-policy"
+  name        = "${var.name_prefix}-assets-cache-policy"
   min_ttl     = 0
   default_ttl = 0
   max_ttl     = 31536000
@@ -162,14 +164,14 @@ resource "aws_cloudfront_cache_policy" "assets" {
 }
 
 resource "aws_cloudfront_origin_access_control" "assets" {
-  name                              = "${local.name_prefix}-assets-oac"
+  name                              = "${var.name_prefix}-assets-oac"
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
 }
 
 resource "aws_cloudfront_distribution" "assets" {
-  comment         = "${local.name_prefix} assets distribution"
+  comment         = "${var.name_prefix} assets distribution"
   enabled         = true
   is_ipv6_enabled = true
   http_version    = "http2and3"
@@ -213,7 +215,7 @@ resource "aws_cloudfront_distribution" "assets" {
   }
 
   tags = {
-    Name = "${local.name_prefix}-assets-cdn"
+    Name = "${var.name_prefix}-assets-cdn"
   }
 }
 
@@ -230,7 +232,7 @@ data "aws_iam_policy_document" "assets_bucket_permissions_policy" {
 
     resources = [
       var.assets_bucket_arn,
-      "${var.assets_bucket_arn}/*",
+      local.asset_objects_arn,
     ]
 
     condition {
@@ -250,7 +252,7 @@ data "aws_iam_policy_document" "assets_bucket_permissions_policy" {
       identifiers = ["cloudfront.amazonaws.com"]
     }
 
-    resources = ["${var.assets_bucket_arn}/*"]
+    resources = [local.asset_objects_arn]
 
     condition {
       test     = "StringEquals"

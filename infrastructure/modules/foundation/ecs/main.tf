@@ -1,3 +1,7 @@
+locals {
+  fluent_bit_container_name = "fluent-bit"
+}
+
 data "aws_iam_role" "ecs_migration_execution" {
   name = var.migration_execution_role_name
 }
@@ -17,10 +21,10 @@ resource "aws_ecs_cluster" "main" {
 
 resource "aws_ecs_cluster_capacity_providers" "main" {
   cluster_name       = aws_ecs_cluster.main.name
-  capacity_providers = ["FARGATE"]
+  capacity_providers = [var.capacity_provider]
 
   default_capacity_provider_strategy {
-    capacity_provider = "FARGATE"
+    capacity_provider = var.capacity_provider
     weight            = 1
   }
 }
@@ -33,9 +37,10 @@ resource "terraform_data" "publish_migration_images" {
   ]
 
   provisioner "local-exec" {
-    command = "node \"$PUBLISH_IMAGES_SCRIPT\" --repository-name \"$ECR_REPOSITORY_NAME\" --region \"$AWS_REGION\" --sha \"$RELEASE_SHA\" --images migration,fluent-bit >/dev/null"
+    command = "node \"$PUBLISH_IMAGES_SCRIPT\" --repository-name \"$ECR_REPOSITORY_NAME\" --region \"$AWS_REGION\" --sha \"$RELEASE_SHA\" --images \"$IMAGE_TYPES\" >/dev/null"
 
     environment = {
+      IMAGE_TYPES           = join(",", [var.image_types.migration, var.image_types.fluent_bit])
       PUBLISH_IMAGES_SCRIPT = var.publish_images_script_path
       ECR_REPOSITORY_NAME   = var.ecr_repository_name
       AWS_REGION            = var.aws_region
@@ -46,20 +51,20 @@ resource "terraform_data" "publish_migration_images" {
 
 data "aws_ecr_image" "migration" {
   repository_name = var.ecr_repository_name
-  image_tag       = "migration-${var.release_sha}"
+  image_tag       = "${var.image_types.migration}-${var.release_sha}"
 
   depends_on = [terraform_data.publish_migration_images]
 }
 
 data "aws_ecr_image" "fluent_bit" {
   repository_name = var.ecr_repository_name
-  image_tag       = "fluent-bit-${var.release_sha}"
+  image_tag       = "${var.image_types.fluent_bit}-${var.release_sha}"
 
   depends_on = [terraform_data.publish_migration_images]
 }
 
 resource "aws_cloudwatch_log_group" "migration_fluent_bit" {
-  name              = "/ecs/${var.migration_task_family}/fluent-bit"
+  name              = "${var.log_group_prefix}migration/fluent-bit"
   retention_in_days = 14
 }
 
@@ -79,7 +84,7 @@ resource "aws_ecs_task_definition" "migration" {
 
   container_definitions = jsonencode([
     {
-      name      = "fluent-bit"
+      name      = local.fluent_bit_container_name
       image     = "${var.ecr_repository_url}@${data.aws_ecr_image.fluent_bit.image_digest}"
       essential = true
       user      = "10002:10002"
@@ -110,15 +115,15 @@ resource "aws_ecs_task_definition" "migration" {
       secrets = [
         {
           name      = "GRAFANA_CLOUD_LOKI_HOST"
-          valueFrom = var.loki_host_ssm_arn
+          valueFrom = var.ssm_parameter_arns.observability_loki_host
         },
         {
           name      = "GRAFANA_CLOUD_LOKI_INSTANCE_ID"
-          valueFrom = var.loki_instance_id_ssm_arn
+          valueFrom = var.ssm_parameter_arns.observability_loki_instance_id
         },
         {
           name      = "GRAFANA_CLOUD_LOKI_TOKEN"
-          valueFrom = var.loki_token_ssm_arn
+          valueFrom = var.ssm_parameter_arns.observability_loki_token
         },
       ]
 
@@ -147,7 +152,7 @@ resource "aws_ecs_task_definition" "migration" {
 
       dependsOn = [
         {
-          containerName = "fluent-bit"
+          containerName = local.fluent_bit_container_name
           condition     = "START"
         },
       ]
@@ -155,14 +160,14 @@ resource "aws_ecs_task_definition" "migration" {
       environment = [
         {
           name  = "NODE_ENV"
-          value = "production"
+          value = var.environment
         },
       ]
 
       secrets = [
         {
           name      = "DATABASE_URL"
-          valueFrom = var.migration_db_url_ssm_arn
+          valueFrom = var.ssm_parameter_arns.db_migration_url
         },
       ]
 

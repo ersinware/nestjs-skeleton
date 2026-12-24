@@ -23,7 +23,7 @@ data "aws_subnets" "alb" {
 
   filter {
     name   = "tag:Name"
-    values = ["${var.alb_subnet_name_prefix}-*"]
+    values = ["${var.alb_subnet_name_prefix}*"]
   }
 
   filter {
@@ -34,6 +34,13 @@ data "aws_subnets" "alb" {
   filter {
     name   = "tag:Environment"
     values = [var.environment]
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = length(self.ids) == var.subnet_count
+      error_message = "Expected ${var.subnet_count} ALB subnets in the foundation VPC."
+    }
   }
 }
 
@@ -50,7 +57,7 @@ data "aws_subnets" "ecs" {
 
   filter {
     name   = "tag:Name"
-    values = ["${var.ecs_subnet_name_prefix}-*"]
+    values = ["${var.ecs_subnet_name_prefix}*"]
   }
 
   filter {
@@ -61,6 +68,13 @@ data "aws_subnets" "ecs" {
   filter {
     name   = "tag:Environment"
     values = [var.environment]
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = length(self.ids) == var.subnet_count
+      error_message = "Expected ${var.subnet_count} ECS subnets in the foundation VPC."
+    }
   }
 }
 
@@ -72,7 +86,7 @@ data "aws_subnets" "data" {
 
   filter {
     name   = "tag:Name"
-    values = ["${var.data_subnet_name_prefix}-*"]
+    values = ["${var.data_subnet_name_prefix}*"]
   }
 
   filter {
@@ -83,6 +97,13 @@ data "aws_subnets" "data" {
   filter {
     name   = "tag:Environment"
     values = [var.environment]
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = length(self.ids) == var.subnet_count
+      error_message = "Expected ${var.subnet_count} data subnets in the foundation VPC."
+    }
   }
 }
 

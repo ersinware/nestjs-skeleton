@@ -9,16 +9,6 @@ variable "account" {
   }
 }
 
-variable "project" {
-  description = "Project identifier used in resource naming and default tags."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.project)) > 0
-    error_message = "project must be a non-empty string."
-  }
-}
-
 variable "environment" {
   description = "Target deployment environment name."
   type        = string
@@ -39,6 +29,16 @@ variable "aws_region" {
   }
 }
 
+variable "name_prefix" {
+  description = "A project and environment prefix for AWS resource names."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]*[a-z0-9]$", var.name_prefix))
+    error_message = "name_prefix must contain lowercase letters, digits or internal hyphens."
+  }
+}
+
 # Terraform State
 variable "tfstate_bucket_name" {
   description = "S3 bucket name for Terraform remote state shared with the Terragrunt backend configuration."
@@ -47,6 +47,16 @@ variable "tfstate_bucket_name" {
   validation {
     condition     = can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.tfstate_bucket_name))
     error_message = "tfstate_bucket_name must be a valid S3 bucket name (3-63 lowercase alphanumeric, hyphen, or dot characters)."
+  }
+}
+
+variable "service_state_prefix" {
+  description = "A single S3 key prefix for the service state and its lock file."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]*$", var.service_state_prefix))
+    error_message = "service_state_prefix must be a single S3 key prefix for the service state and its lock file."
   }
 }
 
@@ -61,17 +71,7 @@ variable "github_repository" {
   }
 }
 
-variable "github_environment" {
-  description = "GitHub deployment environment name bound to the OIDC subject claim."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.github_environment)) > 0
-    error_message = "github_environment must be a non-empty string."
-  }
-}
-
-# ECS Task Roles
+# IAM Roles
 variable "ecs_execution_role_name" {
   description = "Name of the ECS API task execution IAM role shared across layers."
   type        = string
@@ -112,6 +112,49 @@ variable "ecs_migration_role_name" {
   }
 }
 
+# CloudShell Operator
+variable "cloudshell_operator_role_name" {
+  description = "Name of the CloudShell operator IAM role shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.cloudshell_operator_role_name)) > 0
+    error_message = "cloudshell_operator_role_name must be a non-empty string."
+  }
+}
+
+variable "cloudshell_operator_principal_arns" {
+  description = "IAM/SSO principal ARNs in the account allowed to assume the CloudShell operator role."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.cloudshell_operator_principal_arns) > 0 && alltrue([for arn in var.cloudshell_operator_principal_arns : can(regex("^arn:aws:iam::[0-9]{12}:", arn))])
+    error_message = "At least one valid IAM/SSO principal ARN (arn:aws:iam::<account_id>:...) must be provided."
+  }
+}
+
+# Storage
+variable "assets_bucket_name" {
+  description = "A valid S3 asset bucket name."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.assets_bucket_name))
+    error_message = "assets_bucket_name must be a valid S3 asset bucket name."
+  }
+}
+
+# Certificates & CDN
+variable "viewer_certificate_region" {
+  description = "AWS region required for CloudFront viewer certificates."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.viewer_certificate_region))
+    error_message = "viewer_certificate_region must be a valid AWS region identifier."
+  }
+}
+
 # ECS
 variable "ecs_cluster_name" {
   description = "Name of the ECS cluster shared across layers."
@@ -120,6 +163,16 @@ variable "ecs_cluster_name" {
   validation {
     condition     = length(trimspace(var.ecs_cluster_name)) > 0
     error_message = "ecs_cluster_name must be a non-empty string."
+  }
+}
+
+variable "ecs_api_service_name" {
+  description = "An ECS API service name with 1-255 letters, digits, hyphens or underscores."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_api_service_name))
+    error_message = "ecs_api_service_name must be an ECS API service name with 1-255 letters, digits, hyphens or underscores."
   }
 }
 
@@ -143,24 +196,13 @@ variable "ecs_migration_task_family" {
   }
 }
 
-# CloudShell Operator
-variable "cloudshell_operator_role_name" {
-  description = "Name of the CloudShell operator IAM role shared across layers."
+variable "ecs_log_group_prefix" {
+  description = "A project-scoped CloudWatch name prefix for ECS log groups."
   type        = string
 
   validation {
-    condition     = length(trimspace(var.cloudshell_operator_role_name)) > 0
-    error_message = "cloudshell_operator_role_name must be a non-empty string."
-  }
-}
-
-variable "cloudshell_operator_principal_arns" {
-  description = "IAM/SSO principal ARNs in the account allowed to assume the CloudShell operator role."
-  type        = list(string)
-
-  validation {
-    condition     = length(var.cloudshell_operator_principal_arns) > 0 && alltrue([for arn in var.cloudshell_operator_principal_arns : can(regex("^arn:aws:iam::[0-9]{12}:", arn))])
-    error_message = "At least one valid IAM/SSO principal ARN (arn:aws:iam::<account_id>:...) must be provided."
+    condition     = can(regex("^/[-a-zA-Z0-9_.#/]+-$", var.ecs_log_group_prefix))
+    error_message = "ecs_log_group_prefix must be a project-scoped CloudWatch name prefix for ECS log groups."
   }
 }
 

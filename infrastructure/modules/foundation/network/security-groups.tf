@@ -1,5 +1,12 @@
 locals {
+  ecs_migration_security_group_name       = "${var.name_prefix}-ecs-migration-sg"
+  cloudshell_operator_security_group_name = "${var.name_prefix}-cloudshell-operator-sg"
+  rds_security_group_name                 = "${var.name_prefix}-rds-sg"
+
+  # Egress
   vpc_dns_resolver_cidr = "${cidrhost(var.vpc_cidr, 2)}/32"
+  vpc_dns_port          = 53
+  https_egress_port     = 443
 }
 
 # Security Groups
@@ -24,32 +31,32 @@ resource "aws_security_group" "ecs_api" {
 }
 
 resource "aws_security_group" "ecs_migration" {
-  name        = "${local.name_prefix}-ecs-migration-sg"
+  name        = local.ecs_migration_security_group_name
   description = "Security group for one-off ECS database migration tasks."
   vpc_id      = aws_vpc.main.id
 
   tags = {
-    Name = "${local.name_prefix}-ecs-migration-sg"
+    Name = local.ecs_migration_security_group_name
   }
 }
 
 resource "aws_security_group" "cloudshell_operator" {
-  name        = "${local.name_prefix}-cloudshell-operator-sg"
+  name        = local.cloudshell_operator_security_group_name
   description = "Security group for VPC-attached CloudShell operator sessions."
   vpc_id      = aws_vpc.main.id
 
   tags = {
-    Name = "${local.name_prefix}-cloudshell-operator-sg"
+    Name = local.cloudshell_operator_security_group_name
   }
 }
 
 resource "aws_security_group" "rds" {
-  name        = "${local.name_prefix}-rds-sg"
+  name        = local.rds_security_group_name
   description = "Security group for the RDS PostgreSQL cluster."
   vpc_id      = aws_vpc.main.id
 
   tags = {
-    Name = "${local.name_prefix}-rds-sg"
+    Name = local.rds_security_group_name
   }
 }
 
@@ -144,8 +151,8 @@ resource "aws_vpc_security_group_egress_rule" "ecs_api_to_https" {
   cidr_ipv4         = "0.0.0.0/0"
   description       = "Allow HTTPS egress for AWS APIs, ECR, SSM, S3, Grafana Cloud, Sentry, and email provider."
   ip_protocol       = "tcp"
-  from_port         = 443
-  to_port           = 443
+  from_port         = local.https_egress_port
+  to_port           = local.https_egress_port
 }
 
 resource "aws_vpc_security_group_egress_rule" "ecs_api_to_vpc_dns_udp" {
@@ -153,8 +160,8 @@ resource "aws_vpc_security_group_egress_rule" "ecs_api_to_vpc_dns_udp" {
   cidr_ipv4         = local.vpc_dns_resolver_cidr
   description       = "Allow UDP DNS queries to the VPC DNS resolver."
   ip_protocol       = "udp"
-  from_port         = 53
-  to_port           = 53
+  from_port         = local.vpc_dns_port
+  to_port           = local.vpc_dns_port
 }
 
 resource "aws_vpc_security_group_egress_rule" "ecs_api_to_vpc_dns_tcp" {
@@ -162,8 +169,8 @@ resource "aws_vpc_security_group_egress_rule" "ecs_api_to_vpc_dns_tcp" {
   cidr_ipv4         = local.vpc_dns_resolver_cidr
   description       = "Allow TCP DNS queries to the VPC DNS resolver."
   ip_protocol       = "tcp"
-  from_port         = 53
-  to_port           = 53
+  from_port         = local.vpc_dns_port
+  to_port           = local.vpc_dns_port
 }
 
 # Egress Rules — ECS Migration
@@ -181,8 +188,8 @@ resource "aws_vpc_security_group_egress_rule" "ecs_migration_to_https" {
   cidr_ipv4         = "0.0.0.0/0"
   description       = "Allow HTTPS egress for AWS APIs, ECR, SSM, and S3."
   ip_protocol       = "tcp"
-  from_port         = 443
-  to_port           = 443
+  from_port         = local.https_egress_port
+  to_port           = local.https_egress_port
 }
 
 resource "aws_vpc_security_group_egress_rule" "ecs_migration_to_vpc_dns_udp" {
@@ -190,8 +197,8 @@ resource "aws_vpc_security_group_egress_rule" "ecs_migration_to_vpc_dns_udp" {
   cidr_ipv4         = local.vpc_dns_resolver_cidr
   description       = "Allow UDP DNS queries to the VPC DNS resolver."
   ip_protocol       = "udp"
-  from_port         = 53
-  to_port           = 53
+  from_port         = local.vpc_dns_port
+  to_port           = local.vpc_dns_port
 }
 
 resource "aws_vpc_security_group_egress_rule" "ecs_migration_to_vpc_dns_tcp" {
@@ -199,8 +206,8 @@ resource "aws_vpc_security_group_egress_rule" "ecs_migration_to_vpc_dns_tcp" {
   cidr_ipv4         = local.vpc_dns_resolver_cidr
   description       = "Allow TCP DNS queries to the VPC DNS resolver."
   ip_protocol       = "tcp"
-  from_port         = 53
-  to_port           = 53
+  from_port         = local.vpc_dns_port
+  to_port           = local.vpc_dns_port
 }
 
 # Egress Rules — CloudShell Operator
@@ -218,8 +225,8 @@ resource "aws_vpc_security_group_egress_rule" "cloudshell_operator_to_https" {
   cidr_ipv4         = "0.0.0.0/0"
   description       = "Allow HTTPS egress for AWS APIs and SSM Parameter Store."
   ip_protocol       = "tcp"
-  from_port         = 443
-  to_port           = 443
+  from_port         = local.https_egress_port
+  to_port           = local.https_egress_port
 }
 
 resource "aws_vpc_security_group_egress_rule" "cloudshell_operator_to_vpc_dns_udp" {
@@ -227,8 +234,8 @@ resource "aws_vpc_security_group_egress_rule" "cloudshell_operator_to_vpc_dns_ud
   cidr_ipv4         = local.vpc_dns_resolver_cidr
   description       = "Allow UDP DNS queries to the VPC DNS resolver."
   ip_protocol       = "udp"
-  from_port         = 53
-  to_port           = 53
+  from_port         = local.vpc_dns_port
+  to_port           = local.vpc_dns_port
 }
 
 resource "aws_vpc_security_group_egress_rule" "cloudshell_operator_to_vpc_dns_tcp" {
@@ -236,6 +243,6 @@ resource "aws_vpc_security_group_egress_rule" "cloudshell_operator_to_vpc_dns_tc
   cidr_ipv4         = local.vpc_dns_resolver_cidr
   description       = "Allow TCP DNS queries to the VPC DNS resolver."
   ip_protocol       = "tcp"
-  from_port         = 53
-  to_port           = 53
+  from_port         = local.vpc_dns_port
+  to_port           = local.vpc_dns_port
 }

@@ -1,8 +1,9 @@
 locals {
-  name_prefix          = "${var.project}-${var.environment}"
-  cluster_identifier   = "${local.name_prefix}-postgres"
-  subnet_group_name    = "${local.name_prefix}-rds-subnet-group"
-  parameter_group_name = "${local.name_prefix}-${var.parameter_group_family}"
+  engine                 = "postgres"
+  cluster_identifier     = "${var.name_prefix}-postgres"
+  subnet_group_name      = "${var.name_prefix}-rds-subnet-group"
+  parameter_group_family = "${local.engine}${split(".", var.engine_version)[0]}"
+  parameter_group_name   = "${var.name_prefix}-${local.parameter_group_family}"
 }
 
 ephemeral "aws_ssm_parameter" "db_master_password" {
@@ -12,7 +13,7 @@ ephemeral "aws_ssm_parameter" "db_master_password" {
 
 resource "aws_db_subnet_group" "main" {
   name        = local.subnet_group_name
-  description = "Isolated data subnets for ${local.name_prefix} PostgreSQL Multi-AZ DB Cluster."
+  description = "Isolated data subnets for ${var.name_prefix} PostgreSQL Multi-AZ DB Cluster."
   subnet_ids  = var.subnet_ids
 
   tags = {
@@ -22,8 +23,8 @@ resource "aws_db_subnet_group" "main" {
 
 resource "aws_rds_cluster_parameter_group" "main" {
   name        = local.parameter_group_name
-  family      = var.parameter_group_family
-  description = "Cluster parameter group for ${local.name_prefix} PostgreSQL Multi-AZ DB Cluster."
+  family      = local.parameter_group_family
+  description = "Cluster parameter group for ${var.name_prefix} PostgreSQL Multi-AZ DB Cluster."
 
   # Private VPC-only connectivity without in-cluster TLS; rds.force_ssl is static.
   parameter {
@@ -39,7 +40,7 @@ resource "aws_rds_cluster_parameter_group" "main" {
 
 resource "aws_rds_cluster" "main" {
   cluster_identifier              = local.cluster_identifier
-  engine                          = "postgres"
+  engine                          = local.engine
   engine_version                  = var.engine_version
   allow_major_version_upgrade     = false
   db_cluster_instance_class       = var.instance_class

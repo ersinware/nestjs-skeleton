@@ -1,24 +1,4 @@
 # Core
-variable "project" {
-  description = "Project identifier used in resource naming."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.project)) > 0
-    error_message = "project must be a non-empty string."
-  }
-}
-
-variable "environment" {
-  description = "Target deployment environment name."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.environment)) > 0
-    error_message = "environment must be a non-empty string."
-  }
-}
-
 variable "aws_region" {
   description = "AWS region for network resources."
   type        = string
@@ -26,6 +6,16 @@ variable "aws_region" {
   validation {
     condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.aws_region))
     error_message = "aws_region must be a valid AWS region identifier (e.g., eu-north-1)."
+  }
+}
+
+variable "name_prefix" {
+  description = "A project and environment prefix for AWS resource names."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]*[a-z0-9]$", var.name_prefix))
+    error_message = "name_prefix must contain lowercase letters, digits or internal hyphens."
   }
 }
 
@@ -51,13 +41,13 @@ variable "vpc_cidr" {
 }
 
 variable "availability_zones" {
-  description = "Three distinct AWS Availability Zones within aws_region for the 3-AZ network topology."
+  description = "Distinct AWS Availability Zones within aws_region, one per subnet in each tier."
   type        = list(string)
 
   validation {
     condition = (
       length(var.availability_zones) == 3 &&
-      length(distinct(var.availability_zones)) == 3 &&
+      length(distinct(var.availability_zones)) == length(var.availability_zones) &&
       alltrue([
         for az in var.availability_zones :
         startswith(az, var.aws_region) &&
@@ -80,16 +70,16 @@ variable "alb_subnet_name_prefix" {
 }
 
 variable "alb_subnet_cidrs" {
-  description = "Three distinct IPv4 CIDR blocks for the Internal ALB subnets, aligned with availability_zones."
+  description = "Distinct IPv4 CIDR blocks for the Internal ALB subnets, aligned with availability_zones."
   type        = list(string)
 
   validation {
     condition = (
-      length(var.alb_subnet_cidrs) == 3 &&
-      length(distinct(var.alb_subnet_cidrs)) == 3 &&
+      length(var.alb_subnet_cidrs) == length(var.availability_zones) &&
+      length(distinct(var.alb_subnet_cidrs)) == length(var.alb_subnet_cidrs) &&
       alltrue([for cidr in var.alb_subnet_cidrs : can(cidrnetmask(cidr))])
     )
-    error_message = "alb_subnet_cidrs must contain 3 distinct valid IPv4 CIDR blocks."
+    error_message = "alb_subnet_cidrs must contain one distinct valid IPv4 CIDR block per Availability Zone."
   }
 }
 
@@ -104,16 +94,16 @@ variable "ecs_subnet_name_prefix" {
 }
 
 variable "ecs_subnet_cidrs" {
-  description = "Three distinct IPv4 CIDR blocks for the Private ECS subnets, aligned with availability_zones."
+  description = "Distinct IPv4 CIDR blocks for the Private ECS subnets, aligned with availability_zones."
   type        = list(string)
 
   validation {
     condition = (
-      length(var.ecs_subnet_cidrs) == 3 &&
-      length(distinct(var.ecs_subnet_cidrs)) == 3 &&
+      length(var.ecs_subnet_cidrs) == length(var.availability_zones) &&
+      length(distinct(var.ecs_subnet_cidrs)) == length(var.ecs_subnet_cidrs) &&
       alltrue([for cidr in var.ecs_subnet_cidrs : can(cidrnetmask(cidr))])
     )
-    error_message = "ecs_subnet_cidrs must contain 3 distinct valid IPv4 CIDR blocks."
+    error_message = "ecs_subnet_cidrs must contain one distinct valid IPv4 CIDR block per Availability Zone."
   }
 }
 
@@ -128,16 +118,16 @@ variable "data_subnet_name_prefix" {
 }
 
 variable "data_subnet_cidrs" {
-  description = "Three distinct IPv4 CIDR blocks for the Isolated Data subnets, aligned with availability_zones."
+  description = "Distinct IPv4 CIDR blocks for the Isolated Data subnets, aligned with availability_zones."
   type        = list(string)
 
   validation {
     condition = (
-      length(var.data_subnet_cidrs) == 3 &&
-      length(distinct(var.data_subnet_cidrs)) == 3 &&
+      length(var.data_subnet_cidrs) == length(var.availability_zones) &&
+      length(distinct(var.data_subnet_cidrs)) == length(var.data_subnet_cidrs) &&
       alltrue([for cidr in var.data_subnet_cidrs : can(cidrnetmask(cidr))])
     )
-    error_message = "data_subnet_cidrs must contain 3 distinct valid IPv4 CIDR blocks."
+    error_message = "data_subnet_cidrs must contain one distinct valid IPv4 CIDR block per Availability Zone."
   }
 }
 

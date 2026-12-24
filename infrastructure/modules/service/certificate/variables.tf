@@ -1,3 +1,7 @@
+locals {
+  domain_pattern = "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$"
+}
+
 # Certificates & Domains
 variable "cloudflare_zone_id" {
   description = "Cloudflare Zone ID managing DNS validation and CNAME records for API and asset domains."
@@ -14,7 +18,7 @@ variable "api_domain" {
   type        = string
 
   validation {
-    condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", var.api_domain))
+    condition     = can(regex(local.domain_pattern, var.api_domain))
     error_message = "api_domain must be a valid lowercase FQDN without scheme, path, or trailing dot."
   }
 }
@@ -24,7 +28,7 @@ variable "assets_domain" {
   type        = string
 
   validation {
-    condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", var.assets_domain)) && var.assets_domain != var.api_domain
+    condition     = can(regex(local.domain_pattern, var.assets_domain)) && var.assets_domain != var.api_domain
     error_message = "assets_domain must be a valid lowercase FQDN distinct from api_domain."
   }
 }

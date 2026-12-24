@@ -348,7 +348,7 @@ Doğrulanmış ve belgelenmiş production durumu, temiz test sonrası ortam ve k
 
 ---
 
-## [ ] 7. Deployment Documentation Review
+## [ ] 7. Clean-Slate Rehearsal & Deployment Documentation
 
 ### Ön Koşul
 
@@ -356,19 +356,32 @@ Bölüm 6 tamamlanmış olmalı.
 
 ### Özet
 
-`docs/deployment/postgresql/README.md` incelenir; tüm deployment adımlarını uçtan uca tarif eden genel bir `README.md` (veya kalıcı deployment dokümantasyonu) gerekip gerekmediği değerlendirilir, `postgresql/README.md`'nin nihai durumu belirlenir ve [aws-production-checklist.md](aws-production-checklist.md) maddeleri gerçekleşen kurulumla karşılaştırılarak denetlenir.
+Tek seferlik tam sıfırdan kurulum provası (`clean-slate teardown` → dış servis değer/token temini dahil `bootstrap` + `foundation` + DB rol/migration/grant el sıkışması + ilk API yayını + temel canlı doğrulama) yürütülür; bu gerçek kurulum akışı üzerinden kalıcı adım adım deployment rehberi oluşturulur, `docs/deployment/postgresql/README.md` dosyasının nihai durumu belirlenir ve [aws-production-checklist.md](aws-production-checklist.md) maddeleri gerçekleşen kurulumla karşılaştırılarak denetlenir.
 
 ### Amaç
 
-Deployment sonrası repoda parçalı, güncel olmayan veya çakışan kurulum dokümantasyonu kalmamasını ve gelecekteki operatörler için tek, tutarlı bir başvuru akışı sunmak.
+Hem altyapının ve dış entegrasyon kurulumunun gerçek bir sıfırdan kurulumda eksiksiz çalıştığını tek seferde kanıtlamak hem de repoda parçalı, güncel olmayan veya çakışan kurulum dokümantasyonu bırakmadan gelecekteki operatörler için tek, doğrulanmış bir adım adım başvuru rehberi sunmak.
 
 ### Kazanım
 
-Gerçekleşen production kurulumuyla uyumlu, sade ve tekrarsız deployment dokümantasyonu.
+Uçtan uca sıfırdan doğrulanmış deployment prosedürü ve dış bağımlılıkların (Grafana Cloud token'ları, SMTP/Resend, Sentry, Cloudflare vb.) temin adımlarını da içeren kalıcı, sade ve tekrarsız deployment dokümantasyonu.
 
 ### Teknik Kararlar
 
-- Kalıcı deployment dokümantasyonu yalnızca gerçekleşen, doğrulanmış adımları yansıtmalı; geçici plan/checklist artıklarıyla çakışmamalıdır.
+- **Tek seferlik tam sıfırlama (`clean-slate teardown`):** Yalnızca bu sıfırdan kurulum provası içindir (normal operasyonel teardown `bootstrap` state'ini kapsamaz). Silme sırası kesinlikle `service → foundation → bootstrap → SSM parametreleri` şeklindedir _(SSM parametreleri en son silinir; `foundation destroy` sırasında `ephemeral.aws_ssm_parameter` referansı okunabilir olmalıdır)_. Teardown için yapılan tüm geçici konfigürasyon veya backend değişiklikleri tamamlandıktan sonra çalışma ağacından geri alınır.
+- **Sıfırdan kurulum provası akışı:**
+    1. `bootstrap` kurulumu (`local state → apply → init -migrate-state` ile S3 backend'e geçiş ve lokal `terraform.tfstate*` temizliği),
+    2. Dış servis değerlerinin temini ve SSM Parameter Store girişi (`provision-ssm-secrets.mjs` dışındaki harici parametreler: `app/email-api-key`, `app/sentry-dsn`, `observability/otlp-*`, `observability/loki-*` — `Standard` tier, `aws/ssm` KMS key, `Project`/`Environment` tag'leri; değerler asla loglanmadan) ve Cloudflare/GitHub ortam değişkenlerinin doğrulanması,
+    3. `foundation init` ve `foundation apply` (VPC, RDS Multi-AZ, DB SSM URL'leri, ECR, ARM64 `migration` + `fluent-bit` build/push ve ilk Migration task revision'ı),
+    4. Veritabanı rol, migration ve grant el sıkışması (CloudShell VPC `01-before-migration.sql` + SSM rol parolaları → ECS ilk Migration task `exitCode: 0` → CloudShell VPC `02-after-migration.sql`),
+    5. GitHub Actions `deploy.yml` ile ilk API yayını ve temel canlı doğrulama (`/api/health/live` `204`, log/metrics/traces akışı),
+    6. Maliyet kontrolü: `foundation apply` ile RDS Multi-AZ + Regional NAT Gateway ayağa kalkacağı için prova mümkünse aynı oturumda arka arkaya tamamlanır; yayında kalınmayacaksa Bölüm `6` Adım `4`'teki ters sıra teardown uygulanır.
+- Kalıcı deployment dokümantasyonu yalnızca bu provada ve kurulum boyunca gerçekleşen, doğrulanmış adımları yansıtmalı; dış değerlerin/token'ların nereden ve nasıl temin edileceğini (secret değerlerini yazmadan) adım adım açıklamalı ve geçici plan/checklist artıklarıyla çakışmamalıdır.
+- **GitHub Repository ve Environment Kurulumu:** Kalıcı adım adım deployment rehberi, yeni bir GitHub repository'si açılırken uygulanması gereken tüm GitHub yapılandırmalarını da adım adım içermelidir:
+    1. `development` ve `main` branch protection / ruleset kuralları (doğrudan push kapalı, PR zorunlu, zorunlu CI check'leri ve doğrusal/temiz merge kuralları),
+    2. `production` GitHub Environment oluşturma (deployment branch policy yalnızca `main`, gerekli koruma/onay kuralları),
+    3. Repository ve `production` Environment variables & secrets tanımları (AWS OIDC role ARN'leri, AWS region, ECR/ECS/Cloudflare değerleri vb. — secret değerleri asla dokümana yazılmadan).
+- Geçici `docs/deployment/temp.aws-startup.md` (ve varsa `docs/deployment/temp.5.1-clean-slate-teardown.md`) dosyaları, kalıcı adım adım deployment rehberi tamamlandıktan sonra kullanıcı onayıyla silinir.
 - İlk kurulumda `aws_ecs_task_definition.api` ve `aws_ecs_service.api` lokal CLI üzerinden `terragrunt apply` ile oluşturulur; sonraki uygulama release'leri Terraform yerine GitHub Actions (`github_deployment` rolü) üzerinden doğrudan ECS API'siyle (`RegisterTaskDefinition` + `UpdateService`) güncellenir. `ignore_changes = [task_definition, desired_count]` nedeniyle altyapı/env kaynaklı task definition değişikliklerinin servis üzerinde devreye alınması için sonraki CI/CD release'i veya kontrollü `ecs:UpdateService` gerektiği açıkça belirtilir.
 - Grafana Cloud için iki ayrı scoped Access Policy token'ı oluşturma adımı (Collector: `metrics:write`, `traces:write`; Fluent Bit: `logs:write`, okuma/yönetim yetkisi yok) ve karşılık gelen SSM parametreleri (`/nestjs-skeleton/production/observability/otlp-endpoint`, `otlp-headers`, `loki-host`, `loki-instance-id`, `loki-token`) kalıcı deployment dokümanında adım adım yer almalıdır.
 - **Grafana Cloud CloudWatch Metric Scrape (Hazır ama Aktive Edilmedi):** AWS tarafındaki IAM rolü (`nestjs-skeleton-production-grafana-integration-role`, `sts:ExternalId` trust policy ve `cloudwatch:GetMetricData`/`cloudwatch:ListMetrics`/`tag:GetResources` salt-okunur Customer Managed Policy) ve ECS `containerInsights = "enhanced"` yapılandırması `bootstrap`/`foundation` katmanlarında hazırdır; ancak mevcut AWS hesabında Free Tier kredilerini korumak için `Activate advanced features` kapalı bırakıldığından AWS'nin arka plandaki `p-bjrobjtd` SCP'si cross-account `sts:AssumeRole` (ve `us-east-1` `tag:GetResources`) çağrılarını engellemektedir. Kalıcı adım adım deployment dokümanında bu durum açıkça belgelenmeli ve `Activate advanced features` açıldıktan sonra proje/Terraform değişikliği gerektirmeden yalnızca Grafana Cloud UI üzerinden yapılacak adımlar yer almalıdır:
@@ -379,12 +392,16 @@ Gerçekleşen production kurulumuyla uyumlu, sade ve tekrarsız deployment dokü
 
 ### Eylem Planı
 
-- [ ] **1. [Proje]** `docs/deployment/postgresql/README.md` dosyasının içeriğini ve güncelliğini incele.
+- [ ] **1. [Lokal / AWS]** Tam sıfırlama (`clean-slate teardown`) uygula: `service` (S3 asset bucket versiyonları dahil) → `foundation` (RDS `deletion_protection`/final snapshot, ECR imajları, CloudTrail + log bucket) → `bootstrap` (local state'e çekip `tfstate` bucket'ını boşaltarak `destroy` + geçici lokal `terraform.tfstate*` temizliği) → `/nestjs-skeleton/production/` SSM parametrelerinin tamamını sil ve geçici değişiklikleri geri al.
+    - **Doğrulama:** AWS'de `nestjs-skeleton-production-*` kaynaklarının ve `/nestjs-skeleton/production/` SSM parametrelerinin kalmadığını, `git status`'ün geçici değişiklik içermediğini doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **2. [Proje]** Tüm deployment adımlarını kapsayan genel bir `README.md` (ör. `docs/deployment/README.md`) ihtiyacını değerlendir.
+- [ ] **2. [Lokal / AWS / Dış Servisler]** Sıfırdan kurulum provasını uçtan uca çalıştır: `bootstrap` (`local state → S3 init -migrate-state`), dış servis değerlerinin/token'larının temini ve SSM Parameter Store girişi (Grafana Cloud OTLP/Loki token'ları, SMTP/Resend, Sentry vb.), `foundation init/apply`, veritabanı rol/migration/grant el sıkışması (CloudShell `01-before-migration.sql` + `\password` → ECS Migration task `exitCode: 0` → `02-after-migration.sql`) ve `deploy.yml` ile ilk API yayını + temel canlı doğrulama (`/api/health/live` `204`, log/metrics/traces akışı). Tüm gerçek komutları ve dış kaynak temin adımlarını (secret/token değerleri olmadan) kayıt altına al.
+    - **Doğrulama:** Sıfırdan kurulum sonunda `bootstrap`/`foundation`/`service` state'lerinin S3 backend'de temiz durumda olduğunu, `/api/health/live` adresinin `204` döndürdüğünü ve temel telemetry akışının çalıştığını doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **3. [Proje]** Değerlendirme sonucuna göre gerekli genel deployment dokümanını oluştur/güncelle ve `docs/deployment/postgresql/README.md` dosyasını ya sil ya da yeni `.md` dosyasına referans verecek şekilde düzenle.
+- [ ] **3. [AWS]** Prova tamamlandıktan sonra yayında kalınmayacaksa Bölüm `6` Adım `4`'teki ters sıra teardown akışını uygulayarak maliyeti sıfırla.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
-- [ ] **4. [Proje]** [aws-production-checklist.md](aws-production-checklist.md) içindeki tüm maddeleri gerçekleşen deployment ile karşılaştırarak gözden geçir; kasıtlı istisnaları (ör. Free Plan kısıtları) ve kurulum sırasında öğrenilen yeni kalıcı best practice'leri belgeye yansıt.
+- [ ] **4. [Proje]** `docs/deployment/postgresql/README.md` dosyasının içeriğini ve güncelliğini incele; sıfırdan kurulum provasında doğrulanan gerçek akışa dayanarak (GitHub repository kurulumu — `development`/`main` PR zorunlu branch protection/ruleset kuralları, `production` Environment, variables/secrets — ve dış servis değerlerinin/token'ların temini dahil) kalıcı adım adım deployment rehberini (ör. `docs/deployment/README.md`) oluştur ve `docs/deployment/postgresql/README.md` dosyasını ya sil ya da yeni rehbere referans verecek şekilde düzenle.
+    - **Yapılanlar:** _(İş bittikten sonra eklenir.)_
+- [ ] **5. [Proje]** [aws-production-checklist.md](aws-production-checklist.md) içindeki tüm maddeleri gerçekleşen deployment ile karşılaştırarak gözden geçir; kasıtlı istisnaları (ör. Free Plan / `Activate advanced features` kısıtları) ve kurulum sırasında öğrenilen yeni kalıcı best practice'leri belgeye yansıt.
     - **Doğrulama:** `docs/deployment/` altındaki dokümanlar arasında kırık bağlantı, çelişkili talimat veya gereksiz tekrar olmadığını ve [aws-production-checklist.md](aws-production-checklist.md) denetiminin tamamlandığını doğrula.
     - **Yapılanlar:** _(İş bittikten sonra eklenir.)_

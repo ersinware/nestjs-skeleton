@@ -1,9 +1,19 @@
 locals {
-  name_prefix                  = "${var.project}-${var.environment}"
-  ecs_cluster_arn              = "arn:aws:ecs:${var.aws_region}:${var.account}:cluster/${var.ecs_cluster_name}"
-  ecs_api_service_arn          = "arn:aws:ecs:${var.aws_region}:${var.account}:service/${var.ecs_cluster_name}/${local.name_prefix}-api"
-  ecr_repository_arn_pattern   = "arn:aws:ecr:${var.aws_region}:${var.account}:repository/${local.name_prefix}-*"
-  alb_target_group_arn_pattern = "arn:aws:elasticloadbalancing:${var.aws_region}:${var.account}:targetgroup/${local.name_prefix}-*"
+  # Terraform State
+  service_state_objects = "${var.service_state_prefix}/*"
+
+  # Network & ALB
+  security_group_rule_arn_pattern = "arn:aws:ec2:${var.aws_region}:${var.account}:security-group-rule/*"
+  alb_target_group_arn_pattern    = "arn:aws:elasticloadbalancing:${var.aws_region}:${var.account}:targetgroup/${var.name_prefix}-*"
+
+  # ECR
+  ecr_repository_arn_pattern = "arn:aws:ecr:${var.aws_region}:${var.account}:repository/${var.name_prefix}-*"
+
+  # ECS
+  ecs_tasks_principal       = "ecs-tasks.amazonaws.com"
+  ecs_cluster_arn           = "arn:aws:ecs:${var.aws_region}:${var.account}:cluster/${var.ecs_cluster_name}"
+  ecs_api_service_arn       = "arn:aws:ecs:${var.aws_region}:${var.account}:service/${var.ecs_cluster_name}/${var.ecs_api_service_name}"
+  ecs_log_group_arn_pattern = "arn:aws:logs:${var.aws_region}:${var.account}:log-group:${var.ecs_log_group_prefix}*"
 
   ecs_iam_role_arns = [
     aws_iam_role.ecs_execution.arn,
@@ -22,7 +32,7 @@ data "aws_iam_policy_document" "ecs_tasks_trust_policy" {
 
     principals {
       type        = "Service"
-      identifiers = ["ecs-tasks.amazonaws.com"]
+      identifiers = [local.ecs_tasks_principal]
     }
 
     condition {
@@ -67,7 +77,7 @@ resource "aws_iam_role" "ecs_migration" {
 
 # GitHub Image Build Role
 resource "aws_iam_role" "github_image_build" {
-  name               = "${local.name_prefix}-github-image-build-role"
+  name               = "${var.name_prefix}-github-image-build-role"
   assume_role_policy = data.aws_iam_policy_document.github_oidc_trust_policy.json
 }
 
@@ -98,7 +108,7 @@ data "aws_iam_policy_document" "github_image_build_permissions_policy" {
 }
 
 resource "aws_iam_policy" "github_image_build" {
-  name        = "${local.name_prefix}-github-image-build"
+  name        = "${var.name_prefix}-github-image-build"
   description = "ECR authentication and project repository image push permissions for GitHub Actions."
   policy      = data.aws_iam_policy_document.github_image_build_permissions_policy.json
 }
@@ -110,7 +120,7 @@ resource "aws_iam_role_policy_attachment" "github_image_build" {
 
 # GitHub Terraform Role
 resource "aws_iam_role" "github_terraform" {
-  name               = "${local.name_prefix}-github-terraform-role"
+  name               = "${var.name_prefix}-github-terraform-role"
   assume_role_policy = data.aws_iam_policy_document.github_oidc_trust_policy.json
 }
 
@@ -125,7 +135,7 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = ["service/*"]
+      values   = [local.service_state_objects]
     }
   }
 
@@ -138,7 +148,7 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
       "s3:PutObject",
     ]
 
-    resources = ["${aws_s3_bucket.tfstate.arn}/service/*"]
+    resources = ["${aws_s3_bucket.tfstate.arn}/${local.service_state_objects}"]
   }
 
   statement {
@@ -150,7 +160,7 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
-      values   = ["ecs-tasks.amazonaws.com"]
+      values   = [local.ecs_tasks_principal]
     }
   }
 
@@ -207,7 +217,7 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
     ]
     resources = [
       "arn:aws:ec2:${var.aws_region}:${var.account}:security-group/*",
-      "arn:aws:ec2:${var.aws_region}:${var.account}:security-group-rule/*",
+      local.security_group_rule_arn_pattern,
     ]
   }
 
@@ -218,7 +228,7 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
       "ec2:CreateTags",
       "ec2:DeleteTags",
     ]
-    resources = ["arn:aws:ec2:${var.aws_region}:${var.account}:security-group-rule/*"]
+    resources = [local.security_group_rule_arn_pattern]
   }
 
   statement {
@@ -233,10 +243,10 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
     effect  = "Allow"
     actions = ["elasticache:*"]
     resources = [
-      "arn:aws:elasticache:${var.aws_region}:${var.account}:cluster:${local.name_prefix}-*",
-      "arn:aws:elasticache:${var.aws_region}:${var.account}:parametergroup:${local.name_prefix}-*",
-      "arn:aws:elasticache:${var.aws_region}:${var.account}:replicationgroup:${local.name_prefix}-*",
-      "arn:aws:elasticache:${var.aws_region}:${var.account}:subnetgroup:${local.name_prefix}-*",
+      "arn:aws:elasticache:${var.aws_region}:${var.account}:cluster:${var.name_prefix}-*",
+      "arn:aws:elasticache:${var.aws_region}:${var.account}:parametergroup:${var.name_prefix}-*",
+      "arn:aws:elasticache:${var.aws_region}:${var.account}:replicationgroup:${var.name_prefix}-*",
+      "arn:aws:elasticache:${var.aws_region}:${var.account}:subnetgroup:${var.name_prefix}-*",
     ]
   }
 
@@ -256,7 +266,7 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
       "s3:PutEncryptionConfiguration",
       "s3:PutLifecycleConfiguration",
     ]
-    resources = ["arn:aws:s3:::${local.name_prefix}-assets-${var.account}"]
+    resources = ["arn:aws:s3:::${var.assets_bucket_name}"]
   }
 
   statement {
@@ -275,7 +285,7 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
     actions = ["acm:*"]
     resources = [
       "arn:aws:acm:${var.aws_region}:${var.account}:certificate/*",
-      "arn:aws:acm:us-east-1:${var.account}:certificate/*",
+      "arn:aws:acm:${var.viewer_certificate_region}:${var.account}:certificate/*",
     ]
   }
 
@@ -291,9 +301,9 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
     effect  = "Allow"
     actions = ["elasticloadbalancing:*"]
     resources = [
-      "arn:aws:elasticloadbalancing:${var.aws_region}:${var.account}:loadbalancer/app/${local.name_prefix}-*",
+      "arn:aws:elasticloadbalancing:${var.aws_region}:${var.account}:loadbalancer/app/${var.name_prefix}-*",
       local.alb_target_group_arn_pattern,
-      "arn:aws:elasticloadbalancing:${var.aws_region}:${var.account}:listener/app/${local.name_prefix}-*",
+      "arn:aws:elasticloadbalancing:${var.aws_region}:${var.account}:listener/app/${var.name_prefix}-*",
     ]
   }
 
@@ -379,14 +389,14 @@ data "aws_iam_policy_document" "github_terraform_permissions_policy" {
       "logs:UntagResource",
     ]
     resources = [
-      "arn:aws:logs:${var.aws_region}:${var.account}:log-group:/ecs/${local.name_prefix}-*",
-      "arn:aws:logs:${var.aws_region}:${var.account}:log-group:/ecs/${local.name_prefix}-*:*",
+      local.ecs_log_group_arn_pattern,
+      "${local.ecs_log_group_arn_pattern}:*",
     ]
   }
 }
 
 resource "aws_iam_policy" "github_terraform" {
-  name        = "${local.name_prefix}-github-terraform"
+  name        = "${var.name_prefix}-github-terraform"
   description = "Service layer Terraform state, discovery, and resource management permissions for GitHub Actions."
   policy      = data.aws_iam_policy_document.github_terraform_permissions_policy.json
 }
@@ -398,7 +408,7 @@ resource "aws_iam_role_policy_attachment" "github_terraform" {
 
 # GitHub Deployment Role
 resource "aws_iam_role" "github_deployment" {
-  name               = "${local.name_prefix}-github-deployment-role"
+  name               = "${var.name_prefix}-github-deployment-role"
   assume_role_policy = data.aws_iam_policy_document.github_oidc_trust_policy.json
 }
 
@@ -485,13 +495,13 @@ data "aws_iam_policy_document" "github_deployment_permissions_policy" {
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
-      values   = ["ecs-tasks.amazonaws.com"]
+      values   = [local.ecs_tasks_principal]
     }
   }
 }
 
 resource "aws_iam_policy" "github_deployment" {
-  name        = "${local.name_prefix}-github-deployment"
+  name        = "${var.name_prefix}-github-deployment"
   description = "ECS migration execution, API service rollout, and read-only deployment verification permissions."
   policy      = data.aws_iam_policy_document.github_deployment_permissions_policy.json
 }
@@ -558,7 +568,7 @@ data "aws_iam_policy_document" "grafana_integration_trust_policy" {
 }
 
 resource "aws_iam_role" "grafana_integration" {
-  name               = "${local.name_prefix}-grafana-integration-role"
+  name               = "${var.name_prefix}-grafana-integration-role"
   assume_role_policy = data.aws_iam_policy_document.grafana_integration_trust_policy.json
 }
 
@@ -576,7 +586,7 @@ data "aws_iam_policy_document" "grafana_integration_permissions_policy" {
 }
 
 resource "aws_iam_policy" "grafana_integration" {
-  name        = "${local.name_prefix}-grafana-integration"
+  name        = "${var.name_prefix}-grafana-integration"
   description = "Read-only CloudWatch metrics and resource tag discovery permissions for Grafana Cloud Metric Scrape."
   policy      = data.aws_iam_policy_document.grafana_integration_permissions_policy.json
 }

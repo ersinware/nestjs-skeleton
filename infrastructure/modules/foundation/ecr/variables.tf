@@ -9,6 +9,21 @@ variable "repository_name" {
   }
 }
 
+variable "image_types" {
+  description = "Distinct release image types used by the ECR publisher and tag selectors."
+  type = object({
+    api            = string
+    migration      = string
+    otel_collector = string
+    fluent_bit     = string
+  })
+
+  validation {
+    condition     = length(distinct(values(var.image_types))) == length(var.image_types) && alltrue([for image in values(var.image_types) : can(regex("^[a-z][a-z0-9-]*$", image))])
+    error_message = "image_types must be unique lowercase names starting with a letter and containing only letters, digits and hyphens."
+  }
+}
+
 # Lifecycle
 variable "ecr_untagged_retention_days" {
   description = "Number of days to retain untagged ECR images before expiration."

@@ -1,21 +1,16 @@
-# Core
-variable "project" {
-  description = "Project identifier used in CloudFront and policy naming."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.project)) > 0
-    error_message = "project must be a non-empty string."
-  }
+locals {
+  domain_pattern                 = "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$"
+  viewer_certificate_arn_pattern = "^arn:aws:acm:${var.viewer_certificate_region}:[0-9]{12}:certificate/[0-9a-f-]+$"
 }
 
-variable "environment" {
-  description = "Target deployment environment name."
+# Core
+variable "name_prefix" {
+  description = "A project and environment prefix for AWS resource names."
   type        = string
 
   validation {
-    condition     = length(trimspace(var.environment)) > 0
-    error_message = "environment must be a non-empty string."
+    condition     = can(regex("^[a-z0-9][a-z0-9-]*[a-z0-9]$", var.name_prefix))
+    error_message = "name_prefix must contain lowercase letters, digits or internal hyphens."
   }
 }
 
@@ -60,7 +55,27 @@ variable "alb_security_group_id" {
   }
 }
 
+variable "alb_https_port" {
+  description = "An integer HTTPS listener port between 1 and 65535."
+  type        = number
+
+  validation {
+    condition     = var.alb_https_port >= 1 && var.alb_https_port <= 65535 && floor(var.alb_https_port) == var.alb_https_port
+    error_message = "alb_https_port must be an integer HTTPS listener port between 1 and 65535."
+  }
+}
+
 # Certificates & Domains
+variable "viewer_certificate_region" {
+  description = "AWS region required for CloudFront viewer certificates."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.viewer_certificate_region))
+    error_message = "viewer_certificate_region must be a valid AWS region identifier."
+  }
+}
+
 variable "cloudflare_zone_id" {
   description = "Cloudflare Zone ID managing DNS records for API and asset domains."
   type        = string
@@ -76,7 +91,7 @@ variable "api_domain" {
   type        = string
 
   validation {
-    condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", var.api_domain))
+    condition     = can(regex(local.domain_pattern, var.api_domain))
     error_message = "api_domain must be a valid lowercase FQDN without scheme, path, or trailing dot."
   }
 }
@@ -86,28 +101,28 @@ variable "assets_domain" {
   type        = string
 
   validation {
-    condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", var.assets_domain)) && var.assets_domain != var.api_domain
+    condition     = can(regex(local.domain_pattern, var.assets_domain)) && var.assets_domain != var.api_domain
     error_message = "assets_domain must be a valid lowercase FQDN distinct from api_domain."
   }
 }
 
 variable "api_viewer_certificate_arn" {
-  description = "ARN of the validated us-east-1 ACM certificate for the API CloudFront distribution."
+  description = "ARN of the validated viewer ACM certificate for the API CloudFront distribution."
   type        = string
 
   validation {
-    condition     = can(regex("^arn:aws:acm:us-east-1:[0-9]{12}:certificate/[0-9a-f-]+$", var.api_viewer_certificate_arn))
-    error_message = "api_viewer_certificate_arn must be a valid us-east-1 ACM certificate ARN."
+    condition     = can(regex(local.viewer_certificate_arn_pattern, var.api_viewer_certificate_arn))
+    error_message = "api_viewer_certificate_arn must be a valid CloudFront viewer ACM certificate ARN."
   }
 }
 
 variable "assets_viewer_certificate_arn" {
-  description = "ARN of the validated us-east-1 ACM certificate for the assets CloudFront distribution."
+  description = "ARN of the validated viewer ACM certificate for the assets CloudFront distribution."
   type        = string
 
   validation {
-    condition     = can(regex("^arn:aws:acm:us-east-1:[0-9]{12}:certificate/[0-9a-f-]+$", var.assets_viewer_certificate_arn))
-    error_message = "assets_viewer_certificate_arn must be a valid us-east-1 ACM certificate ARN."
+    condition     = can(regex(local.viewer_certificate_arn_pattern, var.assets_viewer_certificate_arn))
+    error_message = "assets_viewer_certificate_arn must be a valid CloudFront viewer ACM certificate ARN."
   }
 }
 

@@ -5,6 +5,6 @@ resource "aws_vpc_endpoint" "s3" {
   route_table_ids   = [aws_route_table.ecs.id]
 
   tags = {
-    Name = "${local.name_prefix}-s3-gateway-endpoint"
+    Name = "${var.name_prefix}-s3-gateway-endpoint"
   }
 }

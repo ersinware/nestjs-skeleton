@@ -1,10 +1,13 @@
+locals {
+  image_types = merge(var.image_types, { migration = "migration" })
+}
+
 module "network" {
   source = "./network"
 
   # Core
-  project     = var.project
-  environment = var.environment
   aws_region  = var.aws_region
+  name_prefix = var.name_prefix
 
   # VPC & Subnets
   vpc_name                = var.vpc_name
@@ -30,8 +33,7 @@ module "secrets_iam" {
   source = "./secrets-iam"
 
   # Core
-  project     = var.project
-  environment = var.environment
+  name_prefix = var.name_prefix
 
   # IAM Roles
   ecs_execution_role_name           = var.ecs_execution_role_name
@@ -47,6 +49,7 @@ module "ecr" {
 
   # Repository
   repository_name = var.ecr_repository_name
+  image_types     = local.image_types
 
   # Lifecycle
   ecr_untagged_retention_days  = var.ecr_untagged_retention_days
@@ -58,17 +61,15 @@ module "cloudtrail" {
 
   # Core
   account     = var.account
-  project     = var.project
-  environment = var.environment
   aws_region  = var.aws_region
+  name_prefix = var.name_prefix
 }
 
 module "budget" {
   source = "./budget"
 
   # Core
-  project     = var.project
-  environment = var.environment
+  name_prefix = var.name_prefix
 
   # Alerts & Thresholds
   alert_email                = var.alert_email
@@ -80,8 +81,7 @@ module "rds" {
   source = "./rds"
 
   # Core
-  project     = var.project
-  environment = var.environment
+  name_prefix = var.name_prefix
 
   # Network
   subnet_ids        = module.network.data_subnet_ids
@@ -89,12 +89,11 @@ module "rds" {
   port              = var.postgres_port
 
   # Engine & Sizing
-  engine_version         = var.db_engine_version
-  parameter_group_family = var.db_parameter_group_family
-  instance_class         = var.db_instance_class
-  allocated_storage      = var.db_allocated_storage
+  engine_version    = var.db_engine_version
+  instance_class    = var.db_instance_class
+  allocated_storage = var.db_allocated_storage
 
-  # Credentials
+  # Database & Credentials
   database_name              = var.db_name
   master_username            = var.db_master_username
   master_password_ssm_arn    = var.ssm_parameter_arns.db_master_password
@@ -110,27 +109,32 @@ module "ecs" {
   source = "./ecs"
 
   # Core
-  otel_service_name = var.otel_service_name
-  environment       = var.environment
-  aws_region        = var.aws_region
+  environment = var.environment
+  aws_region  = var.aws_region
 
   # Cluster
-  cluster_name = var.ecs_cluster_name
+  cluster_name      = var.ecs_cluster_name
+  capacity_provider = var.ecs_capacity_provider
 
   # IAM Roles
   migration_execution_role_name = var.ecs_migration_execution_role_name
   migration_task_role_name      = var.ecs_migration_role_name
 
+  # Migration Task
+  migration_task_family = var.ecs_migration_task_family
+  log_group_prefix      = var.ecs_log_group_prefix
+  otel_service_name     = var.otel_service_name
+
   # Container Images
-  ecr_repository_name        = module.ecr.repository_name
-  ecr_repository_url         = module.ecr.repository_url
+  ecr_repository_name = module.ecr.repository_name
+  ecr_repository_url  = module.ecr.repository_url
+  image_types = {
+    migration  = local.image_types.migration
+    fluent_bit = local.image_types.fluent_bit
+  }
   publish_images_script_path = var.publish_images_script_path
   release_sha                = var.release_sha
 
-  # Migration Task
-  migration_task_family    = var.ecs_migration_task_family
-  migration_db_url_ssm_arn = var.ssm_parameter_arns.db_migration_url
-  loki_host_ssm_arn        = var.ssm_parameter_arns.observability_loki_host
-  loki_instance_id_ssm_arn = var.ssm_parameter_arns.observability_loki_instance_id
-  loki_token_ssm_arn       = var.ssm_parameter_arns.observability_loki_token
+  # Migration Secrets
+  ssm_parameter_arns = var.ssm_parameter_arns
 }

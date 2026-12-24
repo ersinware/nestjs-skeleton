@@ -1,12 +1,12 @@
 # Core
-variable "account" {
-  description = "Target 12-digit AWS account ID."
-  type        = string
-}
-
 variable "project" {
-  description = "Project identifier used in resource naming and cross-state discovery."
+  description = "A non-empty project tag for network discovery."
   type        = string
+
+  validation {
+    condition     = length(trimspace(var.project)) > 0
+    error_message = "project must be a non-empty project tag for network discovery."
+  }
 }
 
 variable "environment" {
@@ -19,7 +19,12 @@ variable "aws_region" {
   type        = string
 }
 
-# Cross-Layer Discovery
+variable "name_prefix" {
+  description = "Project and environment prefix for AWS resource names."
+  type        = string
+}
+
+# Network
 variable "vpc_name" {
   description = "VPC Name tag shared with foundation for network discovery."
   type        = string
@@ -27,6 +32,16 @@ variable "vpc_name" {
   validation {
     condition     = length(trimspace(var.vpc_name)) > 0
     error_message = "vpc_name must be a non-empty string."
+  }
+}
+
+variable "subnet_count" {
+  description = "Expected number of subnets per tier, one per Availability Zone."
+  type        = number
+
+  validation {
+    condition     = var.subnet_count >= 1 && floor(var.subnet_count) == var.subnet_count
+    error_message = "subnet_count must be a positive integer."
   }
 }
 
@@ -90,16 +105,12 @@ variable "valkey_security_group_name" {
   }
 }
 
-variable "ecs_cluster_name" {
-  description = "Name of the ECS cluster shared with foundation."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_cluster_name))
-    error_message = "ecs_cluster_name must be 1 to 255 letters, numbers, underscores, or hyphens."
-  }
+variable "valkey_port" {
+  description = "Shared TCP port for all Valkey replication groups and the foundation security group rules."
+  type        = number
 }
 
+# IAM Roles
 variable "ecs_execution_role_name" {
   description = "Name of the ECS API task execution IAM role created in bootstrap."
   type        = string
@@ -120,6 +131,13 @@ variable "ecs_runtime_role_name" {
   }
 }
 
+# SSM Parameters
+variable "ssm_parameter_arns" {
+  description = "Map of logical parameter keys to SSM Parameter Store ARNs sourced from infrastructure/ssm-parameters.json."
+  type        = map(string)
+}
+
+# ECR
 variable "ecr_repository_name" {
   description = "Name of the release ECR repository shared with foundation."
   type        = string
@@ -130,25 +148,24 @@ variable "ecr_repository_name" {
   }
 }
 
+variable "image_types" {
+  description = "Distinct release image types used by the ECR publisher and tag selectors."
+  type = object({
+    api            = string
+    otel_collector = string
+    fluent_bit     = string
+  })
+}
+
 # Valkey
 variable "valkey_engine_version" {
   description = "Valkey engine version for the ElastiCache replication groups."
   type        = string
 }
 
-variable "valkey_parameter_group_family" {
-  description = "ElastiCache parameter group family matching the Valkey major version."
-  type        = string
-}
-
 variable "valkey_node_type" {
   description = "ElastiCache node type for the Valkey replication group members."
   type        = string
-}
-
-variable "valkey_port" {
-  description = "Shared TCP port for all Valkey replication groups and the foundation security group rules."
-  type        = number
 }
 
 variable "valkey_stores" {
@@ -164,12 +181,22 @@ variable "valkey_stores" {
 }
 
 # Storage
+variable "assets_bucket_name" {
+  description = "Name of the private S3 asset bucket."
+  type        = string
+}
+
 variable "asset_cors_allowed_origins" {
   description = "Explicit HTTPS frontend origin allowlist permitted to execute presigned PUT uploads to the asset bucket."
   type        = list(string)
 }
 
 # Certificates & CDN
+variable "viewer_certificate_region" {
+  description = "AWS region required for CloudFront viewer certificates."
+  type        = string
+}
+
 variable "cloudflare_zone_id" {
   description = "Cloudflare Zone ID managing DNS validation and CNAME records for API and asset domains."
   type        = string
@@ -185,14 +212,40 @@ variable "assets_domain" {
   type        = string
 }
 
-# ECS & API
+# ECS
+variable "ecs_cluster_name" {
+  description = "Name of the ECS cluster shared with foundation."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_cluster_name))
+    error_message = "ecs_cluster_name must be 1 to 255 letters, numbers, underscores, or hyphens."
+  }
+}
+
+variable "ecs_capacity_provider" {
+  description = "Capacity provider associated with the ECS cluster and used by the API service."
+  type        = string
+}
+
+variable "ecs_api_service_name" {
+  description = "An ECS API service name with 1-255 letters, digits, hyphens or underscores."
+  type        = string
+}
+
 variable "ecs_api_task_family" {
   description = "ECS task definition family name for the API service shared with bootstrap."
   type        = string
 }
 
+variable "ecs_log_group_prefix" {
+  description = "A project-scoped CloudWatch name prefix for ECS log groups."
+  type        = string
+}
+
+# Container Images
 variable "publish_images_script_path" {
-  description = "Absolute path to infrastructure/script/publish-ecr-images.mjs."
+  description = "Absolute path to the ECR image publisher."
   type        = string
 }
 
@@ -201,9 +254,10 @@ variable "release_sha" {
   type        = string
 }
 
-variable "ssm_parameter_arns" {
-  description = "Map of logical parameter keys to SSM Parameter Store ARNs sourced from infrastructure/ssm-parameters.json."
-  type        = map(string)
+# Application Runtime
+variable "otel_collector_address" {
+  description = "Loopback listener used by the API OTLP exporters."
+  type        = string
 }
 
 variable "api_env" {

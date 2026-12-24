@@ -1,6 +1,6 @@
 locals {
-  env         = read_terragrunt_config("env.local.hcl").locals
-  valkey_port = 6379
+  valkey_port            = 6379
+  otel_collector_address = "127.0.0.1:4318"
 
   api_env = {
     # App
@@ -47,7 +47,7 @@ locals {
     HEALTH_RSS_LIMIT_MB  = 1024
 
     # Storage
-    STORAGE_REGION          = local.env.aws_region
+    STORAGE_REGION          = read_terragrunt_config("env.local.hcl").locals.aws_region
     STORAGE_CONNECT_TIMEOUT = 5
     STORAGE_REQUEST_TIMEOUT = 15
 
@@ -56,8 +56,8 @@ locals {
 
     # OpenTelemetry
     OTEL_SDK_DISABLED                   = "false"
-    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT  = "http://127.0.0.1:4318/v1/traces"
-    OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = "http://127.0.0.1:4318/v1/metrics"
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT  = "http://${local.otel_collector_address}/v1/traces"
+    OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = "http://${local.otel_collector_address}/v1/metrics"
     OTEL_SERVICE_NAME                   = "nestjs-skeleton"
     OTEL_RESOURCE_ATTRIBUTES            = "service.namespace=nestjs-skeleton,deployment.environment.name=production"
     OTEL_NODE_RESOURCE_DETECTORS        = "env,host,process,serviceinstance"

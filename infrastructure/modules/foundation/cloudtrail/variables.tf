@@ -9,26 +9,6 @@ variable "account" {
   }
 }
 
-variable "project" {
-  description = "Project identifier used in resource naming."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.project)) > 0
-    error_message = "project must be a non-empty string."
-  }
-}
-
-variable "environment" {
-  description = "Target deployment environment name."
-  type        = string
-
-  validation {
-    condition     = length(trimspace(var.environment)) > 0
-    error_message = "environment must be a non-empty string."
-  }
-}
-
 variable "aws_region" {
   description = "AWS region for CloudTrail resources."
   type        = string
@@ -36,5 +16,14 @@ variable "aws_region" {
   validation {
     condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.aws_region))
     error_message = "aws_region must be a valid AWS region identifier (e.g., eu-north-1)."
+  }
+}
+variable "name_prefix" {
+  description = "A project and environment prefix for AWS resource names."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]*[a-z0-9]$", var.name_prefix))
+    error_message = "name_prefix must contain lowercase letters, digits or internal hyphens."
   }
 }

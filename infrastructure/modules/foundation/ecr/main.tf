@@ -33,10 +33,10 @@ resource "aws_ecr_lifecycle_policy" "release" {
       },
       {
         rulePriority = 2
-        description  = "Retain the last ${var.ecr_retained_images_per_type} api images"
+        description  = "Retain the last ${var.ecr_retained_images_per_type} ${var.image_types.api} images"
         selection = {
           tagStatus     = "tagged"
-          tagPrefixList = ["api-"]
+          tagPrefixList = ["${var.image_types.api}-"]
           countType     = "imageCountMoreThan"
           countNumber   = var.ecr_retained_images_per_type
         }
@@ -46,10 +46,10 @@ resource "aws_ecr_lifecycle_policy" "release" {
       },
       {
         rulePriority = 3
-        description  = "Retain the last ${var.ecr_retained_images_per_type} migration images"
+        description  = "Retain the last ${var.ecr_retained_images_per_type} ${var.image_types.migration} images"
         selection = {
           tagStatus     = "tagged"
-          tagPrefixList = ["migration-"]
+          tagPrefixList = ["${var.image_types.migration}-"]
           countType     = "imageCountMoreThan"
           countNumber   = var.ecr_retained_images_per_type
         }
@@ -59,10 +59,10 @@ resource "aws_ecr_lifecycle_policy" "release" {
       },
       {
         rulePriority = 4
-        description  = "Retain the last ${var.ecr_retained_images_per_type} otel-collector images"
+        description  = "Retain the last ${var.ecr_retained_images_per_type} ${var.image_types.otel_collector} images"
         selection = {
           tagStatus     = "tagged"
-          tagPrefixList = ["otel-collector-"]
+          tagPrefixList = ["${var.image_types.otel_collector}-"]
           countType     = "imageCountMoreThan"
           countNumber   = var.ecr_retained_images_per_type
         }
@@ -72,10 +72,10 @@ resource "aws_ecr_lifecycle_policy" "release" {
       },
       {
         rulePriority = 5
-        description  = "Retain the last ${var.ecr_retained_images_per_type} fluent-bit images"
+        description  = "Retain the last ${var.ecr_retained_images_per_type} ${var.image_types.fluent_bit} images"
         selection = {
           tagStatus     = "tagged"
-          tagPrefixList = ["fluent-bit-"]
+          tagPrefixList = ["${var.image_types.fluent_bit}-"]
           countType     = "imageCountMoreThan"
           countNumber   = var.ecr_retained_images_per_type
         }
