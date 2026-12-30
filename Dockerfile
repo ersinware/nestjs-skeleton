@@ -37,7 +37,7 @@ COPY --from=builder --chown=0:0 --chmod=a=rX /app/dist/src ./dist/src
 COPY package.json drizzle.config.ts ./
 COPY drizzle/*.sql ./drizzle/
 COPY drizzle/meta/_journal.json ./drizzle/meta/
-CMD ["npm", "run", "db:migrate:init"]
+CMD ["npm", "run", "db:migrate"]
 
 FROM dependencies AS prod-deps
 ENV CI=true

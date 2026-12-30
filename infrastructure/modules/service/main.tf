@@ -149,6 +149,7 @@ module "ecs" {
   redis_session_host    = module.valkey.stores["session"].primary_endpoint_address
   redis_rate_limit_host = module.valkey.stores["rate_limit"].primary_endpoint_address
   storage_bucket        = module.storage.bucket_name
+  storage_region        = module.storage.bucket_region
 
   # Application Runtime
   ssm_parameter_arns     = var.ssm_parameter_arns

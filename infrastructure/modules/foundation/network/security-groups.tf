@@ -12,7 +12,7 @@ locals {
 # Security Groups
 resource "aws_security_group" "alb" {
   name        = var.alb_security_group_name
-  description = "Security group for the Internal ALB (ingress from CloudFront VPC Origin is attached in service state)."
+  description = "Security group for the Internal ALB."
   vpc_id      = aws_vpc.main.id
 
   tags = {
@@ -71,7 +71,6 @@ resource "aws_security_group" "valkey" {
 }
 
 # Ingress Rules
-# TODO(3.5): Attach ALB ingress rule from the CloudFront VPC Origin SG in the service stack.
 resource "aws_vpc_security_group_ingress_rule" "ecs_api_from_alb" {
   security_group_id            = aws_security_group.ecs_api.id
   referenced_security_group_id = aws_security_group.alb.id

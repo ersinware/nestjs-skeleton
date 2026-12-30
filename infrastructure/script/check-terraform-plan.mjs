@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * @file check-plan-guards.mjs
+ * @file check-terraform-plan.mjs
  * @description Guards saved Terraform/Terragrunt plan JSON against destructive changes on protected stateful resources.
  */
 import { readFileSync } from 'node:fs';
@@ -40,7 +40,7 @@ class PlanFormatError extends Error {
  */
 function loadPlanJson(args) {
     if (args.length > 1) {
-        throw new PlanFormatError('Usage: check-plan-guards.mjs [plan.json | -]');
+        throw new PlanFormatError('Usage: check-terraform-plan.mjs [plan.json | -]');
     }
 
     let raw, source;

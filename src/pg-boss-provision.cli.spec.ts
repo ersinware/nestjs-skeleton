@@ -6,6 +6,7 @@
 import { Logger as NestLogger } from '@nestjs/common';
 import { EventEmitter } from 'node:events';
 import type { PgBoss } from 'pg-boss';
+import { ENV } from 'src/core/config';
 import {
     JOB_QUEUE_DEAD_LETTER,
     JOB_QUEUE_DEAD_LETTER_OPTIONS,
@@ -17,6 +18,7 @@ import { AdminJobQueue } from 'src/module/admin/domain/job/admin-job-queue.enum'
 import { UserJobQueue } from 'src/module/user/domain/job/user-job-queue.enum';
 import { AdminSessionRevocationJobQueue } from 'src/shared/domain/admin';
 import { UserSessionRevocationJobQueue } from 'src/shared/domain/user';
+import { SystemException } from 'src/shared/exception';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockInstance } from 'vitest';
 
 describe('pg-boss-provision CLI', () => {
@@ -43,10 +45,6 @@ describe('pg-boss-provision CLI', () => {
          */
         bossEmitter: EventEmitter<PgBossEventMap>,
         /**
-         * Supplies the resolved writer URL without reading dotenv files.
-         */
-        resolveDatabaseUrl: Mock<() => string>,
-        /**
          * Captures client startup.
          */
         start: Mock<PgBoss['start']>,
@@ -67,10 +65,10 @@ describe('pg-boss-provision CLI', () => {
         vi.resetModules();
         originalExitCode = process.exitCode;
         process.exitCode = undefined;
+        vi.stubEnv(ENV.DATABASE_URL, databaseUrl);
 
         bossOptions = undefined;
         bossEmitter = new EventEmitter<PgBossEventMap>();
-        resolveDatabaseUrl = vi.fn<() => string>().mockReturnValue(databaseUrl);
         start = vi.fn<PgBoss['start']>();
         stop = vi.fn<PgBoss['stop']>().mockResolvedValue(undefined);
         provisionJobQueue = vi.fn<(...args: unknown[]) => Promise<void>>().mockResolvedValue(undefined);
@@ -90,9 +88,6 @@ describe('pg-boss-provision CLI', () => {
         });
 
         vi.doMock('pg-boss', () => ({ PgBoss: PgBossMock }));
-        vi.doMock('src/core/config', () => ({
-            resolveDatabaseUrl,
-        }));
         vi.doMock('src/core/job-queue', () => ({
             JOB_QUEUE_DEAD_LETTER,
             JOB_QUEUE_DEAD_LETTER_OPTIONS,
@@ -105,8 +100,8 @@ describe('pg-boss-provision CLI', () => {
 
     afterEach(() => {
         process.exitCode = originalExitCode;
+        vi.unstubAllEnvs();
         vi.doUnmock('pg-boss');
-        vi.doUnmock('src/core/config');
         vi.doUnmock('src/core/job-queue');
     });
 
@@ -160,11 +155,11 @@ describe('pg-boss-provision CLI', () => {
         expect(process.exitCode).toBe(1);
     });
 
-    it('reports URL resolution failures and sets exitCode 1 without starting pg-boss', async () => {
-        const error = new Error('DATABASE_URL missing.');
-        resolveDatabaseUrl.mockImplementationOnce(() => {
-            throw error;
-        });
+    it.each([
+        ['unset', undefined],
+        ['empty', ''],
+    ] as const)('reports %s DATABASE_URL and sets exitCode 1 without starting pg-boss', async (_label, value) => {
+        vi.stubEnv(ENV.DATABASE_URL, value);
 
         await import('src/pg-boss-provision.cli.js');
 
@@ -176,7 +171,9 @@ describe('pg-boss-provision CLI', () => {
             class: 'pg-boss-provision.cli.ts',
             method: 'provision',
             message: 'pg-boss queue provisioning failed.',
-            error,
+            error: new SystemException(`${ENV.DATABASE_URL} environment variable is not defined.`, {
+                context: { class: 'pg-boss-provision.cli.ts', method: 'provision' },
+            }),
         });
         expect(bossOptions).toBeUndefined();
         expect(start).not.toHaveBeenCalled();

@@ -8,7 +8,7 @@ import 'reflect-metadata';
 
 import { Logger as NestLogger } from '@nestjs/common';
 import { PgBoss } from 'pg-boss';
-import { resolveDatabaseUrl } from 'src/core/config';
+import { ENV } from 'src/core/config';
 import {
     JOB_QUEUE_DEAD_LETTER,
     JOB_QUEUE_DEAD_LETTER_OPTIONS,
@@ -22,6 +22,7 @@ import { AdminJobQueue } from 'src/module/admin/domain/job/admin-job-queue.enum'
 import { UserJobQueue } from 'src/module/user/domain/job/user-job-queue.enum';
 import { AdminSessionRevocationJobQueue } from 'src/shared/domain/admin';
 import { UserSessionRevocationJobQueue } from 'src/shared/domain/user';
+import { SystemException } from 'src/shared/exception';
 
 /**
  * Labels diagnostics from the standalone provisioning process.
@@ -31,11 +32,18 @@ const logger = new NestLogger('PgBossProvision');
 /**
  * Reconciles queues after pg-boss migrations have finished and closes the dedicated client.
  *
- * @throws {SystemException} When an existing queue has incompatible topology
+ * @throws {SystemException} When DATABASE_URL is missing or an existing queue has incompatible topology
  */
 async function provision() {
+    const databaseUrl = process.env[ENV.DATABASE_URL];
+    if (!databaseUrl) {
+        throw new SystemException(`${ENV.DATABASE_URL} environment variable is not defined.`, {
+            context: { class: 'pg-boss-provision.cli.ts', method: provision.name },
+        });
+    }
+
     const boss = new PgBoss({
-        connectionString: resolveDatabaseUrl(),
+        connectionString: databaseUrl,
         migrate: false,
         schedule: false,
         supervise: false,

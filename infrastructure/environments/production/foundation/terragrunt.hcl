@@ -99,7 +99,7 @@ inputs = {
   ecr_retained_images_per_type = 4
 
   # Budget
-  alert_email                = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl").locals.alert_email
+  alert_email                = get_env("ALERT_EMAIL")
   monthly_budget_limit_usd   = 20
   cost_anomaly_threshold_usd = 10
 

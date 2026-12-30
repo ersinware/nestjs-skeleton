@@ -293,6 +293,16 @@ variable "storage_bucket" {
   }
 }
 
+variable "storage_region" {
+  description = "AWS region of the S3 asset bucket used by the API."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.storage_region))
+    error_message = "storage_region must be a valid AWS region identifier (e.g., eu-north-1)."
+  }
+}
+
 # Application Runtime
 variable "ssm_parameter_arns" {
   description = "Map of logical parameter keys to SSM Parameter Store ARNs sourced from infrastructure/ssm-parameters.json."
@@ -376,7 +386,6 @@ variable "api_env" {
     USER_EMAIL_CONFIRM_URL                = string
     HEALTH_HEAP_LIMIT_MB                  = number
     HEALTH_RSS_LIMIT_MB                   = number
-    STORAGE_REGION                        = string
     STORAGE_CONNECT_TIMEOUT               = number
     STORAGE_REQUEST_TIMEOUT               = number
     EMAIL_FROM_NAME                       = string
@@ -459,7 +468,6 @@ variable "api_env" {
     condition = (
       var.api_env.HEALTH_HEAP_LIMIT_MB > 0 &&
       var.api_env.HEALTH_RSS_LIMIT_MB > 0 &&
-      can(regex("^[a-z0-9-]+$", var.api_env.STORAGE_REGION)) &&
       var.api_env.STORAGE_CONNECT_TIMEOUT > 0 &&
       var.api_env.STORAGE_REQUEST_TIMEOUT > 0 &&
       length(trimspace(var.api_env.EMAIL_FROM_NAME)) > 0 &&

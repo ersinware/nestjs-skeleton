@@ -1,22 +1,18 @@
 import 'reflect-metadata'; // Must be first to support class-validator decorators loaded via src/core/config
 
 import { defineConfig } from 'drizzle-kit';
-import { resolveDatabaseUrl } from './src/core/config';
+import { ENV } from './src/core/config';
+
+const databaseUrl = process.env[ENV.DATABASE_URL];
 
 export default defineConfig({
     // Discover application-owned tables only; pg-boss manages its own pgboss schema.
-    schema: [
-        './src/module/*/infrastructure/*.schema.ts',
-        './src/core/observability/audit/audit.schema.ts',
-        './src/core/idempotency/idempotency.schema.ts',
-    ],
+    schema: ['./src/module/*/infrastructure/*.schema.ts', './src/core/**/*.schema.ts'],
     out: './drizzle',
     dialect: 'postgresql',
     // push only touches schemas listed here (default: public only); every bounded context's logical schema must be listed.
     schemaFilter: ['public', 'admin', 'audit', 'idempotency', 'user'],
-    dbCredentials: {
-        url: resolveDatabaseUrl(),
-    },
+    ...(databaseUrl && { dbCredentials: { url: databaseUrl } }),
     verbose: true,
     strict: true,
 });

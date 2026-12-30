@@ -12,6 +12,7 @@ locals {
       REDIS_SESSION_HOST    = var.redis_session_host
       REDIS_RATE_LIMIT_HOST = var.redis_rate_limit_host
       STORAGE_BUCKET        = var.storage_bucket
+      STORAGE_REGION        = var.storage_region
     },
   )
 }

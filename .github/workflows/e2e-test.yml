@@ -4,6 +4,7 @@ on:
 
 env:
     NODE_ENV: test
+    DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
 
 permissions:
     contents: read
@@ -81,11 +82,9 @@ jobs:
               run: npm run lint:contract
 
             - name: Apply migrations and provision queues
-              run: npm run db:migrate:init
+              run: npm run db:migrate
 
             - name: Check pg-boss schema
-              env:
-                  PGBOSS_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
               run: npm run pg-boss:doctor
 
             - name: Start SeaweedFS

@@ -261,7 +261,7 @@ variable "otel_collector_address" {
 }
 
 variable "api_env" {
-  description = "Non-secret NestJS API environment variables sourced from api-env.hcl and local.hcl, keyed by exact application env names."
+  description = "Non-secret NestJS API environment variables sourced from api-env.hcl and environment variables, keyed by exact application env names."
   type        = any
 
   validation {

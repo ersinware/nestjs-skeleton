@@ -1,6 +1,6 @@
 /**
- * @file check-plan-guards.spec.ts
- * @description Verifies destructive-change blocking, fail-closed validation, and secret non-leakage in check-plan-guards.mjs.
+ * @file check-terraform-plan.spec.ts
+ * @description Verifies destructive-change blocking, fail-closed validation, and secret non-leakage in check-terraform-plan.mjs.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-describe('check-plan-guards.mjs', () => {
+describe('check-terraform-plan.mjs', () => {
     /**
      * Minimal Terraform plan resource change entry used by synthetic fixtures.
      */
@@ -68,7 +68,7 @@ describe('check-plan-guards.mjs', () => {
     const /**
          * Absolute path to the executable plan-guard CLI under test.
          */
-        SCRIPT_PATH = resolve(__dirname, 'check-plan-guards.mjs'),
+        SCRIPT_PATH = resolve(__dirname, 'check-terraform-plan.mjs'),
         /**
          * Sentinel value placed inside attribute snapshots and raw inputs to prove no leakage.
          */
@@ -114,7 +114,7 @@ describe('check-plan-guards.mjs', () => {
      * @returns Exit status and captured stdout/stderr streams.
      */
     function runGuardWithFile(payload: string): GuardRunResult {
-        const tempDirectory = mkdtempSync(join(tmpdir(), 'check-plan-guards-'));
+        const tempDirectory = mkdtempSync(join(tmpdir(), 'check-terraform-plan-'));
 
         try {
             const planFile = join(tempDirectory, 'plan.json');

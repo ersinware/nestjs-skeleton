@@ -74,7 +74,7 @@ export async function verifyJobQueue(boss: PgBoss, name: string, options: JobQue
         })
     ) {
         throw new SystemException(
-            `Job queue "${name}" has incompatible settings. Run npm run db:migrate:init before startup.`,
+            `Job queue "${name}" has incompatible settings. Run npm run db:migrate before startup.`,
             { context: { class: 'job-queue-provisioner.ts', method: verifyJobQueue.name } },
         );
     }
@@ -91,7 +91,7 @@ export async function verifyJobQueue(boss: PgBoss, name: string, options: JobQue
 async function getQueue(boss: Pick<PgBoss, 'getQueue'>, name: string): Promise<QueueResult> {
     const queue = await boss.getQueue(name);
     if (queue === null) {
-        throw new SystemException(`Job queue "${name}" is missing. Run npm run db:migrate:init before startup.`, {
+        throw new SystemException(`Job queue "${name}" is missing. Run npm run db:migrate before startup.`, {
             context: { class: 'job-queue-provisioner.ts', method: getQueue.name },
         });
     }

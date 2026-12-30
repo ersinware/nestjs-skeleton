@@ -47,7 +47,6 @@ locals {
     HEALTH_RSS_LIMIT_MB  = 1024
 
     # Storage
-    STORAGE_REGION          = read_terragrunt_config("env.local.hcl").locals.aws_region
     STORAGE_CONNECT_TIMEOUT = 5
     STORAGE_REQUEST_TIMEOUT = 15
 

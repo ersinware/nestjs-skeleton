@@ -3,10 +3,6 @@ include "root" {
   expose = true
 }
 
-locals {
-  env = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl").locals
-}
-
 terraform {
   source = "../../../modules/bootstrap"
 }
@@ -20,7 +16,7 @@ inputs = {
   service_state_prefix = dirname(include.root.locals.state_keys.service)
 
   # GitHub OIDC
-  github_repository = local.env.github_repository
+  github_repository = get_env("GITHUB_REPOSITORY")
 
   # IAM Roles
   ecs_execution_role_name           = include.root.locals.ecs_execution_role_name
@@ -30,7 +26,7 @@ inputs = {
 
   # CloudShell Operator
   cloudshell_operator_role_name      = include.root.locals.cloudshell_operator_role_name
-  cloudshell_operator_principal_arns = local.env.cloudshell_operator_principal_arns
+  cloudshell_operator_principal_arns = jsondecode(get_env("CLOUDSHELL_OPERATOR_PRINCIPAL_ARNS"))
 
   # Storage
   assets_bucket_name = include.root.locals.assets_bucket_name
@@ -46,6 +42,6 @@ inputs = {
   ecs_log_group_prefix      = include.root.locals.ecs_log_group_prefix
 
   # Grafana Cloud
-  grafana_aws_account_id = local.env.grafana_aws_account_id
-  grafana_external_id    = local.env.grafana_external_id
+  grafana_aws_account_id = get_env("GRAFANA_AWS_ACCOUNT_ID")
+  grafana_external_id    = get_env("GRAFANA_EXTERNAL_ID")
 }

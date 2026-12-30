@@ -44,8 +44,6 @@ jobs:
               run: npm run format:check
 
             - name: Check Drizzle migrations
-              env:
-                  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
               run: |
                   npm run drizzle:check
                   npm run drizzle:generate:check

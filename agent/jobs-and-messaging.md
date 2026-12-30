@@ -49,7 +49,7 @@
 
 ## Deployment
 
-- In every environment, apply Drizzle migrations, pg-boss migrations, and queue provisioning via `npm run db:migrate:init` before starting the application; both migration tools must target the same primary database. Runtime verifies persisted queue configuration before starting workers.
+- In every environment, apply Drizzle migrations, pg-boss migrations, and queue provisioning via `npm run db:migrate` before starting the application; both migration tools must target the same primary database. Runtime verifies persisted queue configuration before starting workers.
 - Manage the `pgboss` schema only through pg-boss tooling, never Drizzle. Preserve pending jobs during queue provisioning.
 - Keep queue names and options shared between runtime and [the provisioning CLI](../src/pg-boss-provision.cli.ts); register new queue enums and custom queue options in both.
 - Keep migration and queue-definition privileges separate from runtime data access in production ([Persistence & Transactions](data-and-state.md#persistence--transactions)). Review `pgboss` runtime grants on every pg-boss upgrade (including supervision and retention) and apply required grants before rollout; owner-only maintenance such as index rebuilds runs under the migration identity.

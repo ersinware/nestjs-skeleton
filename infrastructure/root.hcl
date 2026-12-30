@@ -1,12 +1,11 @@
 locals {
   # Core
-  env            = read_terragrunt_config(find_in_parent_folders("env.local.hcl")).locals
   api_env_config = read_terragrunt_config(find_in_parent_folders("api-env.hcl")).locals
   api_env        = local.api_env_config.api_env
-  aws_account_id = local.env.aws_account_id
+  aws_account_id = get_env("AWS_ACCOUNT_ID")
   project        = "nestjs-skeleton"
   environment    = local.api_env.NODE_ENV
-  aws_region     = local.env.aws_region
+  aws_region     = get_env("AWS_REGION")
   name_prefix    = "${local.project}-${local.environment}"
 
   # Terraform State
@@ -66,7 +65,7 @@ locals {
 
   # Container Images
   publish_images_script_path = "${local.script_dir}/publish-ecr-images.mjs"
-  release_sha                = basename(get_original_terragrunt_dir()) == "bootstrap" ? null : get_env("RELEASE_SHA", trimspace(run_cmd("--terragrunt-quiet", "git", "rev-parse", "HEAD")))
+  release_sha                = get_env("RELEASE_SHA", trimspace(run_cmd("--terragrunt-quiet", "git", "rev-parse", "HEAD")))
 }
 
 remote_state {

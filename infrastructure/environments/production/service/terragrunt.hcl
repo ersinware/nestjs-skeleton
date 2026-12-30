@@ -3,10 +3,6 @@ include "root" {
   expose = true
 }
 
-locals {
-  env = read_terragrunt_config("${get_terragrunt_dir()}/local.hcl").locals
-}
-
 terraform {
   source = "../../../modules/service"
 }
@@ -107,13 +103,13 @@ inputs = {
 
   # Storage
   assets_bucket_name         = include.root.locals.assets_bucket_name
-  asset_cors_allowed_origins = local.env.asset_cors_allowed_origins
+  asset_cors_allowed_origins = jsondecode(get_env("ASSET_CORS_ALLOWED_ORIGINS"))
 
   # Certificates & CDN
   viewer_certificate_region = include.root.locals.viewer_certificate_region
-  cloudflare_zone_id        = local.env.cloudflare_zone_id
-  api_domain                = local.env.api_domain
-  assets_domain             = local.env.assets_domain
+  cloudflare_zone_id        = get_env("CLOUDFLARE_ZONE_ID")
+  api_domain                = get_env("API_DOMAIN")
+  assets_domain             = get_env("ASSETS_DOMAIN")
 
   # ECS
   ecs_cluster_name      = include.root.locals.ecs_cluster_name
@@ -128,5 +124,17 @@ inputs = {
 
   # Application Runtime
   otel_collector_address = include.root.locals.api_env_config.otel_collector_address
-  api_env                = merge(include.root.locals.api_env, local.env.api_env)
+  api_env = merge(
+    include.root.locals.api_env,
+    {
+      ADMIN_INVITE_URL        = get_env("ADMIN_INVITE_URL")
+      INITIAL_ROOT_EMAIL      = get_env("INITIAL_ROOT_EMAIL")
+      INITIAL_ROOT_NAME       = get_env("INITIAL_ROOT_NAME")
+      USER_ACTIVATION_URL     = get_env("USER_ACTIVATION_URL")
+      ADMIN_EMAIL_CONFIRM_URL = get_env("ADMIN_EMAIL_CONFIRM_URL")
+      USER_EMAIL_CONFIRM_URL  = get_env("USER_EMAIL_CONFIRM_URL")
+      EMAIL_FROM_NAME         = get_env("EMAIL_FROM_NAME")
+      EMAIL_FROM_ADDRESS      = get_env("EMAIL_FROM_ADDRESS")
+    },
+  )
 }
