@@ -228,13 +228,13 @@ variable "ecs_capacity_provider" {
   type        = string
 }
 
-variable "ecs_api_service_name" {
-  description = "An ECS API service name with 1-255 letters, digits, hyphens or underscores."
+variable "ecs_api_task_family" {
+  description = "ECS task definition family name for the API service shared with bootstrap."
   type        = string
 }
 
-variable "ecs_api_task_family" {
-  description = "ECS task definition family name for the API service shared with bootstrap."
+variable "ecs_api_service_name" {
+  description = "An ECS API service name with 1-255 letters, digits, hyphens or underscores."
   type        = string
 }
 
@@ -261,7 +261,7 @@ variable "otel_collector_address" {
 }
 
 variable "api_env" {
-  description = "Non-secret NestJS API environment variables sourced from api-env.hcl and local.hcl, keyed by exact application env names."
+  description = "Non-secret NestJS API environment variables sourced from api-env.hcl and environment variables, keyed by exact application env names."
   type        = any
 
   validation {

@@ -10,13 +10,13 @@ variable "name_prefix" {
 }
 
 # IAM Roles
-variable "ecs_execution_role_name" {
-  description = "Name of the ECS API task execution IAM role created in bootstrap."
+variable "ecs_db_bootstrap_execution_role_name" {
+  description = "Name of the operator-only ECS DB bootstrap task execution IAM role created in bootstrap."
   type        = string
 
   validation {
-    condition     = length(trimspace(var.ecs_execution_role_name)) > 0
-    error_message = "ecs_execution_role_name must be a non-empty string."
+    condition     = length(trimspace(var.ecs_db_bootstrap_execution_role_name)) > 0
+    error_message = "ecs_db_bootstrap_execution_role_name must be a non-empty string."
   }
 }
 
@@ -27,6 +27,16 @@ variable "ecs_migration_execution_role_name" {
   validation {
     condition     = length(trimspace(var.ecs_migration_execution_role_name)) > 0
     error_message = "ecs_migration_execution_role_name must be a non-empty string."
+  }
+}
+
+variable "ecs_execution_role_name" {
+  description = "Name of the ECS API task execution IAM role created in bootstrap."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_execution_role_name)) > 0
+    error_message = "ecs_execution_role_name must be a non-empty string."
   }
 }
 

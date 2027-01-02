@@ -2,15 +2,17 @@
 **
 !drizzle/*.sql
 !drizzle/meta/_journal.json
+!infrastructure/config.json
+!infrastructure/script/db/bootstrap-db-roles.mjs
+!infrastructure/script/db/apply-db-grants.mjs
 !src/**/*.ts
 !drizzle.config.ts
 !nest-cli.json
+!.swcrc
 !package.json
 !package-lock.json
 !tsconfig.build.json
 !tsconfig.json
 
-# Exclude tests and nested dependencies inside the source tree.
-**/node_modules
+# Exclude unit tests inside the source tree.
 **/*.spec.ts
-**/*.test.ts

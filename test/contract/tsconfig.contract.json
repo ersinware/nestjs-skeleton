@@ -1,10 +1,9 @@
 {
     "extends": "../../tsconfig.json",
     "compilerOptions": {
-        "baseUrl": "../..",
         "paths": {
-            "src/*": ["dist/src/*"],
-            "test/*": ["test/*"]
+            "src/*": ["../../dist/src/*"],
+            "test/*": ["../../test/*"]
         }
     }
 }

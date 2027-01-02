@@ -12,6 +12,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 describe('eslint.config.mjs', () => {
     describe('core and shared concerns', () => {
         /**
+         * Source pillars whose boundary patterns must cover every concern and shelf.
+         */
+        const pillars = ['src/core', 'src/shared'] as const;
+
+        /**
          * Discovers folders whose barrels and boundary declarations must stay aligned.
          *
          * @param directory Directory to inspect relative to the repository root.
@@ -24,45 +29,49 @@ describe('eslint.config.mjs', () => {
         }
 
         it('keeps core and shared boundary patterns aligned with the on-disk concerns and shelves', async () => {
-            const config = (await new ESLint().calculateConfigForFile('src/core/http/index.ts')) as Linter.Config,
-                elements: unknown = config.settings?.['boundaries/elements'],
-                pillars = ['src/core', 'src/shared'] as const;
+            const elements: unknown = (
+                (await new ESLint().calculateConfigForFile('src/core/http/index.ts')) as Linter.Config
+            ).settings?.['boundaries/elements'];
 
-            expect(Array.isArray(elements)).toBe(true);
+            if (!Array.isArray(elements)) {
+                throw new Error('Missing boundaries/elements array');
+            }
 
-            const expected = pillars.flatMap((pillar) =>
-                    listFolders(pillar).map((folder) => {
-                        const path = join(pillar, folder);
+            expect(
+                elements
+                    .flatMap((element: unknown) => {
+                        if (typeof element !== 'object' || element === null || !('pattern' in element)) {
+                            return [];
+                        }
 
-                        return existsSync(join(path, 'index.ts')) ? path : `${path}/*`;
-                    }),
-                ),
-                declared = Array.isArray(elements)
-                    ? elements.flatMap((element: unknown) => {
-                          if (typeof element !== 'object' || element === null || !('pattern' in element)) {
-                              return [];
-                          }
+                        const { pattern } = element;
 
-                          const { pattern } = element;
+                        return typeof pattern === 'string' && pillars.some((pillar) => pattern.startsWith(`${pillar}/`))
+                            ? [pattern]
+                            : [];
+                    })
+                    .sort(),
+            ).toEqual(
+                pillars
+                    .flatMap((pillar) =>
+                        listFolders(pillar).map((folder) => {
+                            const path = join(pillar, folder);
 
-                          return typeof pattern === 'string' &&
-                              pillars.some((pillar) => pattern.startsWith(`${pillar}/`))
-                              ? [pattern]
-                              : [];
-                      })
-                    : [];
-
-            expect(declared.sort()).toEqual(expected.sort());
+                            return existsSync(join(path, 'index.ts')) ? path : `${path}/*`;
+                        }),
+                    )
+                    .sort(),
+            );
         });
 
         it('gives each wildcard-matched capability its own barrel', () => {
-            const missing = ['src/core', 'src/shared']
-                .flatMap((pillar) => listFolders(pillar).map((folder) => join(pillar, folder)))
-                .filter((path) => !existsSync(join(path, 'index.ts')))
-                .flatMap((shelf) => listFolders(shelf).map((capability) => join(shelf, capability, 'index.ts')))
-                .filter((barrel) => !existsSync(barrel));
-
-            expect(missing).toEqual([]);
+            expect(
+                pillars
+                    .flatMap((pillar) => listFolders(pillar).map((folder) => join(pillar, folder)))
+                    .filter((path) => !existsSync(join(path, 'index.ts')))
+                    .flatMap((shelf) => listFolders(shelf).map((capability) => join(shelf, capability, 'index.ts')))
+                    .filter((barrel) => !existsSync(barrel)),
+            ).toEqual([]);
         });
     });
 
@@ -82,9 +91,9 @@ describe('eslint.config.mjs', () => {
             'eslint.config.mjs',
             '.lintstagedrc.js',
             'script/spectral-unicode.mjs',
-            'infrastructure/script/check-plan-guards.mjs',
-            'infrastructure/script/provision-ssm-secrets.mjs',
-            'infrastructure/script/publish-ecr-images.mjs',
+            'infrastructure/script/terraform/check-terraform-plan.mjs',
+            'infrastructure/script/terraform/provision-ssm-secrets.mjs',
+            'infrastructure/script/deploy/publish-ecr-images.mjs',
         ])('runs syntax-based rules without a TypeScript program for %s', async (filePath) => {
             const [result] = await new ESLint().lintText('debugger;\nPromise.resolve();\n', { filePath });
 
@@ -93,7 +102,6 @@ describe('eslint.config.mjs', () => {
 
         // Loading the full TypeScript project can take longer while the other test files run.
         it('keeps type-aware rules enabled for project TypeScript', { timeout: 60_000 }, async () => {
-            // Automatic single-run mode reads the file from disk instead of using the lintText input.
             const [result] = await new ESLint({
                 overrideConfig: {
                     languageOptions: {
@@ -316,10 +324,9 @@ describe('eslint.config.mjs', () => {
             });
 
             it.each([
-                ['src/db-migrate.cli.ts', 'src/core/config'],
-                ['src/db-migrate.cli.ts', 'src/core/observability/logger'],
-                ['src/db-migrate.cli.ts', 'src/shared/exception'],
                 ['src/pg-boss-provision.cli.ts', 'src/core/config'],
+                ['src/pg-boss-provision.cli.ts', 'src/core/observability/logger'],
+                ['src/pg-boss-provision.cli.ts', 'src/shared/exception'],
                 ['src/pg-boss-provision.cli.ts', 'src/core/job-queue'],
                 ['src/pg-boss-provision.cli.ts', 'src/shared/domain/admin'],
                 ['src/pg-boss-provision.cli.ts', 'src/shared/domain/user'],
@@ -330,27 +337,17 @@ describe('eslint.config.mjs', () => {
             });
 
             it.each([
-                ['src/db-migrate.cli.ts', 'src/core/job-queue'],
-                ['src/db-migrate.cli.ts', 'src/module/admin/domain/job/admin-job-queue.enum'],
                 ['src/pg-boss-provision.cli.ts', 'src/module/admin/shared/admin-audit'],
                 ['src/pg-boss-provision.cli.ts', 'src/module/admin'],
-                ['src/core/http/probe.ts', 'src/db-migrate.cli'],
                 ['src/core/http/probe.ts', 'src/pg-boss-provision.cli'],
             ])('denies %s access to %s around migration CLI boundaries', async (filePath, target) => {
                 expect(await lintSource(filePath, `import '${target}';`)).toEqual(['boundaries/dependencies']);
             });
 
-            it.each([
-                ['db-migrate', 'pg-boss-provision'],
-                ['pg-boss-provision', 'db-migrate'],
-            ])('allows the %s CLI spec to import its own CLI file only', async (name, other) => {
-                expect(await lintSource(`src/${name}.cli.spec.ts`, `import 'src/${name}.cli';`)).toEqual([]);
-                expect(await lintSource(`src/${name}.cli.spec.ts`, `import 'src/${other}.cli';`)).toEqual([
-                    'boundaries/dependencies',
-                ]);
-                expect(await lintSource(`src/${other}.cli.ts`, `import 'src/${name}.cli';`)).toEqual([
-                    'boundaries/dependencies',
-                ]);
+            it('allows the pg-boss-provision CLI spec to import its own CLI file', async () => {
+                expect(
+                    await lintSource('src/pg-boss-provision.cli.spec.ts', "import 'src/pg-boss-provision.cli';"),
+                ).toEqual([]);
             });
         });
 
@@ -369,10 +366,11 @@ describe('eslint.config.mjs', () => {
             });
 
             it('rejects both unclassified source files and resolved unclassified import targets', async () => {
-                const directory = mkdtempSync('src/eslint-config-fixture-'),
-                    target = join(directory, 'probe.ts');
+                const directory = mkdtempSync('src/eslint-config-fixture-');
 
                 try {
+                    const target = join(directory, 'probe.ts');
+
                     writeFileSync(target, 'export {};\n');
 
                     expect(await lintSource(target, 'export {};')).toEqual(['boundaries/no-unknown-files']);
@@ -385,21 +383,23 @@ describe('eslint.config.mjs', () => {
             });
 
             it('rejects a cycle inside one concern while accepting an acyclic import', async () => {
-                const directory = mkdtempSync('src/core/http/eslint-config-fixture-'),
-                    first = join(directory, 'first.ts'),
-                    second = join(directory, 'second.ts'),
-                    leaf = join(directory, 'leaf.ts'),
-                    source = `import { second } from '${second}';\nexport const first = (): number => second();\n`;
+                const directory = mkdtempSync('src/core/http/eslint-config-fixture-');
 
                 try {
+                    const first = join(directory, 'first.ts'),
+                        second = join(directory, 'second.ts'),
+                        source = `import { second } from '${second}';\nexport const first = (): number => second();\n`;
+
                     writeFileSync(first, source);
                     writeFileSync(
                         second,
                         `import { first } from '${first}';\nexport const second = (): number => first();\n`,
                     );
-                    writeFileSync(leaf, 'export const value = 1;\n');
-
                     expect(await lintSource(first, source)).toEqual(['import-x/no-cycle']);
+
+                    const leaf = join(directory, 'leaf.ts');
+
+                    writeFileSync(leaf, 'export const value = 1;\n');
                     expect(
                         await lintSource(first, `import { value } from '${leaf}'; export const first = value;`),
                     ).toEqual([]);

@@ -30,7 +30,7 @@
 - Buffer unsent telemetry on bounded task-local ephemeral storage (disk and memory); do not add EFS, S3, or external durable queues. Losing unflushed telemetry on task termination is acceptable.
 - Retry retryable export failures indefinitely with exponential backoff and jitter, never retry non-retryable errors indefinitely, and keep retry, backoff, and flush policy aligned between the OpenTelemetry Collector and Fluent Bit.
 - Keep telemetry forwarding strictly non-blocking: backend or collector outages must never block application traffic or alter application/business retry behavior.
-- Route application, collector, and migration container logs through `awsfirelens`; route only the `fluent-bit` router container's own diagnostic logs to non-blocking `awslogs` to avoid recursive logging while keeping forwarder failures visible.
+- Route all non-router ECS container logs (application, collector, migration, and operator tasks) through `awsfirelens`; route only the `fluent-bit` router container's own diagnostic logs to non-blocking `awslogs` to avoid recursive logging while keeping forwarder failures visible.
 - Rely on native graceful shutdown and best-effort backlog flush without custom flush mechanisms or unbounded shutdown delays.
 - Isolate telemetry export credentials per sidecar with separate write-only policies (`metrics:write` + `traces:write` for the Collector; `logs:write` for Fluent Bit), injected only into the consuming container.
 

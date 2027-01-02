@@ -142,6 +142,16 @@ variable "alb_security_group_name" {
   }
 }
 
+variable "ecs_migration_security_group_name" {
+  description = "Name of the ECS migration tasks security group shared with CI deployment."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_migration_security_group_name)) > 0
+    error_message = "ecs_migration_security_group_name must be a non-empty string."
+  }
+}
+
 variable "ecs_api_security_group_name" {
   description = "Name of the ECS API tasks security group shared across layers."
   type        = string

@@ -24,13 +24,8 @@ jobs:
               env:
                   TERRAGRUNT_VERSION: ${{ vars.TERRAGRUNT_VERSION }}
                   TERRAGRUNT_SHA256: ${{ vars.TERRAGRUNT_SHA256 }}
-              run: |
-                  set -euo pipefail
-                  curl -fsSL -o "${RUNNER_TEMP}/terragrunt" "https://github.com/gruntwork-io/terragrunt/releases/download/v${TERRAGRUNT_VERSION}/terragrunt_linux_arm64"
-                  echo "${TERRAGRUNT_SHA256}  ${RUNNER_TEMP}/terragrunt" | sha256sum -c -
-                  chmod +x "${RUNNER_TEMP}/terragrunt"
-                  sudo mv "${RUNNER_TEMP}/terragrunt" /usr/local/bin/terragrunt
-                  terragrunt --version
+                  TERRAGRUNT_SHA256_AMD64: ${{ vars.TERRAGRUNT_SHA256_AMD64 }}
+              run: ./infrastructure/script/terraform/install-terragrunt.sh
 
             - name: Check Terraform formatting
               run: terraform fmt -check -recursive infrastructure
@@ -38,19 +33,5 @@ jobs:
             - name: Check Terragrunt HCL formatting
               run: terragrunt hcl fmt --check --working-dir infrastructure
 
-            - name: Prepare example configuration templates
-              run: |
-                  set -euo pipefail
-                  cp infrastructure/environments/production/env.local.hcl.example infrastructure/environments/production/env.local.hcl
-                  cp infrastructure/environments/production/bootstrap/local.hcl.example infrastructure/environments/production/bootstrap/local.hcl
-                  cp infrastructure/environments/production/foundation/local.hcl.example infrastructure/environments/production/foundation/local.hcl
-                  cp infrastructure/environments/production/service/local.hcl.example infrastructure/environments/production/service/local.hcl
-
-            - name: Validate Terragrunt layers (offline)
-              run: |
-                  set -euo pipefail
-                  for layer in bootstrap foundation service; do
-                      echo "Validating production/${layer}..."
-                      terragrunt init -backend=false -input=false --working-dir "infrastructure/environments/production/${layer}"
-                      terragrunt validate --no-auto-init --working-dir "infrastructure/environments/production/${layer}"
-                  done
+            - name: Validate Terragrunt offline
+              run: ./infrastructure/script/terraform/validate-terragrunt-offline.sh

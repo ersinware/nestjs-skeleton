@@ -1,36 +1,27 @@
 # PostgreSQL bootstrap and migrations
 
-The AWS steps below describe the planned Terraform/Terragrunt and GitHub Actions deployment. Local development and CI run migrations directly against their own PostgreSQL instances.
+Local development and CI run `npm run db:migrate` directly against their own PostgreSQL instances. Production AWS separates one-time role bootstrap (`db-bootstrap`) from per-release migrations and schema-level grants (`migration`).
 
 ## First AWS deployment
 
-1. **Prepare the first release from your workstation.** Use the CI-verified `main` commit and your AWS setup profile. Apply Terragrunt/Terraform bootstrap (with S3 remote state), then apply foundation. Foundation provisions the persistent RDS database and role URLs in SSM. Terraform invokes the build step to publish the ARM64 migration and Fluent Bit images to ECR, then registers the first ECS Migration task revision with both digests.
+1. **Apply `bootstrap` and `foundation` from your workstation.** Use the CI-verified `main` commit and your AWS operator profile. `bootstrap` provisions the isolated `ecs-db-bootstrap-execution` IAM role (excluded from GitHub Actions `iam:PassRole` and `ecs:RunTask`). `foundation` provisions the RDS Multi-AZ PostgreSQL cluster, SSM connection URLs, ECR `migration` and `fluent-bit` images, and both the `nestjs-skeleton-production-db-bootstrap` and `nestjs-skeleton-production-migration` ECS task definitions.
 
-2. **Connect to the writer.** Open [AWS CloudShell in the RDS VPC](https://docs.aws.amazon.com/cloudshell/latest/userguide/using-cshell-in-vpc.html) from the AWS console using the authorized operator security group. Use a private subnet with NAT access if you need to install the PostgreSQL client. Connect as the database owner with role creation privileges.
+2. **Run the `db-bootstrap` ECS task (operator-only, idempotent).** Start `nestjs-skeleton-production-db-bootstrap` in the production ECS cluster using the private ECS subnets, the `ecs-migration-sg` security group, and `assignPublicIp=DISABLED`. The task reuses the `migration` ECR image with `command = ["npm", "run", "db:bootstrap"]` (`infrastructure/script/db/bootstrap-db-roles.mjs`). ECS injects the master password and role URLs directly from SSM; the script creates or updates `app_migration`, `app_runtime`, and `app_replica` with `scram-sha-256` passwords, revokes `PUBLIC` database/schema privileges, and restricts default routine privileges on `app_migration`. Wait for the task to stop and confirm `exitCode = 0`.
 
-    ```sh
-    psql -h 'writer-endpoint' -d 'application-database' -U 'rds-admin' -W
-    ```
+3. **Run the `migration` ECS task (or trigger `deploy.yml`).** The `migration` container runs `npm run db:migrate && npm run db:grants:apply`:
+    - `npm run db:migrate` runs Drizzle migrations, pg-boss migrations, and queue provisioning as `app_migration`.
+    - `npm run db:grants:apply` (`infrastructure/script/db/apply-db-grants.mjs`) verifies that `app_runtime` and `app_replica` exist (failing closed with exit code `1` if either is missing) and applies schema-level `REVOKE`/`GRANT` rules in a single transaction across all non-system schemas owned by `app_migration`:
+        - **System / internal schemas (`public`, `drizzle`, `pg_*`, `information_schema`):** no runtime or replica grants.
+        - **Application schemas (`admin`, `user`, and any future app schema):** `app_runtime` receives `USAGE`, DML (`SELECT, INSERT, UPDATE, DELETE`), and sequence `USAGE, SELECT`; `app_replica` receives `USAGE` and `SELECT`.
+        - **`audit` schema (append-only):** `app_runtime` receives `USAGE`, `SELECT, INSERT`, and sequence `USAGE, SELECT` (`UPDATE`, `DELETE`, `TRUNCATE` are explicitly revoked); `app_replica` receives `USAGE` and `SELECT`.
+        - **`pgboss` and `idempotency` schemas:** `app_runtime` receives `USAGE`, DML, sequence `USAGE, SELECT`, and `EXECUTE` on `pgboss` routines; `app_replica` privileges are explicitly revoked.
 
-3. **Create the roles and set their passwords.** Confirm the target database and that any existing roles with the same names belong to this application. Paste the full contents of [01-before-migration.sql](01-before-migration.sql) into the `psql` prompt and confirm that the transaction commits. Enter the password from each role's SSM connection URL at the corresponding interactive prompt. On a retry, set passwords only for roles that still need one.
-
-    ```sql
-    SET password_encryption = 'scram-sha-256';
-    \password app_migration
-    \password app_runtime
-    \password app_replica
-    ```
-
-4. **Run the Migration task.** In ECS, select the release revision under **Task definitions** and choose **Run task** in the production cluster with the private ECS subnets and Migration security group. ECS injects the writer URL for `app_migration` as `DATABASE_URL`. The container runs `npm run db:migrate:init` to apply Drizzle and pg-boss migrations and provision application queues. Wait for the task to stop and confirm that the Migration container exited with code `0`.
-
-5. **Grant access to the migrated objects.** Return to the writer's administrative `psql` session. Paste the full contents of [02-after-migration.sql](02-after-migration.sql) and confirm that the transaction commits. This grants access to the schemas, tables, columns, and routines created by the migration and sets the default permissions for future audit tables.
-
-6. **Verify database access.** Verify writer access as `app_runtime`, including application transactions and pg-boss operations. If a reader is configured, verify the required read-only projections as `app_replica` on the reader endpoint. The admin projection requires read access to `admin.admin.password` to evaluate `password IS NOT NULL`.
-
-7. **Start the first API deployment from GitHub Actions.** Select **Deployment → Run workflow** on `main` and choose the first-release mode after the grants are verified. The workflow requires the same commit and a successful first Migration task. It reuses that result and the Fluent Bit digest, publishes the API and Collector images, applies the service infrastructure against the existing RDS database, and verifies ECS and ALB health.
+4. **Deploy the API service via GitHub Actions.** Running `.github/workflows/deploy.yml` on `main` applies `service`, runs the `migration` ECS task (`exitCode = 0` required), rolls out the API service, and verifies ECS and ALB health.
 
 ## Subsequent releases
 
-After the first successful API deployment, every production deployment following successful `main` CI reuses existing release image digests or publishes missing images. The workflow runs `npm run db:migrate:init` in ECS as `app_migration` on every deployment, including releases with no migration file changes. Drizzle applies pending migrations according to the database history, then pg-boss migrations and queue provisioning run. The API rollout requires migration exit code `0`. Reuse the existing roles and review grants when database objects change or pg-boss is upgraded. When a release needs new grants, the operator applies and verifies them on the writer before rollout.
+Every production release following successful `main` CI runs the `migration` ECS task serially as `app_migration` (after verifying no previous migration task is still running). Drizzle applies pending migrations, pg-boss applies schema migrations and queue provisioning, and `npm run db:grants:apply` idempotently reconciles schema-level grants before the API rollout starts. Because grants are managed at schema level rather than per table or column, adding new tables, columns, or application schemas requires no manual SQL grant maintenance.
 
-If pg-boss reports failed index builds after recording the schema version, complete the SQL from the error output before retrying. Use `npm run pg-boss:doctor` from the migration image with `PGBOSS_DATABASE_URL` set to the writer to diagnose schema drift.
+## Break-glass DBA access
+
+AWS CloudShell in the RDS VPC (`cloudshell-operator-sg`) is retained exclusively for emergency diagnostics and recovery (not routine deployments). If pg-boss reports failed index builds after recording the schema version, complete the SQL from the error output under `app_migration` before retrying. Use `npm run pg-boss:doctor` from the migration image with `PGBOSS_DATABASE_URL` set to the writer to diagnose schema drift.

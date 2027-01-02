@@ -1,14 +1,69 @@
 # Bootstrap IAM Role Lookups
-data "aws_iam_role" "ecs_execution" {
-  name = var.ecs_execution_role_name
+data "aws_iam_role" "ecs_db_bootstrap_execution" {
+  name = var.ecs_db_bootstrap_execution_role_name
 }
 
 data "aws_iam_role" "ecs_migration_execution" {
   name = var.ecs_migration_execution_role_name
 }
 
+data "aws_iam_role" "ecs_execution" {
+  name = var.ecs_execution_role_name
+}
+
 data "aws_iam_role" "cloudshell_operator" {
   name = var.cloudshell_operator_role_name
+}
+
+# DB Bootstrap ECS Task Execution Role SSM Policy
+data "aws_iam_policy_document" "ecs_db_bootstrap_execution_ssm_permissions_policy" {
+  statement {
+    sid    = "ReadDatabaseAndLokiParameters"
+    effect = "Allow"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:GetParameters",
+    ]
+    resources = [
+      var.ssm_parameter_arns.db_master_password,
+      var.ssm_parameter_arns.db_migration_url,
+      var.ssm_parameter_arns.db_runtime_url,
+      var.ssm_parameter_arns.db_replica_url,
+      var.ssm_parameter_arns.observability_loki_token,
+      var.ssm_parameter_arns.observability_loki_host,
+      var.ssm_parameter_arns.observability_loki_instance_id,
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "ecs_db_bootstrap_execution_ssm_permissions" {
+  name   = "${var.name_prefix}-ecs-db-bootstrap-execution-ssm"
+  role   = data.aws_iam_role.ecs_db_bootstrap_execution.name
+  policy = data.aws_iam_policy_document.ecs_db_bootstrap_execution_ssm_permissions_policy.json
+}
+
+# Migration ECS Task Execution Role SSM Policy
+data "aws_iam_policy_document" "ecs_migration_execution_ssm_permissions_policy" {
+  statement {
+    sid    = "ReadMigrationAndLokiParameters"
+    effect = "Allow"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:GetParameters",
+    ]
+    resources = [
+      var.ssm_parameter_arns.db_migration_url,
+      var.ssm_parameter_arns.observability_loki_token,
+      var.ssm_parameter_arns.observability_loki_host,
+      var.ssm_parameter_arns.observability_loki_instance_id,
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "ecs_migration_execution_ssm_permissions" {
+  name   = "${var.name_prefix}-ecs-migration-execution-ssm"
+  role   = data.aws_iam_role.ecs_migration_execution.name
+  policy = data.aws_iam_policy_document.ecs_migration_execution_ssm_permissions_policy.json
 }
 
 # API ECS Task Execution Role SSM Policy
@@ -45,30 +100,6 @@ resource "aws_iam_role_policy" "ecs_execution_ssm_permissions" {
   name   = "${var.name_prefix}-ecs-execution-ssm"
   role   = data.aws_iam_role.ecs_execution.name
   policy = data.aws_iam_policy_document.ecs_execution_ssm_permissions_policy.json
-}
-
-# Migration ECS Task Execution Role SSM Policy
-data "aws_iam_policy_document" "ecs_migration_execution_ssm_permissions_policy" {
-  statement {
-    sid    = "ReadMigrationAndLokiParameters"
-    effect = "Allow"
-    actions = [
-      "ssm:GetParameter",
-      "ssm:GetParameters",
-    ]
-    resources = [
-      var.ssm_parameter_arns.db_migration_url,
-      var.ssm_parameter_arns.observability_loki_token,
-      var.ssm_parameter_arns.observability_loki_host,
-      var.ssm_parameter_arns.observability_loki_instance_id,
-    ]
-  }
-}
-
-resource "aws_iam_role_policy" "ecs_migration_execution_ssm_permissions" {
-  name   = "${var.name_prefix}-ecs-migration-execution-ssm"
-  role   = data.aws_iam_role.ecs_migration_execution.name
-  policy = data.aws_iam_policy_document.ecs_migration_execution_ssm_permissions_policy.json
 }
 
 # CloudShell Operator Role SSM Policy
