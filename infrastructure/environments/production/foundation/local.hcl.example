@@ -1,3 +1,0 @@
-locals {
-  alert_email = "<alert_email>"
-}

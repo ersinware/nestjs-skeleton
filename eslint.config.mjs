@@ -57,7 +57,7 @@ export default tseslint.config(
          * These files are outside `tsconfig.json`'s `include`. Disabling only the type-checked
          * rules keeps them linted — adding them to `ignores` instead would exempt them from every rule.
          */
-        files: ['eslint.config.mjs', '.lintstagedrc.js', 'script/spectral-unicode.mjs', 'infrastructure/script/*.mjs'],
+        files: ['**/*.{js,mjs,cjs}'],
         extends: [tseslint.configs.disableTypeChecked],
         languageOptions: {
             parserOptions: {
@@ -112,7 +112,7 @@ export default tseslint.config(
                 { type: 'core', pattern: 'src/core/job-queue' },
                 { type: 'core', pattern: 'src/core/storage' },
                 { type: 'bootstrap', pattern: 'src/{instrument,tracing}{,.spec}.ts', mode: 'file' },
-                { type: 'migrationCli', pattern: 'src/{db-migrate,pg-boss-provision}.cli{,.spec}.ts', mode: 'file' },
+                { type: 'migrationCli', pattern: 'src/pg-boss-provision.cli{,.spec}.ts', mode: 'file' },
                 { type: 'moduleIndex', pattern: 'src/module/*/index.ts', mode: 'file', capture: ['module'] },
                 { type: 'facade', pattern: 'src/module/*/*.facade.ts', mode: 'file', capture: ['module'] },
                 { type: 'module', pattern: 'src/module/*/*.module.ts', mode: 'file', capture: ['module'] },
@@ -222,10 +222,6 @@ export default tseslint.config(
                                 { to: { path: 'src/shared/domain/{admin,user}/index.ts' } },
                                 { to: { path: 'src/module/{admin,user}/domain/job/*-job-queue.enum.ts' } },
                             ],
-                        },
-                        {
-                            from: { type: 'migrationCli', path: 'src/db-migrate.cli.spec.ts' },
-                            allow: [{ to: { type: 'migrationCli', path: 'src/db-migrate.cli.ts' } }],
                         },
                         {
                             from: { type: 'migrationCli', path: 'src/pg-boss-provision.cli.spec.ts' },

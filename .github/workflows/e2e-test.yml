@@ -4,6 +4,7 @@ on:
 
 env:
     NODE_ENV: test
+    DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
 
 permissions:
     contents: read
@@ -81,24 +82,14 @@ jobs:
               run: npm run lint:contract
 
             - name: Apply migrations and provision queues
-              run: npm run db:migrate:init
+              run: npm run db:migrate
 
             - name: Check pg-boss schema
-              env:
-                  PGBOSS_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
               run: npm run pg-boss:doctor
 
             - name: Start SeaweedFS
-              run: |
-                  storage_container=$(docker create \
-                    --network host \
-                    chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d \
-                    server -ip=127.0.0.1 -ip.bind=0.0.0.0 -master.telemetry=false -filer -s3 \
-                    -s3.config=/etc/seaweedfs/s3.json -s3.port.iceberg=0 -s3.port.lance=0)
-                  echo "STORAGE_CONTAINER=$storage_container" >> "$GITHUB_ENV"
-                  docker cp script/seaweedfs/s3.json "$storage_container:/etc/seaweedfs/s3.json"
-                  docker start "$storage_container"
-                  curl --retry 30 --retry-delay 1 --retry-connrefused --retry-max-time 30 --connect-timeout 1 --silent --show-error --output /dev/null http://127.0.0.1:8333/
+              id: seaweedfs
+              run: echo "container_id=$(./script/seaweedfs/start.sh)" >> "$GITHUB_OUTPUT"
 
             - name: Prepare S3 test bucket
               run: |
@@ -142,6 +133,8 @@ jobs:
 
             - name: Remove S3 test container
               if: always()
+              env:
+                  STORAGE_CONTAINER: ${{ steps.seaweedfs.outputs.container_id }}
               run: |
                   if [ -n "${STORAGE_CONTAINER:-}" ]; then
                     docker rm -fv "$STORAGE_CONTAINER"

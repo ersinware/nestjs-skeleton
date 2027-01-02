@@ -1,7 +1,4 @@
 locals {
-  fluent_bit_container_name     = "fluent-bit"
-  otel_collector_container_name = "otel-collector"
-
   api_env_map = merge(
     var.api_env,
     {
@@ -12,6 +9,7 @@ locals {
       REDIS_SESSION_HOST    = var.redis_session_host
       REDIS_RATE_LIMIT_HOST = var.redis_rate_limit_host
       STORAGE_BUCKET        = var.storage_bucket
+      STORAGE_REGION        = var.storage_region
     },
   )
 }
@@ -79,7 +77,7 @@ resource "aws_ecs_task_definition" "api" {
 
   container_definitions = jsonencode([
     {
-      name      = local.fluent_bit_container_name
+      name      = var.image_types.fluent_bit
       image     = "${var.ecr_repository_url}@${data.aws_ecr_image.fluent_bit.image_digest}"
       essential = true
       user      = "10002:10002"
@@ -134,7 +132,7 @@ resource "aws_ecs_task_definition" "api" {
       }
     },
     {
-      name      = local.otel_collector_container_name
+      name      = var.image_types.otel_collector
       image     = "${var.ecr_repository_url}@${data.aws_ecr_image.otel_collector.image_digest}"
       essential = true
       user      = "10001:10001"
@@ -150,7 +148,7 @@ resource "aws_ecs_task_definition" "api" {
 
       dependsOn = [
         {
-          containerName = local.fluent_bit_container_name
+          containerName = var.image_types.fluent_bit
           condition     = "START"
         },
       ]
@@ -183,7 +181,7 @@ resource "aws_ecs_task_definition" "api" {
       }
     },
     {
-      name      = local.api_container_name
+      name      = var.image_types.api
       image     = "${var.ecr_repository_url}@${data.aws_ecr_image.api.image_digest}"
       essential = true
       user      = "1000:1000"
@@ -205,11 +203,11 @@ resource "aws_ecs_task_definition" "api" {
 
       dependsOn = [
         {
-          containerName = local.fluent_bit_container_name
+          containerName = var.image_types.fluent_bit
           condition     = "START"
         },
         {
-          containerName = local.otel_collector_container_name
+          containerName = var.image_types.otel_collector
           condition     = "START"
         },
       ]

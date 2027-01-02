@@ -35,9 +35,8 @@ async function bootstrap() {
         );
 
         const docsDir = path.join(process.cwd(), 'dist', 'docs');
-        if (!fs.existsSync(docsDir)) {
-            fs.mkdirSync(docsDir, { recursive: true });
-        }
+        fs.rmSync(docsDir, { recursive: true, force: true });
+        fs.mkdirSync(docsDir, { recursive: true });
 
         ACTIVE_VERSIONS.forEach((version) => {
             const jsonFilename = getSwaggerJsonFilename(version),

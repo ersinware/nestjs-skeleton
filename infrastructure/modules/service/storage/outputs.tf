@@ -13,3 +13,8 @@ output "bucket_regional_domain_name" {
   description = "Regional domain name of the private S3 Standard asset bucket."
   value       = aws_s3_bucket.assets.bucket_regional_domain_name
 }
+
+output "bucket_region" {
+  description = "AWS region of the private S3 Standard asset bucket."
+  value       = aws_s3_bucket.assets.region
+}

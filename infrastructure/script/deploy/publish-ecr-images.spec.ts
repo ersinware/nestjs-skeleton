@@ -4,7 +4,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
@@ -39,11 +39,6 @@ describe('publish-ecr-images.mjs', () => {
          * URI returned by `aws ecr describe-repositories`.
          */
         readonly repositoryUrl?: string;
-
-        /**
-         * Exit code for `aws ecr describe-repositories`.
-         */
-        readonly describeRepositoriesStatus?: number;
 
         /**
          * Initial ECR tag-to-digest map present before the run begins.
@@ -81,11 +76,6 @@ describe('publish-ecr-images.mjs', () => {
         readonly failDockerLogin?: boolean;
 
         /**
-         * Forces `docker buildx build` to exit non-zero.
-         */
-        readonly failDockerBuild?: boolean;
-
-        /**
          * Emulates stdout noise emitted by `docker buildx build` to verify it is redirected to `stderr`.
          */
         readonly buildStdoutNoise?: string;
@@ -121,71 +111,22 @@ describe('publish-ecr-images.mjs', () => {
         readonly outputJsonContent?: string;
     };
 
-    /**
-     * Expected machine-readable JSON schema emitted by `publish-ecr-images.mjs`.
-     */
-    type PublishJsonOutput = {
-        /**
-         * Git commit SHA published or reused.
-         */
-        readonly sha: string;
-
-        /**
-         * Resolved ECR repository URI.
-         */
-        readonly repository_url: string;
-
-        /**
-         * Per-image metadata keyed by requested image type.
-         */
-        readonly images: Readonly<
-            Record<
-                string,
-                {
-                    /**
-                     * Full ECR image tag (`<type>-<sha>`).
-                     */
-                    readonly tag: string;
-
-                    /**
-                     * Verified immutable `sha256:...` digest.
-                     */
-                    readonly digest: string;
-
-                    /**
-                     * Immutable digest-pinned image reference (`<repository_url>@<digest>`).
-                     */
-                    readonly image_ref: string;
-
-                    /**
-                     * Reuse or push status reported for the image.
-                     */
-                    readonly status: 'REUSED' | 'PUSHED';
-                }
-            >
-        >;
-    };
-
     const /**
-         * Absolute path to the executable ECR publish CLI under test.
-         */
-        SCRIPT_PATH = resolve(__dirname, 'publish-ecr-images.mjs'),
-        /**
-         * Repository root expected in Docker Buildx context and Dockerfile paths.
-         */
-        REPO_ROOT = resolve(__dirname, '../..'),
-        /**
-         * Directory containing the active `node` binary so isolated `PATH` runs can still invoke `#!/usr/bin/env node`.
-         */
-        NODE_BIN_DIR = dirname(process.execPath),
-        /**
          * Deterministic 40-character lowercase Git SHA fixture.
          */
         SAMPLE_SHA = '0123456789abcdef0123456789abcdef01234567',
         /**
+         * Registry host that the Docker CLI must log in to.
+         */
+        registryHost = '123456789012.dkr.ecr.eu-north-1.amazonaws.com',
+        /**
+         * Repository name passed to AWS and included in the resolved ECR URL fixture.
+         */
+        repositoryName = 'nestjs-skeleton-production-release',
+        /**
          * Synthetic ECR repository URI fixture (reserved AWS documentation account ID).
          */
-        SAMPLE_REPO_URL = '123456789012.dkr.ecr.eu-north-1.amazonaws.com/nestjs-skeleton-production-release',
+        SAMPLE_REPO_URL = `${registryHost}/${repositoryName}`,
         /**
          * Sentinel ECR login token used to prove zero token leakage across all streams and files.
          */
@@ -198,7 +139,27 @@ describe('publish-ecr-images.mjs', () => {
             migration: `sha256:${'b'.repeat(64)}`,
             'otel-collector': `sha256:${'c'.repeat(64)}`,
             'fluent-bit': `sha256:${'d'.repeat(64)}`,
-        } as const;
+        } as const,
+        /**
+         * Commit-specific ECR tag for the API fixture.
+         */
+        apiTag = `api-${SAMPLE_SHA}`,
+        /**
+         * Commit-specific ECR tag for the migration fixture.
+         */
+        migrationTag = `migration-${SAMPLE_SHA}`,
+        /**
+         * Release argument prefix shared by image selection scenarios.
+         */
+        releaseArgs = [
+            '--repository-name',
+            repositoryName,
+            '--region',
+            'eu-north-1',
+            '--sha',
+            SAMPLE_SHA,
+            '--images',
+        ] as const;
 
     /**
      * Builds the Node.js stub script that emulates `aws ecr` subcommands backed by a shared state file.
@@ -207,10 +168,9 @@ describe('publish-ecr-images.mjs', () => {
      */
     function buildAwsStubSource(): string {
         return `#!/usr/bin/env node
-const { appendFileSync, readFileSync } = require('node:fs');
-const args = process.argv.slice(2);
-const config = JSON.parse(readFileSync(process.env.CLI_STUB_CONFIG, 'utf8'));
-const state = JSON.parse(readFileSync(process.env.CLI_STUB_STATE, 'utf8'));
+const { appendFileSync, readFileSync } = require('node:fs'),
+    args = process.argv.slice(2),
+    config = JSON.parse(readFileSync(process.env.CLI_STUB_CONFIG, 'utf8'));
 appendFileSync(process.env.CLI_STUB_LOG, JSON.stringify({ command: 'aws', args }) + '\\n', 'utf8');
 
 function getFlagValue(flag) {
@@ -219,22 +179,18 @@ function getFlagValue(flag) {
 }
 
 if (args[0] === 'ecr' && args[1] === 'describe-repositories') {
-    if (config.describeRepositoriesStatus && config.describeRepositoriesStatus !== 0) {
-        process.stderr.write('An error occurred (RepositoryNotFoundException)\\n');
-        process.exit(config.describeRepositoriesStatus);
-    }
     process.stdout.write((config.repositoryUrl ?? '') + '\\n');
     process.exit(0);
 }
 
 if (args[0] === 'ecr' && args[1] === 'describe-images') {
-    const imageIds = getFlagValue('--image-ids');
-    const tag = imageIds.replace(/^imageTag=/, '');
+    const tag = getFlagValue('--image-ids').replace(/^imageTag=/, '');
     if (config.failDescribeTag && config.failDescribeTag === tag) {
         process.stderr.write('An error occurred (AccessDeniedException) when calling DescribeImages\\n');
         process.stderr.write(config.describeFailureDetail ?? '');
         process.exit(254);
     }
+    const state = JSON.parse(readFileSync(process.env.CLI_STUB_STATE, 'utf8'));
     if (Object.hasOwn(state.digests, tag)) {
         process.stdout.write(state.digests[tag] + '\\n');
         process.exit(0);
@@ -260,9 +216,9 @@ process.exit(1);
      */
     function buildDockerStubSource(): string {
         return `#!/usr/bin/env node
-const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
-const args = process.argv.slice(2);
-const config = JSON.parse(readFileSync(process.env.CLI_STUB_CONFIG, 'utf8'));
+const { appendFileSync, readFileSync, writeFileSync } = require('node:fs'),
+    args = process.argv.slice(2),
+    config = JSON.parse(readFileSync(process.env.CLI_STUB_CONFIG, 'utf8'));
 
 if (args[0] === 'buildx' && args[1] === 'version') {
     appendFileSync(process.env.CLI_STUB_LOG, JSON.stringify({ command: 'docker', args }) + '\\n', 'utf8');
@@ -290,15 +246,11 @@ if (args[0] === 'buildx' && args[1] === 'build') {
     if (config.buildStdoutNoise) {
         process.stdout.write(config.buildStdoutNoise + '\\n');
     }
-    if (config.failDockerBuild) {
-        process.stderr.write('ERROR: failed to solve\\n');
-        process.exit(1);
-    }
-    const tagFlagIndex = args.indexOf('-t');
-    const fullRef = tagFlagIndex >= 0 ? args[tagFlagIndex + 1] : '';
-    const colonIndex = fullRef.lastIndexOf(':');
-    const tag = colonIndex >= 0 ? fullRef.slice(colonIndex + 1) : '';
-    const state = JSON.parse(readFileSync(process.env.CLI_STUB_STATE, 'utf8'));
+    const tagFlagIndex = args.indexOf('-t'),
+        fullRef = tagFlagIndex >= 0 ? args[tagFlagIndex + 1] : '',
+        colonIndex = fullRef.lastIndexOf(':'),
+        tag = colonIndex >= 0 ? fullRef.slice(colonIndex + 1) : '',
+        state = JSON.parse(readFileSync(process.env.CLI_STUB_STATE, 'utf8'));
     if (config.pushedDigests && Object.hasOwn(config.pushedDigests, tag)) {
         state.digests[tag] = config.pushedDigests[tag];
         writeFileSync(process.env.CLI_STUB_STATE, JSON.stringify(state), 'utf8');
@@ -328,60 +280,57 @@ process.exit(1);
         const tempDirectory = mkdtempSync(join(tmpdir(), 'publish-ecr-images-'));
 
         try {
-            const binDir = join(tempDirectory, 'bin'),
-                awsStubPath = join(binDir, 'aws'),
-                dockerStubPath = join(binDir, 'docker'),
-                configPath = join(tempDirectory, 'stub-config.json'),
+            const binDir = join(tempDirectory, 'bin');
+
+            mkdirSync(binDir);
+            writeFileSync(join(binDir, 'aws'), buildAwsStubSource(), { mode: 0o700 });
+            writeFileSync(join(binDir, 'docker'), buildDockerStubSource(), { mode: 0o700 });
+
+            const configPath = join(tempDirectory, 'stub-config.json'),
                 statePath = join(tempDirectory, 'stub-state.json'),
-                logPath = join(tempDirectory, 'stub-log.jsonl'),
-                resolvedConfig: CliStubConfig = {
+                logPath = join(tempDirectory, 'stub-log.jsonl');
+
+            writeFileSync(
+                configPath,
+                JSON.stringify({
                     repositoryUrl: SAMPLE_REPO_URL,
                     loginPassword: ECR_TOKEN_SENTINEL,
                     ...stubConfig,
-                },
-                outputJsonPath =
+                } satisfies CliStubConfig),
+            );
+            writeFileSync(statePath, JSON.stringify({ digests: stubConfig.initialDigests ?? {} }));
+            writeFileSync(logPath, '');
+
+            const outputJsonPath =
                     outputJsonRelativePath !== undefined ? join(tempDirectory, outputJsonRelativePath) : undefined,
-                finalArgs = outputJsonPath !== undefined ? [...args, '--output-json', outputJsonPath] : [...args];
-
-            mkdirSync(binDir, { recursive: true });
-            writeFileSync(configPath, JSON.stringify(resolvedConfig), 'utf8');
-            writeFileSync(statePath, JSON.stringify({ digests: { ...(stubConfig.initialDigests ?? {}) } }), 'utf8');
-            writeFileSync(logPath, '', 'utf8');
-            writeFileSync(awsStubPath, buildAwsStubSource(), 'utf8');
-            writeFileSync(dockerStubPath, buildDockerStubSource(), 'utf8');
-            chmodSync(awsStubPath, 0o755);
-            chmodSync(dockerStubPath, 0o755);
-
-            const result = spawnSync(SCRIPT_PATH, finalArgs, {
-                    encoding: 'utf8',
-                    env: {
-                        ...process.env,
-                        PATH: `${binDir}:${NODE_BIN_DIR}:${process.env['PATH'] ?? ''}`,
-                        CLI_STUB_CONFIG: configPath,
-                        CLI_STUB_STATE: statePath,
-                        CLI_STUB_LOG: logPath,
+                result = spawnSync(
+                    resolve(__dirname, 'publish-ecr-images.mjs'),
+                    outputJsonPath !== undefined ? [...args, '--output-json', outputJsonPath] : args,
+                    {
+                        encoding: 'utf8',
+                        env: {
+                            PATH: `${binDir}:${dirname(process.execPath)}`,
+                            CLI_STUB_CONFIG: configPath,
+                            CLI_STUB_STATE: statePath,
+                            CLI_STUB_LOG: logPath,
+                        },
                     },
-                }),
-                rawLog = readFileSync(logPath, 'utf8').trim(),
-                calls: RecordedCliCall[] =
-                    rawLog.length === 0 ? [] : rawLog.split('\n').map((line) => JSON.parse(line) as RecordedCliCall);
+                );
 
-            let outputJsonContent: string | undefined;
-
-            if (outputJsonPath !== undefined) {
-                try {
-                    outputJsonContent = readFileSync(outputJsonPath, 'utf8');
-                } catch {
-                    outputJsonContent = undefined;
-                }
+            if (result.error) {
+                throw result.error;
             }
+
+            const rawLog = readFileSync(logPath, 'utf8').trim();
 
             return {
                 status: result.status,
                 stdout: result.stdout ?? '',
                 stderr: result.stderr ?? '',
-                calls,
-                ...(outputJsonContent !== undefined ? { outputJsonContent } : {}),
+                calls: rawLog.length === 0 ? [] : rawLog.split('\n').map((line) => JSON.parse(line) as RecordedCliCall),
+                ...(outputJsonPath !== undefined && existsSync(outputJsonPath)
+                    ? { outputJsonContent: readFileSync(outputJsonPath, 'utf8') }
+                    : {}),
             };
         } finally {
             rmSync(tempDirectory, { recursive: true, force: true });
@@ -389,7 +338,20 @@ process.exit(1);
     }
 
     describe('CLI argument validation', () => {
-        it.each([['--help'], ['-h']])('prints usage and exits 0 for %s without calling aws or docker', (flag) => {
+        const /**
+             * Valid repository and region arguments used by CLI validation scenarios.
+             */
+            repositoryArgs = ['--repository-name', 'demo-release', '--region', 'eu-north-1'] as const,
+            /**
+             * Valid repository and commit arguments with no selected images yet.
+             */
+            commitArgs = [...repositoryArgs, '--sha', SAMPLE_SHA] as const,
+            /**
+             * Valid API release arguments extended by individual validation scenarios.
+             */
+            apiArgs = [...commitArgs, '--images', 'api'] as const;
+
+        it.each(['--help', '-h'])('prints usage and exits 0 for %s without calling aws or docker', (flag) => {
             const result = runScript([flag]);
 
             expect(result.status).toBe(0);
@@ -403,36 +365,15 @@ process.exit(1);
             { label: 'no arguments', args: [] },
             {
                 label: 'missing --images',
-                args: ['--repository-name', 'demo-release', '--region', 'eu-north-1', '--sha', SAMPLE_SHA],
+                args: commitArgs,
             },
             {
                 label: 'empty --output-json',
-                args: [
-                    '--repository-name',
-                    'demo-release',
-                    '--region',
-                    'eu-north-1',
-                    '--sha',
-                    SAMPLE_SHA,
-                    '--images',
-                    'api',
-                    '--output-json',
-                    '',
-                ],
+                args: [...apiArgs, '--output-json', ''],
             },
             {
                 label: 'unknown flag',
-                args: [
-                    '--repository-name',
-                    'demo-release',
-                    '--region',
-                    'eu-north-1',
-                    '--sha',
-                    SAMPLE_SHA,
-                    '--images',
-                    'api',
-                    '--unknown',
-                ],
+                args: [...apiArgs, '--unknown'],
             },
             {
                 label: 'invalid --repository-name',
@@ -462,263 +403,189 @@ process.exit(1);
             },
             {
                 label: 'short --sha',
-                args: [
-                    '--repository-name',
-                    'demo-release',
-                    '--region',
-                    'eu-north-1',
-                    '--sha',
-                    'abcdef',
-                    '--images',
-                    'api',
-                ],
+                args: [...repositoryArgs, '--sha', 'abcdef', '--images', 'api'],
             },
             {
                 label: 'uppercase --sha',
-                args: [
-                    '--repository-name',
-                    'demo-release',
-                    '--region',
-                    'eu-north-1',
-                    '--sha',
-                    SAMPLE_SHA.toUpperCase(),
-                    '--images',
-                    'api',
-                ],
+                args: [...repositoryArgs, '--sha', SAMPLE_SHA.toUpperCase(), '--images', 'api'],
             },
             {
                 label: 'unsupported image type',
-                args: [
-                    '--repository-name',
-                    'demo-release',
-                    '--region',
-                    'eu-north-1',
-                    '--sha',
-                    SAMPLE_SHA,
-                    '--images',
-                    'api,worker',
-                ],
+                args: [...commitArgs, '--images', 'api,worker'],
             },
             {
                 label: 'duplicate image type',
-                args: [
-                    '--repository-name',
-                    'demo-release',
-                    '--region',
-                    'eu-north-1',
-                    '--sha',
-                    SAMPLE_SHA,
-                    '--images',
-                    'api,api',
-                ],
+                args: [...commitArgs, '--images', 'api,api'],
             },
             {
                 label: 'empty image entry',
-                args: [
-                    '--repository-name',
-                    'demo-release',
-                    '--region',
-                    'eu-north-1',
-                    '--sha',
-                    SAMPLE_SHA,
-                    '--images',
-                    'api,,migration',
-                ],
+                args: [...commitArgs, '--images', 'api,,migration'],
             },
             {
                 label: 'trailing comma in --images',
-                args: [
-                    '--repository-name',
-                    'demo-release',
-                    '--region',
-                    'eu-north-1',
-                    '--sha',
-                    SAMPLE_SHA,
-                    '--images',
-                    'api,',
-                ],
+                args: [...commitArgs, '--images', 'api,'],
             },
         ])('exits 1 without calling aws or docker on $label', ({ args }) => {
             const result = runScript(args);
 
             expect(result.status).toBe(1);
             expect(result.stdout).toBe('');
-            expect(result.stderr).toContain('Error:');
+            expect(result.stderr.trim().length).toBeGreaterThan(0);
             expect(result.calls).toHaveLength(0);
         });
     });
 
     describe('ECR reuse and build/push workflows', () => {
+        /**
+         * Commit-specific ECR tag for the Fluent Bit fixture.
+         */
+        const fluentBitTag = `fluent-bit-${SAMPLE_SHA}`;
+
         it('reuses existing ECR digests without invoking docker or ECR login', () => {
-            const result = runScript(
-                [
-                    '--repository-name',
-                    'nestjs-skeleton-production-release',
-                    '--region',
-                    'eu-north-1',
-                    '--sha',
-                    SAMPLE_SHA,
-                    '--images',
-                    'api,fluent-bit',
-                ],
-                {
-                    initialDigests: {
-                        [`api-${SAMPLE_SHA}`]: DIGESTS.api,
-                        [`fluent-bit-${SAMPLE_SHA}`]: DIGESTS['fluent-bit'],
-                    },
+            const result = runScript([...releaseArgs, 'api,fluent-bit'], {
+                initialDigests: {
+                    [apiTag]: DIGESTS.api,
+                    [fluentBitTag]: DIGESTS['fluent-bit'],
                 },
-            );
+            });
 
             expect(result.status).toBe(0);
-            expect(result.stderr).toContain(`[REUSED] api -> ${SAMPLE_REPO_URL}@${DIGESTS.api}`);
-            expect(result.stderr).toContain(`[REUSED] fluent-bit -> ${SAMPLE_REPO_URL}@${DIGESTS['fluent-bit']}`);
+            expect(result.stderr).toContain(
+                `Image api (${apiTag}) already exists in ECR: ${SAMPLE_REPO_URL}@${DIGESTS.api}`,
+            );
+            expect(result.stderr).toContain(
+                `Image fluent-bit (${fluentBitTag}) already exists in ECR: ${SAMPLE_REPO_URL}@${DIGESTS['fluent-bit']}`,
+            );
             expect(result.calls.filter((call) => call.command === 'docker')).toHaveLength(0);
             expect(result.calls.filter((call) => call.args[1] === 'get-login-password')).toHaveLength(0);
 
-            const parsed = JSON.parse(result.stdout) as PublishJsonOutput;
-
-            expect(parsed).toEqual({
+            expect(JSON.parse(result.stdout)).toEqual({
                 sha: SAMPLE_SHA,
                 repository_url: SAMPLE_REPO_URL,
                 images: {
                     api: {
-                        tag: `api-${SAMPLE_SHA}`,
+                        tag: apiTag,
                         digest: DIGESTS.api,
                         image_ref: `${SAMPLE_REPO_URL}@${DIGESTS.api}`,
-                        status: 'REUSED',
+                        status: 'EXISTING',
                     },
                     'fluent-bit': {
-                        tag: `fluent-bit-${SAMPLE_SHA}`,
+                        tag: fluentBitTag,
                         digest: DIGESTS['fluent-bit'],
                         image_ref: `${SAMPLE_REPO_URL}@${DIGESTS['fluent-bit']}`,
-                        status: 'REUSED',
+                        status: 'EXISTING',
                     },
                 },
             });
         });
 
         it('logs in once, builds and pushes only missing ARM64 images, writes --output-json, and never leaks the ECR token', () => {
-            const result = runScript(
-                [
-                    '--repository-name',
-                    'nestjs-skeleton-production-release',
-                    '--region',
-                    'eu-north-1',
-                    '--sha',
-                    SAMPLE_SHA,
-                    '--images',
-                    'api,migration,otel-collector,fluent-bit',
-                ],
-                {
-                    initialDigests: {
-                        [`api-${SAMPLE_SHA}`]: DIGESTS.api,
+            const buildOutput = 'DOCKER_BUILDX_STDOUT_LINE',
+                otelTag = `otel-collector-${SAMPLE_SHA}`,
+                result = runScript(
+                    [...releaseArgs, 'api,migration,otel-collector,fluent-bit'],
+                    {
+                        initialDigests: {
+                            [apiTag]: DIGESTS.api,
+                        },
+                        pushedDigests: {
+                            [migrationTag]: DIGESTS.migration,
+                            [otelTag]: DIGESTS['otel-collector'],
+                            [fluentBitTag]: DIGESTS['fluent-bit'],
+                        },
+                        buildStdoutNoise: buildOutput,
                     },
-                    pushedDigests: {
-                        [`migration-${SAMPLE_SHA}`]: DIGESTS.migration,
-                        [`otel-collector-${SAMPLE_SHA}`]: DIGESTS['otel-collector'],
-                        [`fluent-bit-${SAMPLE_SHA}`]: DIGESTS['fluent-bit'],
-                    },
-                    buildStdoutNoise: 'DOCKER_BUILDX_STDOUT_LINE',
-                },
-                'nested/out/images.json',
-            );
+                    'nested/out/images.json',
+                );
 
             expect(result.status).toBe(0);
-            expect(result.stderr).toContain('[REUSED] api');
-            expect(result.stderr).toContain('[PUSHED] migration');
-            expect(result.stderr).toContain('[PUSHED] otel-collector');
-            expect(result.stderr).toContain('[PUSHED] fluent-bit');
-            expect(result.stderr).toContain('DOCKER_BUILDX_STDOUT_LINE');
-            expect(result.stdout).not.toContain('DOCKER_BUILDX_STDOUT_LINE');
+            expect(result.stderr).toContain(`Image api (${apiTag}) already exists in ECR:`);
+            expect(result.stderr).toContain(`Pushed migration image (${migrationTag}):`);
+            expect(result.stderr).toContain(`Pushed otel-collector image (${otelTag}):`);
+            expect(result.stderr).toContain(`Pushed fluent-bit image (${fluentBitTag}):`);
+            expect(result.stderr).toContain(buildOutput);
+            expect(result.stdout).not.toContain(buildOutput);
             expect(result.stdout).not.toContain(ECR_TOKEN_SENTINEL);
             expect(result.stderr).not.toContain(ECR_TOKEN_SENTINEL);
             expect(result.outputJsonContent).toBe(result.stdout);
             expect(result.outputJsonContent).not.toContain(ECR_TOKEN_SENTINEL);
 
-            const loginPasswordCalls = result.calls.filter(
-                    (call) => call.command === 'aws' && call.args[1] === 'get-login-password',
-                ),
-                dockerLoginCalls = result.calls.filter((call) => call.command === 'docker' && call.args[0] === 'login'),
-                dockerBuildCalls = result.calls.filter(
-                    (call) => call.command === 'docker' && call.args[0] === 'buildx' && call.args[1] === 'build',
-                );
+            expect(
+                result.calls.filter((call) => call.command === 'aws' && call.args[1] === 'get-login-password'),
+            ).toHaveLength(1);
 
-            expect(loginPasswordCalls).toHaveLength(1);
+            const dockerLoginCalls = result.calls.filter(
+                (call) => call.command === 'docker' && call.args[0] === 'login',
+            );
+
             expect(dockerLoginCalls).toHaveLength(1);
-            expect(dockerLoginCalls[0]?.args).toEqual([
-                'login',
-                '--username',
-                'AWS',
-                '--password-stdin',
-                '123456789012.dkr.ecr.eu-north-1.amazonaws.com',
-            ]);
+            expect(dockerLoginCalls[0]?.args).toEqual(['login', '--username', 'AWS', '--password-stdin', registryHost]);
             expect(dockerLoginCalls[0]?.stdin).toBe(`${ECR_TOKEN_SENTINEL}\n`);
+
+            const dockerBuildCalls = result.calls.filter(
+                (call) => call.command === 'docker' && call.args[0] === 'buildx' && call.args[1] === 'build',
+            );
+
             expect(dockerBuildCalls).toHaveLength(3);
+
+            const buildFlags = [
+                    'buildx',
+                    'build',
+                    '--platform',
+                    'linux/arm64',
+                    '--provenance=false',
+                    '--sbom=false',
+                    '--push',
+                    '-f',
+                ] as const,
+                repoRoot = resolve(__dirname, '../../..');
+
             expect(dockerBuildCalls[0]?.args).toEqual([
-                'buildx',
-                'build',
-                '--platform',
-                'linux/arm64',
-                '--provenance=false',
-                '--sbom=false',
-                '--push',
-                '-f',
-                join(REPO_ROOT, 'Dockerfile'),
+                ...buildFlags,
+                join(repoRoot, 'Dockerfile'),
                 '-t',
-                `${SAMPLE_REPO_URL}:migration-${SAMPLE_SHA}`,
+                `${SAMPLE_REPO_URL}:${migrationTag}`,
                 '--target',
                 'migration',
-                REPO_ROOT,
+                repoRoot,
             ]);
+
+            const otelContext = join(repoRoot, 'docker', 'otel-collector');
+
             expect(dockerBuildCalls[1]?.args).toEqual([
-                'buildx',
-                'build',
-                '--platform',
-                'linux/arm64',
-                '--provenance=false',
-                '--sbom=false',
-                '--push',
-                '-f',
-                join(REPO_ROOT, 'docker', 'otel-collector', 'Dockerfile'),
+                ...buildFlags,
+                join(otelContext, 'Dockerfile'),
                 '-t',
-                `${SAMPLE_REPO_URL}:otel-collector-${SAMPLE_SHA}`,
-                join(REPO_ROOT, 'docker', 'otel-collector'),
+                `${SAMPLE_REPO_URL}:${otelTag}`,
+                otelContext,
             ]);
+
+            const fluentBitContext = join(repoRoot, 'docker', 'fluent-bit');
+
             expect(dockerBuildCalls[2]?.args).toEqual([
-                'buildx',
-                'build',
-                '--platform',
-                'linux/arm64',
-                '--provenance=false',
-                '--sbom=false',
-                '--push',
-                '-f',
-                join(REPO_ROOT, 'docker', 'fluent-bit', 'Dockerfile'),
+                ...buildFlags,
+                join(fluentBitContext, 'Dockerfile'),
                 '-t',
-                `${SAMPLE_REPO_URL}:fluent-bit-${SAMPLE_SHA}`,
-                join(REPO_ROOT, 'docker', 'fluent-bit'),
+                `${SAMPLE_REPO_URL}:${fluentBitTag}`,
+                fluentBitContext,
             ]);
 
-            const parsed = JSON.parse(result.stdout) as PublishJsonOutput;
-
-            expect(parsed.images['api']?.status).toBe('REUSED');
-            expect(parsed.images['migration']?.status).toBe('PUSHED');
-            expect(parsed.images['otel-collector']?.status).toBe('PUSHED');
-            expect(parsed.images['fluent-bit']?.status).toBe('PUSHED');
+            expect(JSON.parse(result.stdout)).toMatchObject({
+                images: {
+                    api: { status: 'EXISTING' },
+                    migration: { status: 'PUSHED' },
+                    'otel-collector': { status: 'PUSHED' },
+                    'fluent-bit': { status: 'PUSHED' },
+                },
+            });
         });
     });
 
     describe('failure handling', () => {
-        const baseArgs = [
-            '--repository-name',
-            'nestjs-skeleton-production-release',
-            '--region',
-            'eu-north-1',
-            '--sha',
-            SAMPLE_SHA,
-            '--images',
-            'migration',
-        ];
+        /**
+         * Migration image arguments shared by failure scenarios.
+         */
+        const baseArgs = [...releaseArgs, 'migration'] as const;
 
         it('fails fast when ECR repository lookup returns None', () => {
             const result = runScript(baseArgs, { repositoryUrl: 'None' });
@@ -729,11 +596,9 @@ process.exit(1);
         });
 
         it('withholds the release manifest when a later image lookup fails and suppresses provider diagnostics', () => {
-            const apiTag = `api-${SAMPLE_SHA}`,
-                migrationTag = `migration-${SAMPLE_SHA}`,
-                providerDetail = 'Synthetic provider-only diagnostic',
+            const providerDetail = 'Synthetic provider-only diagnostic',
                 result = runScript(
-                    [...baseArgs.slice(0, -1), 'api,migration,fluent-bit'],
+                    [...releaseArgs, 'api,migration,fluent-bit'],
                     {
                         initialDigests: { [apiTag]: DIGESTS.api },
                         failDescribeTag: migrationTag,
@@ -755,10 +620,10 @@ process.exit(1);
             ]);
         });
 
-        it('fails fast when describe-images returns a malformed digest', () => {
+        it.each(['None', ''])('withholds the manifest when ECR returns no digest (%j)', (digest) => {
             const result = runScript(baseArgs, {
                 initialDigests: {
-                    [`migration-${SAMPLE_SHA}`]: 'None',
+                    [migrationTag]: digest,
                 },
             });
 

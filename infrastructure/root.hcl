@@ -1,12 +1,11 @@
 locals {
   # Core
-  env            = read_terragrunt_config(find_in_parent_folders("env.local.hcl")).locals
   api_env_config = read_terragrunt_config(find_in_parent_folders("api-env.hcl")).locals
   api_env        = local.api_env_config.api_env
-  aws_account_id = local.env.aws_account_id
+  aws_account_id = get_env("AWS_ACCOUNT_ID")
   project        = "nestjs-skeleton"
   environment    = local.api_env.NODE_ENV
-  aws_region     = local.env.aws_region
+  aws_region     = get_env("AWS_REGION")
   name_prefix    = "${local.project}-${local.environment}"
 
   # Terraform State
@@ -16,22 +15,24 @@ locals {
   }
 
   # Network
-  vpc_name                    = "${local.name_prefix}-vpc"
-  az_suffixes                 = ["a", "b", "c"]
-  alb_subnet_name_prefix      = "${local.name_prefix}-alb-subnet-"
-  ecs_subnet_name_prefix      = "${local.name_prefix}-ecs-subnet-"
-  data_subnet_name_prefix     = "${local.name_prefix}-data-subnet-"
-  alb_security_group_name     = "${local.name_prefix}-alb-sg"
-  ecs_api_security_group_name = "${local.name_prefix}-ecs-api-sg"
-  valkey_security_group_name  = "${local.name_prefix}-valkey-sg"
-  valkey_port                 = local.api_env_config.valkey_port
+  vpc_name                          = "${local.name_prefix}-vpc"
+  az_suffixes                       = ["a", "b", "c"]
+  alb_subnet_name_prefix            = "${local.name_prefix}-alb-subnet-"
+  ecs_subnet_name_prefix            = "${local.name_prefix}-ecs-subnet-"
+  data_subnet_name_prefix           = "${local.name_prefix}-data-subnet-"
+  alb_security_group_name           = "${local.name_prefix}-alb-sg"
+  ecs_migration_security_group_name = "${local.name_prefix}-ecs-migration-sg"
+  ecs_api_security_group_name       = "${local.name_prefix}-ecs-api-sg"
+  valkey_security_group_name        = "${local.name_prefix}-valkey-sg"
+  valkey_port                       = local.api_env_config.valkey_port
 
   # IAM Roles
-  ecs_execution_role_name           = "${local.name_prefix}-ecs-execution-role"
-  ecs_migration_execution_role_name = "${local.name_prefix}-ecs-migration-execution-role"
-  ecs_runtime_role_name             = "${local.name_prefix}-ecs-runtime-role"
-  ecs_migration_role_name           = "${local.name_prefix}-ecs-migration-role"
-  cloudshell_operator_role_name     = "${local.name_prefix}-cloudshell-operator-role"
+  ecs_db_bootstrap_execution_role_name = "${local.name_prefix}-ecs-db-bootstrap-execution-role"
+  ecs_migration_execution_role_name    = "${local.name_prefix}-ecs-migration-execution-role"
+  ecs_execution_role_name              = "${local.name_prefix}-ecs-execution-role"
+  ecs_migration_role_name              = "${local.name_prefix}-ecs-migration-role"
+  ecs_runtime_role_name                = "${local.name_prefix}-ecs-runtime-role"
+  cloudshell_operator_role_name        = "${local.name_prefix}-cloudshell-operator-role"
 
   # SSM Parameters
   ssm_parameter_arns = {
@@ -41,11 +42,7 @@ locals {
 
   # ECR
   ecr_repository_name = "${local.name_prefix}-release"
-  image_types = {
-    api            = "api"
-    otel_collector = "otel-collector"
-    fluent_bit     = "fluent-bit"
-  }
+  image_types         = jsondecode(file("${get_parent_terragrunt_dir("root")}/config.json")).images
 
   # Storage
   assets_bucket_name = "${local.name_prefix}-assets-${local.aws_account_id}"
@@ -54,19 +51,20 @@ locals {
   viewer_certificate_region = "us-east-1"
 
   # ECS
-  ecs_cluster_name          = "${local.name_prefix}-cluster"
-  ecs_capacity_provider     = "FARGATE"
-  ecs_api_service_name      = "${local.name_prefix}-api"
-  ecs_api_task_family       = "${local.name_prefix}-api"
-  ecs_migration_task_family = "${local.name_prefix}-migration"
-  ecs_log_group_prefix      = "/ecs/${local.name_prefix}-"
+  ecs_cluster_name             = "${local.name_prefix}-cluster"
+  ecs_capacity_provider        = "FARGATE"
+  ecs_db_bootstrap_task_family = "${local.name_prefix}-db-bootstrap"
+  ecs_migration_task_family    = "${local.name_prefix}-migration"
+  ecs_api_task_family          = "${local.name_prefix}-api"
+  ecs_api_service_name         = "${local.name_prefix}-api"
+  ecs_log_group_prefix         = "/ecs/${local.name_prefix}-"
 
   # Deployment Scripts
   script_dir = "${get_parent_terragrunt_dir("root")}/script"
 
   # Container Images
-  publish_images_script_path = "${local.script_dir}/publish-ecr-images.mjs"
-  release_sha                = basename(get_original_terragrunt_dir()) == "bootstrap" ? null : get_env("RELEASE_SHA", trimspace(run_cmd("--terragrunt-quiet", "git", "rev-parse", "HEAD")))
+  publish_images_script_path = "${local.script_dir}/deploy/publish-ecr-images.mjs"
+  release_sha                = get_env("RELEASE_SHA", trimspace(run_cmd("--terragrunt-quiet", "git", "rev-parse", "HEAD")))
 }
 
 remote_state {

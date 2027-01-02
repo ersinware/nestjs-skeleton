@@ -70,6 +70,11 @@ variable "alb_security_group_name" {
   type        = string
 }
 
+variable "ecs_migration_security_group_name" {
+  description = "Name of the ECS migration tasks security group shared with CI deployment."
+  type        = string
+}
+
 variable "ecs_api_security_group_name" {
   description = "Name of the ECS API tasks security group shared across layers."
   type        = string
@@ -96,13 +101,18 @@ variable "valkey_port" {
 }
 
 # IAM Roles
-variable "ecs_execution_role_name" {
-  description = "Name of the ECS API task execution IAM role created in bootstrap."
+variable "ecs_db_bootstrap_execution_role_name" {
+  description = "Name of the operator-only ECS DB bootstrap task execution IAM role created in bootstrap."
   type        = string
 }
 
 variable "ecs_migration_execution_role_name" {
   description = "Name of the ECS Migration task execution IAM role created in bootstrap."
+  type        = string
+}
+
+variable "ecs_execution_role_name" {
+  description = "Name of the ECS API task execution IAM role created in bootstrap."
   type        = string
 }
 
@@ -132,6 +142,7 @@ variable "image_types" {
   description = "Distinct release image types used by the ECR publisher and tag selectors."
   type = object({
     api            = string
+    migration      = string
     otel_collector = string
     fluent_bit     = string
   })
@@ -217,6 +228,11 @@ variable "ecs_cluster_name" {
 
 variable "ecs_capacity_provider" {
   description = "Capacity provider associated with the ECS cluster and used by the API service."
+  type        = string
+}
+
+variable "ecs_db_bootstrap_task_family" {
+  description = "ECS task definition family name for the operator-only DB bootstrap task."
   type        = string
 }
 

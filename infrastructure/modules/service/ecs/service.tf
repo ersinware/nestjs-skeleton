@@ -35,7 +35,7 @@ resource "aws_ecs_service" "api" {
 
   load_balancer {
     target_group_arn = var.alb_target_group_arn
-    container_name   = local.api_container_name
+    container_name   = var.image_types.api
     container_port   = var.api_env.PORT
   }
 

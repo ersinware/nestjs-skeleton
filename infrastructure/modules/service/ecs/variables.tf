@@ -60,16 +60,6 @@ variable "capacity_provider" {
   }
 }
 
-variable "api_service_name" {
-  description = "An ECS API service name with 1-255 letters, digits, hyphens or underscores."
-  type        = string
-
-  validation {
-    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.api_service_name))
-    error_message = "api_service_name must be an ECS API service name with 1-255 letters, digits, hyphens or underscores."
-  }
-}
-
 variable "api_task_family" {
   description = "ECS task definition family name for the API service."
   type        = string
@@ -77,6 +67,16 @@ variable "api_task_family" {
   validation {
     condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.api_task_family))
     error_message = "api_task_family must be 1-255 alphanumeric, hyphen, or underscore characters."
+  }
+}
+
+variable "api_service_name" {
+  description = "An ECS API service name with 1-255 letters, digits, hyphens or underscores."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.api_service_name))
+    error_message = "api_service_name must be an ECS API service name with 1-255 letters, digits, hyphens or underscores."
   }
 }
 
@@ -225,7 +225,7 @@ variable "publish_images_script_path" {
   validation {
     condition = (
       abspath(var.publish_images_script_path) == var.publish_images_script_path &&
-      can(regex("/infrastructure/script/[a-z0-9-]+[.]mjs$", var.publish_images_script_path)) &&
+      can(regex("/infrastructure/script/deploy/[a-z0-9-]+[.]mjs$", var.publish_images_script_path)) &&
       try(fileexists(var.publish_images_script_path), false)
     )
     error_message = "publish_images_script_path must be an absolute path to an existing Node.js module in infrastructure/script."
@@ -290,6 +290,16 @@ variable "storage_bucket" {
   validation {
     condition     = can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.storage_bucket))
     error_message = "storage_bucket must be a valid S3 bucket name."
+  }
+}
+
+variable "storage_region" {
+  description = "AWS region of the S3 asset bucket used by the API."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.storage_region))
+    error_message = "storage_region must be a valid AWS region identifier (e.g., eu-north-1)."
   }
 }
 
@@ -376,7 +386,6 @@ variable "api_env" {
     USER_EMAIL_CONFIRM_URL                = string
     HEALTH_HEAP_LIMIT_MB                  = number
     HEALTH_RSS_LIMIT_MB                   = number
-    STORAGE_REGION                        = string
     STORAGE_CONNECT_TIMEOUT               = number
     STORAGE_REQUEST_TIMEOUT               = number
     EMAIL_FROM_NAME                       = string
@@ -459,7 +468,6 @@ variable "api_env" {
     condition = (
       var.api_env.HEALTH_HEAP_LIMIT_MB > 0 &&
       var.api_env.HEALTH_RSS_LIMIT_MB > 0 &&
-      can(regex("^[a-z0-9-]+$", var.api_env.STORAGE_REGION)) &&
       var.api_env.STORAGE_CONNECT_TIMEOUT > 0 &&
       var.api_env.STORAGE_REQUEST_TIMEOUT > 0 &&
       length(trimspace(var.api_env.EMAIL_FROM_NAME)) > 0 &&
