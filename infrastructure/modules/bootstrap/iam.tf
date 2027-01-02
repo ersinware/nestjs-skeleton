@@ -16,10 +16,10 @@ locals {
   ecs_log_group_arn_pattern = "arn:aws:logs:${var.aws_region}:${var.account}:log-group:${var.ecs_log_group_prefix}*"
 
   ecs_iam_role_arns = [
-    aws_iam_role.ecs_execution.arn,
     aws_iam_role.ecs_migration_execution.arn,
-    aws_iam_role.ecs_runtime.arn,
+    aws_iam_role.ecs_execution.arn,
     aws_iam_role.ecs_migration.arn,
+    aws_iam_role.ecs_runtime.arn,
   ]
 }
 
@@ -43,13 +43,13 @@ data "aws_iam_policy_document" "ecs_tasks_trust_policy" {
   }
 }
 
-resource "aws_iam_role" "ecs_execution" {
-  name               = var.ecs_execution_role_name
+resource "aws_iam_role" "ecs_db_bootstrap_execution" {
+  name               = var.ecs_db_bootstrap_execution_role_name
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust_policy.json
 }
 
-resource "aws_iam_role_policy_attachment" "ecs_execution_managed" {
-  role       = aws_iam_role.ecs_execution.name
+resource "aws_iam_role_policy_attachment" "ecs_db_bootstrap_execution_managed" {
+  role       = aws_iam_role.ecs_db_bootstrap_execution.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
@@ -63,13 +63,23 @@ resource "aws_iam_role_policy_attachment" "ecs_migration_execution_managed" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
-resource "aws_iam_role" "ecs_runtime" {
-  name               = var.ecs_runtime_role_name
+resource "aws_iam_role" "ecs_execution" {
+  name               = var.ecs_execution_role_name
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust_policy.json
+}
+
+resource "aws_iam_role_policy_attachment" "ecs_execution_managed" {
+  role       = aws_iam_role.ecs_execution.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
 resource "aws_iam_role" "ecs_migration" {
   name               = var.ecs_migration_role_name
+  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust_policy.json
+}
+
+resource "aws_iam_role" "ecs_runtime" {
+  name               = var.ecs_runtime_role_name
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust_policy.json
 }
 

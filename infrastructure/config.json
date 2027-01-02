@@ -1,0 +1,19 @@
+{
+    "roles": {
+        "migration": "app_migration",
+        "runtime": "app_runtime",
+        "replica": "app_replica"
+    },
+    "schemas": {
+        "audit": "audit",
+        "pgboss": "pgboss",
+        "replica_closed": ["pgboss", "idempotency"],
+        "excluded": ["public", "drizzle", "information_schema"]
+    },
+    "images": {
+        "api": "api",
+        "migration": "migration",
+        "otel_collector": "otel-collector",
+        "fluent_bit": "fluent-bit"
+    }
+}

@@ -120,8 +120,8 @@ module "ecs" {
   cluster_name      = data.aws_ecs_cluster.main.cluster_name
   cluster_arn       = data.aws_ecs_cluster.main.arn
   capacity_provider = var.ecs_capacity_provider
-  api_service_name  = var.ecs_api_service_name
   api_task_family   = var.ecs_api_task_family
+  api_service_name  = var.ecs_api_service_name
   log_group_prefix  = var.ecs_log_group_prefix
 
   # Network & Load Balancing

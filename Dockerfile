@@ -16,13 +16,13 @@ RUN --mount=type=cache,target=/home/node/.npm,uid=1000,gid=1000 npm ci
 
 FROM build-deps AS development
 ENV CI=false
-COPY nest-cli.json tsconfig.json tsconfig.build.json ./
+COPY .swcrc nest-cli.json tsconfig.json tsconfig.build.json ./
 COPY src ./src
 EXPOSE 3000
 CMD ["npm", "run", "start:dev"]
 
 FROM build-deps AS builder
-COPY nest-cli.json tsconfig.json tsconfig.build.json ./
+COPY .swcrc nest-cli.json tsconfig.json tsconfig.build.json ./
 COPY src ./src
 RUN npm run build
 
@@ -35,9 +35,11 @@ RUN mkdir -m 0700 "$HOME"
 COPY --from=build-deps --chown=0:0 --chmod=a=rX /app/node_modules ./node_modules
 COPY --from=builder --chown=0:0 --chmod=a=rX /app/dist/src ./dist/src
 COPY package.json drizzle.config.ts ./
+COPY --chown=0:0 --chmod=a=rX infrastructure/config.json ./infrastructure/
+COPY --chown=0:0 --chmod=a=rX infrastructure/script/db/bootstrap-db-roles.mjs infrastructure/script/db/apply-db-grants.mjs ./infrastructure/script/db/
 COPY drizzle/*.sql ./drizzle/
 COPY drizzle/meta/_journal.json ./drizzle/meta/
-CMD ["npm", "run", "db:migrate"]
+CMD ["sh", "-c", "npm run db:migrate && npm run db:grants:apply"]
 
 FROM dependencies AS prod-deps
 ENV CI=true

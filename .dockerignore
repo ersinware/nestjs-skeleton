@@ -2,9 +2,13 @@
 **
 !drizzle/*.sql
 !drizzle/meta/_journal.json
+!infrastructure/config.json
+!infrastructure/script/db/bootstrap-db-roles.mjs
+!infrastructure/script/db/apply-db-grants.mjs
 !src/**/*.ts
 !drizzle.config.ts
 !nest-cli.json
+!.swcrc
 !package.json
 !package-lock.json
 !tsconfig.build.json

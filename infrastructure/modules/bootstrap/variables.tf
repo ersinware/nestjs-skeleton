@@ -72,13 +72,13 @@ variable "github_repository" {
 }
 
 # IAM Roles
-variable "ecs_execution_role_name" {
-  description = "Name of the ECS API task execution IAM role shared across layers."
+variable "ecs_db_bootstrap_execution_role_name" {
+  description = "Name of the operator-only ECS DB bootstrap task execution IAM role shared across layers."
   type        = string
 
   validation {
-    condition     = length(trimspace(var.ecs_execution_role_name)) > 0
-    error_message = "ecs_execution_role_name must be a non-empty string."
+    condition     = length(trimspace(var.ecs_db_bootstrap_execution_role_name)) > 0
+    error_message = "ecs_db_bootstrap_execution_role_name must be a non-empty string."
   }
 }
 
@@ -92,13 +92,13 @@ variable "ecs_migration_execution_role_name" {
   }
 }
 
-variable "ecs_runtime_role_name" {
-  description = "Name of the ECS API runtime task IAM role shared across layers."
+variable "ecs_execution_role_name" {
+  description = "Name of the ECS API task execution IAM role shared across layers."
   type        = string
 
   validation {
-    condition     = length(trimspace(var.ecs_runtime_role_name)) > 0
-    error_message = "ecs_runtime_role_name must be a non-empty string."
+    condition     = length(trimspace(var.ecs_execution_role_name)) > 0
+    error_message = "ecs_execution_role_name must be a non-empty string."
   }
 }
 
@@ -109,6 +109,16 @@ variable "ecs_migration_role_name" {
   validation {
     condition     = length(trimspace(var.ecs_migration_role_name)) > 0
     error_message = "ecs_migration_role_name must be a non-empty string."
+  }
+}
+
+variable "ecs_runtime_role_name" {
+  description = "Name of the ECS API runtime task IAM role shared across layers."
+  type        = string
+
+  validation {
+    condition     = length(trimspace(var.ecs_runtime_role_name)) > 0
+    error_message = "ecs_runtime_role_name must be a non-empty string."
   }
 }
 
@@ -166,13 +176,13 @@ variable "ecs_cluster_name" {
   }
 }
 
-variable "ecs_api_service_name" {
-  description = "An ECS API service name with 1-255 letters, digits, hyphens or underscores."
+variable "ecs_migration_task_family" {
+  description = "ECS task definition family name for the standalone Migration task."
   type        = string
 
   validation {
-    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_api_service_name))
-    error_message = "ecs_api_service_name must be an ECS API service name with 1-255 letters, digits, hyphens or underscores."
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_migration_task_family))
+    error_message = "ecs_migration_task_family must be 1-255 alphanumeric, hyphen, or underscore characters."
   }
 }
 
@@ -186,13 +196,13 @@ variable "ecs_api_task_family" {
   }
 }
 
-variable "ecs_migration_task_family" {
-  description = "ECS task definition family name for the standalone Migration task."
+variable "ecs_api_service_name" {
+  description = "An ECS API service name with 1-255 letters, digits, hyphens or underscores."
   type        = string
 
   validation {
-    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_migration_task_family))
-    error_message = "ecs_migration_task_family must be 1-255 alphanumeric, hyphen, or underscore characters."
+    condition     = can(regex("^[a-zA-Z0-9_-]{1,255}$", var.ecs_api_service_name))
+    error_message = "ecs_api_service_name must be an ECS API service name with 1-255 letters, digits, hyphens or underscores."
   }
 }
 

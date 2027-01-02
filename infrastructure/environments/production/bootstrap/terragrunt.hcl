@@ -19,10 +19,11 @@ inputs = {
   github_repository = get_env("GITHUB_REPOSITORY")
 
   # IAM Roles
-  ecs_execution_role_name           = include.root.locals.ecs_execution_role_name
-  ecs_migration_execution_role_name = include.root.locals.ecs_migration_execution_role_name
-  ecs_runtime_role_name             = include.root.locals.ecs_runtime_role_name
-  ecs_migration_role_name           = include.root.locals.ecs_migration_role_name
+  ecs_db_bootstrap_execution_role_name = include.root.locals.ecs_db_bootstrap_execution_role_name
+  ecs_migration_execution_role_name    = include.root.locals.ecs_migration_execution_role_name
+  ecs_execution_role_name              = include.root.locals.ecs_execution_role_name
+  ecs_migration_role_name              = include.root.locals.ecs_migration_role_name
+  ecs_runtime_role_name                = include.root.locals.ecs_runtime_role_name
 
   # CloudShell Operator
   cloudshell_operator_role_name      = include.root.locals.cloudshell_operator_role_name
@@ -36,9 +37,9 @@ inputs = {
 
   # ECS
   ecs_cluster_name          = include.root.locals.ecs_cluster_name
-  ecs_api_service_name      = include.root.locals.ecs_api_service_name
-  ecs_api_task_family       = include.root.locals.ecs_api_task_family
   ecs_migration_task_family = include.root.locals.ecs_migration_task_family
+  ecs_api_task_family       = include.root.locals.ecs_api_task_family
+  ecs_api_service_name      = include.root.locals.ecs_api_service_name
   ecs_log_group_prefix      = include.root.locals.ecs_log_group_prefix
 
   # Grafana Cloud

@@ -69,7 +69,11 @@ inputs = {
 
   # ECR
   ecr_repository_name = include.root.locals.ecr_repository_name
-  image_types         = include.root.locals.image_types
+  image_types = {
+    api            = include.root.locals.image_types.api
+    otel_collector = include.root.locals.image_types.otel_collector
+    fluent_bit     = include.root.locals.image_types.fluent_bit
+  }
 
   # Valkey
   valkey_engine_version = "9.1"
@@ -114,8 +118,8 @@ inputs = {
   # ECS
   ecs_cluster_name      = include.root.locals.ecs_cluster_name
   ecs_capacity_provider = include.root.locals.ecs_capacity_provider
-  ecs_api_service_name  = include.root.locals.ecs_api_service_name
   ecs_api_task_family   = include.root.locals.ecs_api_task_family
+  ecs_api_service_name  = include.root.locals.ecs_api_service_name
   ecs_log_group_prefix  = include.root.locals.ecs_log_group_prefix
 
   # Container Images

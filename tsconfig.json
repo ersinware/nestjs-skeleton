@@ -6,7 +6,12 @@
         "resolvePackageJsonExports": true,
         "isolatedModules": true,
         "resolveJsonModule": true,
-        "baseUrl": "./",
+        "paths": {
+            "src/*": ["./src/*"],
+            "test/*": ["./test/*"],
+            "script/*": ["./script/*"],
+            "infrastructure/*": ["./infrastructure/*"]
+        },
         "rootDir": "./",
         "outDir": "./dist",
         "declaration": true,
@@ -18,8 +23,6 @@
         "forceConsistentCasingInFileNames": true,
         "emitDecoratorMetadata": true,
         "experimentalDecorators": true,
-        "esModuleInterop": true,
-        "allowSyntheticDefaultImports": true,
         "strict": true,
         "strictBindCallApply": true,
         "noImplicitAny": true,
@@ -37,15 +40,6 @@
         "allowUnreachableCode": false,
         "allowUnusedLabels": false
     },
-    "include": [
-        "src",
-        "test",
-        "drizzle.config.ts",
-        "eslint.config.spec.ts",
-        "vitest.config.mts",
-        "vitest.config.e2e.mts",
-        "script",
-        "infrastructure/script"
-    ],
+    "include": ["**/*.ts", "**/*.mts"],
     "exclude": ["node_modules", "dist"]
 }

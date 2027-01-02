@@ -228,13 +228,13 @@ variable "ecs_capacity_provider" {
   type        = string
 }
 
-variable "ecs_api_service_name" {
-  description = "An ECS API service name with 1-255 letters, digits, hyphens or underscores."
+variable "ecs_api_task_family" {
+  description = "ECS task definition family name for the API service shared with bootstrap."
   type        = string
 }
 
-variable "ecs_api_task_family" {
-  description = "ECS task definition family name for the API service shared with bootstrap."
+variable "ecs_api_service_name" {
+  description = "An ECS API service name with 1-255 letters, digits, hyphens or underscores."
   type        = string
 }
 

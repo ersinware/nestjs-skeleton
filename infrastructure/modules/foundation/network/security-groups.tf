@@ -1,5 +1,4 @@
 locals {
-  ecs_migration_security_group_name       = "${var.name_prefix}-ecs-migration-sg"
   cloudshell_operator_security_group_name = "${var.name_prefix}-cloudshell-operator-sg"
   rds_security_group_name                 = "${var.name_prefix}-rds-sg"
 
@@ -20,6 +19,16 @@ resource "aws_security_group" "alb" {
   }
 }
 
+resource "aws_security_group" "ecs_migration" {
+  name        = var.ecs_migration_security_group_name
+  description = "Security group for one-off ECS database migration tasks."
+  vpc_id      = aws_vpc.main.id
+
+  tags = {
+    Name = var.ecs_migration_security_group_name
+  }
+}
+
 resource "aws_security_group" "ecs_api" {
   name        = var.ecs_api_security_group_name
   description = "Security group for ECS API tasks."
@@ -27,16 +36,6 @@ resource "aws_security_group" "ecs_api" {
 
   tags = {
     Name = var.ecs_api_security_group_name
-  }
-}
-
-resource "aws_security_group" "ecs_migration" {
-  name        = local.ecs_migration_security_group_name
-  description = "Security group for one-off ECS database migration tasks."
-  vpc_id      = aws_vpc.main.id
-
-  tags = {
-    Name = local.ecs_migration_security_group_name
   }
 }
 
@@ -80,19 +79,19 @@ resource "aws_vpc_security_group_ingress_rule" "ecs_api_from_alb" {
   to_port                      = var.app_port
 }
 
-resource "aws_vpc_security_group_ingress_rule" "rds_from_ecs_api" {
+resource "aws_vpc_security_group_ingress_rule" "rds_from_ecs_migration" {
   security_group_id            = aws_security_group.rds.id
-  referenced_security_group_id = aws_security_group.ecs_api.id
-  description                  = "Allow PostgreSQL access from ECS API tasks."
+  referenced_security_group_id = aws_security_group.ecs_migration.id
+  description                  = "Allow PostgreSQL access from ECS migration tasks."
   ip_protocol                  = "tcp"
   from_port                    = var.postgres_port
   to_port                      = var.postgres_port
 }
 
-resource "aws_vpc_security_group_ingress_rule" "rds_from_ecs_migration" {
+resource "aws_vpc_security_group_ingress_rule" "rds_from_ecs_api" {
   security_group_id            = aws_security_group.rds.id
-  referenced_security_group_id = aws_security_group.ecs_migration.id
-  description                  = "Allow PostgreSQL access from ECS migration tasks."
+  referenced_security_group_id = aws_security_group.ecs_api.id
+  description                  = "Allow PostgreSQL access from ECS API tasks."
   ip_protocol                  = "tcp"
   from_port                    = var.postgres_port
   to_port                      = var.postgres_port
@@ -124,6 +123,43 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_ecs_api" {
   ip_protocol                  = "tcp"
   from_port                    = var.app_port
   to_port                      = var.app_port
+}
+
+# Egress Rules — ECS Migration
+resource "aws_vpc_security_group_egress_rule" "ecs_migration_to_rds" {
+  security_group_id            = aws_security_group.ecs_migration.id
+  referenced_security_group_id = aws_security_group.rds.id
+  description                  = "Allow ECS migration tasks to connect to PostgreSQL."
+  ip_protocol                  = "tcp"
+  from_port                    = var.postgres_port
+  to_port                      = var.postgres_port
+}
+
+resource "aws_vpc_security_group_egress_rule" "ecs_migration_to_https" {
+  security_group_id = aws_security_group.ecs_migration.id
+  cidr_ipv4         = "0.0.0.0/0"
+  description       = "Allow HTTPS egress for AWS APIs, ECR, SSM, and S3."
+  ip_protocol       = "tcp"
+  from_port         = local.https_egress_port
+  to_port           = local.https_egress_port
+}
+
+resource "aws_vpc_security_group_egress_rule" "ecs_migration_to_vpc_dns_udp" {
+  security_group_id = aws_security_group.ecs_migration.id
+  cidr_ipv4         = local.vpc_dns_resolver_cidr
+  description       = "Allow UDP DNS queries to the VPC DNS resolver."
+  ip_protocol       = "udp"
+  from_port         = local.vpc_dns_port
+  to_port           = local.vpc_dns_port
+}
+
+resource "aws_vpc_security_group_egress_rule" "ecs_migration_to_vpc_dns_tcp" {
+  security_group_id = aws_security_group.ecs_migration.id
+  cidr_ipv4         = local.vpc_dns_resolver_cidr
+  description       = "Allow TCP DNS queries to the VPC DNS resolver."
+  ip_protocol       = "tcp"
+  from_port         = local.vpc_dns_port
+  to_port           = local.vpc_dns_port
 }
 
 # Egress Rules — ECS API
@@ -165,43 +201,6 @@ resource "aws_vpc_security_group_egress_rule" "ecs_api_to_vpc_dns_udp" {
 
 resource "aws_vpc_security_group_egress_rule" "ecs_api_to_vpc_dns_tcp" {
   security_group_id = aws_security_group.ecs_api.id
-  cidr_ipv4         = local.vpc_dns_resolver_cidr
-  description       = "Allow TCP DNS queries to the VPC DNS resolver."
-  ip_protocol       = "tcp"
-  from_port         = local.vpc_dns_port
-  to_port           = local.vpc_dns_port
-}
-
-# Egress Rules — ECS Migration
-resource "aws_vpc_security_group_egress_rule" "ecs_migration_to_rds" {
-  security_group_id            = aws_security_group.ecs_migration.id
-  referenced_security_group_id = aws_security_group.rds.id
-  description                  = "Allow ECS migration tasks to connect to PostgreSQL."
-  ip_protocol                  = "tcp"
-  from_port                    = var.postgres_port
-  to_port                      = var.postgres_port
-}
-
-resource "aws_vpc_security_group_egress_rule" "ecs_migration_to_https" {
-  security_group_id = aws_security_group.ecs_migration.id
-  cidr_ipv4         = "0.0.0.0/0"
-  description       = "Allow HTTPS egress for AWS APIs, ECR, SSM, and S3."
-  ip_protocol       = "tcp"
-  from_port         = local.https_egress_port
-  to_port           = local.https_egress_port
-}
-
-resource "aws_vpc_security_group_egress_rule" "ecs_migration_to_vpc_dns_udp" {
-  security_group_id = aws_security_group.ecs_migration.id
-  cidr_ipv4         = local.vpc_dns_resolver_cidr
-  description       = "Allow UDP DNS queries to the VPC DNS resolver."
-  ip_protocol       = "udp"
-  from_port         = local.vpc_dns_port
-  to_port           = local.vpc_dns_port
-}
-
-resource "aws_vpc_security_group_egress_rule" "ecs_migration_to_vpc_dns_tcp" {
-  security_group_id = aws_security_group.ecs_migration.id
   cidr_ipv4         = local.vpc_dns_resolver_cidr
   description       = "Allow TCP DNS queries to the VPC DNS resolver."
   ip_protocol       = "tcp"

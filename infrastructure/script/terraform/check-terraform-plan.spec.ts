@@ -66,13 +66,17 @@ describe('check-terraform-plan.mjs', () => {
     };
 
     const /**
-         * Absolute path to the executable plan-guard CLI under test.
+         * Synthetic secret that must stay out of the guard's output.
          */
-        SCRIPT_PATH = resolve(__dirname, 'check-terraform-plan.mjs'),
+        SECRET_MARKER = 'PLAN_GUARD_SECRET_SENTINEL_DO_NOT_LOG',
         /**
-         * Sentinel value placed inside attribute snapshots and raw inputs to prove no leakage.
+         * Protected RDS cluster address reused across plan fixtures.
          */
-        SECRET_MARKER = 'PLAN_GUARD_SECRET_SENTINEL_DO_NOT_LOG';
+        clusterAddress = 'module.data.aws_rds_cluster.main',
+        /**
+         * Protected S3 bucket address reused across plan fixtures.
+         */
+        bucketAddress = 'module.cloudtrail.aws_s3_bucket.cloudtrail';
 
     /**
      * Serializes a synthetic Terraform plan JSON payload.
@@ -88,23 +92,22 @@ describe('check-terraform-plan.mjs', () => {
     }
 
     /**
-     * Executes the guard CLI directly with optional arguments and stdin payload.
+     * Executes the guard CLI directly with optional arguments.
      *
      * @param args CLI arguments passed after the script path.
-     * @param input Optional text piped to stdin.
      * @returns Exit status and captured stdout/stderr streams.
      */
-    function runGuard(args: readonly string[], input?: string): GuardRunResult {
-        const result = spawnSync(SCRIPT_PATH, args, {
+    function runGuard(args: readonly string[]): GuardRunResult {
+        const result = spawnSync(resolve(__dirname, 'check-terraform-plan.mjs'), args, {
+            env: { PATH: process.env['PATH'] },
             encoding: 'utf8',
-            ...(input !== undefined ? { input } : {}),
         });
 
-        return {
-            status: result.status,
-            stdout: result.stdout ?? '',
-            stderr: result.stderr ?? '',
-        };
+        if (result.error) {
+            throw result.error;
+        }
+
+        return result;
     }
 
     /**
@@ -131,7 +134,7 @@ describe('check-terraform-plan.mjs', () => {
         it.each([
             {
                 resourceType: 'aws_rds_cluster',
-                address: 'module.data.aws_rds_cluster.main',
+                address: clusterAddress,
                 actions: ['delete'],
             },
             {
@@ -140,20 +143,59 @@ describe('check-terraform-plan.mjs', () => {
                 actions: ['delete', 'create'],
             },
             {
+                resourceType: 'aws_db_instance',
+                address: 'module.data.aws_db_instance.legacy',
+                actions: ['delete'],
+            },
+            {
                 resourceType: 'aws_elasticache_replication_group',
                 address: 'module.cache.aws_elasticache_replication_group.sessions',
                 actions: ['create', 'delete'],
             },
             {
+                resourceType: 'aws_dynamodb_table',
+                address: 'module.state.aws_dynamodb_table.locks',
+                actions: ['delete'],
+            },
+            {
                 resourceType: 'aws_s3_bucket',
-                address: 'module.cloudtrail.aws_s3_bucket.cloudtrail',
+                address: bucketAddress,
                 actions: ['delete', 'create'],
+            },
+            {
+                resourceType: 'aws_efs_file_system',
+                address: 'module.storage.aws_efs_file_system.shared',
+                actions: ['delete'],
+            },
+            {
+                resourceType: 'aws_ecr_repository',
+                address: 'module.ecr.aws_ecr_repository.release',
+                actions: ['delete'],
+            },
+            {
+                resourceType: 'aws_kms_key',
+                address: 'module.security.aws_kms_key.primary',
+                actions: ['delete'],
+            },
+            {
+                resourceType: 'aws_secretsmanager_secret',
+                address: 'module.secrets.aws_secretsmanager_secret.api',
+                actions: ['delete'],
+            },
+            {
+                resourceType: 'aws_ssm_parameter',
+                address: 'module.secrets.aws_ssm_parameter.db_url',
+                actions: ['delete', 'create'],
+            },
+            {
+                resourceType: 'aws_cloudtrail',
+                address: 'module.cloudtrail.aws_cloudtrail.main',
+                actions: ['delete'],
             },
         ])(
             'blocks $actions on $resourceType without printing attribute values',
             ({ resourceType, address, actions }) => {
-                const result = runGuard(
-                    [],
+                const result = runGuardWithFile(
                     buildPlan([
                         {
                             address,
@@ -169,7 +211,7 @@ describe('check-terraform-plan.mjs', () => {
 
                 expect(result.status).toBe(1);
                 expect(result.stdout).toBe('');
-                expect(result.stderr).toContain('BLOCKED: 1 destructive action(s)');
+                expect(result.stderr).toContain('1 destructive action(s) detected on protected stateful resource(s):');
                 expect(result.stderr).toContain(address);
                 expect(result.stderr).toContain(`type=${resourceType}`);
                 expect(result.stderr).toContain(`actions=[${actions.join(', ')}]`);
@@ -178,16 +220,15 @@ describe('check-terraform-plan.mjs', () => {
         );
 
         it('reports every violating protected resource in a single plan', () => {
-            const result = runGuard(
-                [],
+            const result = runGuardWithFile(
                 buildPlan([
                     {
-                        address: 'module.data.aws_rds_cluster.main',
+                        address: clusterAddress,
                         type: 'aws_rds_cluster',
                         change: { actions: ['delete'] },
                     },
                     {
-                        address: 'module.cloudtrail.aws_s3_bucket.cloudtrail',
+                        address: bucketAddress,
                         type: 'aws_s3_bucket',
                         change: { actions: ['create', 'delete'] },
                     },
@@ -195,40 +236,9 @@ describe('check-terraform-plan.mjs', () => {
             );
 
             expect(result.status).toBe(1);
-            expect(result.stderr).toContain('BLOCKED: 2 destructive action(s)');
-            expect(result.stderr).toContain('module.data.aws_rds_cluster.main');
-            expect(result.stderr).toContain('module.cloudtrail.aws_s3_bucket.cloudtrail');
-        });
-    });
-
-    describe('input modes', () => {
-        const destructivePlan = buildPlan([
-            {
-                address: 'module.data.aws_rds_cluster.main',
-                type: 'aws_rds_cluster',
-                change: { actions: ['delete'] },
-            },
-        ]);
-
-        it('reads plan JSON from stdin when no path argument is provided', () => {
-            const result = runGuard([], destructivePlan);
-
-            expect(result.status).toBe(1);
-            expect(result.stderr).toContain('module.data.aws_rds_cluster.main');
-        });
-
-        it('reads plan JSON from stdin when "-" is passed as the path argument', () => {
-            const result = runGuard(['-'], destructivePlan);
-
-            expect(result.status).toBe(1);
-            expect(result.stderr).toContain('module.data.aws_rds_cluster.main');
-        });
-
-        it('reads plan JSON from a file path argument', () => {
-            const result = runGuardWithFile(destructivePlan);
-
-            expect(result.status).toBe(1);
-            expect(result.stderr).toContain('module.data.aws_rds_cluster.main');
+            expect(result.stderr).toContain('2 destructive action(s) detected on protected stateful resource(s):');
+            expect(result.stderr).toContain(clusterAddress);
+            expect(result.stderr).toContain(bucketAddress);
         });
     });
 
@@ -237,12 +247,12 @@ describe('check-terraform-plan.mjs', () => {
             const result = runGuardWithFile(
                 buildPlan([
                     {
-                        address: 'module.cloudtrail.aws_s3_bucket.cloudtrail',
+                        address: bucketAddress,
                         type: 'aws_s3_bucket',
                         change: { actions: ['create'], after: { secret: SECRET_MARKER } },
                     },
                     {
-                        address: 'module.data.aws_rds_cluster.main',
+                        address: clusterAddress,
                         type: 'aws_rds_cluster',
                         change: {
                             actions: ['update'],
@@ -265,13 +275,12 @@ describe('check-terraform-plan.mjs', () => {
 
             expect(result.status).toBe(0);
             expect(result.stderr).toBe('');
-            expect(result.stdout).toContain('OK: inspected 4 resource change(s)');
+            expect(result.stdout).toContain('Inspected 4 resource change(s)');
             expect(result.stdout).not.toContain(SECRET_MARKER);
         });
 
         it('allows delete and replacement actions on unprotected stateless resources', () => {
-            const result = runGuard(
-                [],
+            const result = runGuardWithFile(
                 buildPlan([
                     {
                         address: 'module.service.aws_ecs_task_definition.api',
@@ -288,17 +297,37 @@ describe('check-terraform-plan.mjs', () => {
 
             expect(result.status).toBe(0);
             expect(result.stderr).toBe('');
-            expect(result.stdout).toContain('OK: inspected 2 resource change(s)');
+            expect(result.stdout).toContain('Inspected 2 resource change(s)');
         });
     });
 
     describe('fail-closed input validation', () => {
         it.each([
-            { label: 'malformed JSON', payload: `{"resource_changes": [broken ${SECRET_MARKER}` },
-            { label: 'empty input', payload: '   \n\t  ' },
-            { label: 'non-object JSON root', payload: '[]' },
-            { label: 'missing resource_changes', payload: JSON.stringify({ format_version: '1.2' }) },
-            { label: 'non-array resource_changes', payload: JSON.stringify({ resource_changes: {} }) },
+            {
+                label: 'malformed JSON',
+                payload: `{"resource_changes": [broken ${SECRET_MARKER}`,
+                expectedMessage: 'Malformed JSON',
+            },
+            {
+                label: 'empty input',
+                payload: '   \n\t  ',
+                expectedMessage: 'is empty.',
+            },
+            {
+                label: 'non-object JSON root',
+                payload: '[]',
+                expectedMessage: 'Plan JSON root must be a JSON object.',
+            },
+            {
+                label: 'missing resource_changes',
+                payload: JSON.stringify({ format_version: '1.2' }),
+                expectedMessage: "missing required 'resource_changes' list.",
+            },
+            {
+                label: 'non-array resource_changes',
+                payload: JSON.stringify({ resource_changes: {} }),
+                expectedMessage: "'resource_changes' must be a JSON list.",
+            },
             {
                 label: 'malformed actions field',
                 payload: JSON.stringify({
@@ -306,21 +335,14 @@ describe('check-terraform-plan.mjs', () => {
                         { address: 'aws_s3_bucket.x', type: 'aws_s3_bucket', change: { actions: 'delete' } },
                     ],
                 }),
+                expectedMessage: 'change.actions must be a list of strings.',
             },
-        ])('exits with code 2 on $label without echoing raw input', ({ payload }) => {
-            const result = runGuard([], payload);
+        ])('exits with code 2 on $label without echoing raw input', ({ payload, expectedMessage }) => {
+            const result = runGuardWithFile(payload);
 
             expect(result.status).toBe(2);
             expect(result.stdout).toBe('');
-            expect(result.stderr).toContain('ERROR:');
-            expect(result.stderr).not.toContain(SECRET_MARKER);
-        });
-
-        it('exits with code 2 when given malformed JSON in a file without echoing raw input', () => {
-            const result = runGuardWithFile(`{"resource_changes": [broken ${SECRET_MARKER}`);
-
-            expect(result.status).toBe(2);
-            expect(result.stderr).toContain('Malformed JSON');
+            expect(result.stderr).toContain(expectedMessage);
             expect(result.stderr).not.toContain(SECRET_MARKER);
         });
 
@@ -331,11 +353,15 @@ describe('check-terraform-plan.mjs', () => {
             expect(result.stderr).toContain('Failed to read plan file');
         });
 
-        it('exits with code 2 when extra CLI arguments are provided', () => {
-            const result = runGuard(['plan-a.json', 'plan-b.json']);
+        it.each([
+            { label: 'no arguments', args: [] },
+            { label: 'blank path argument', args: ['   '] },
+            { label: 'extra CLI arguments', args: ['plan-a.json', 'plan-b.json'] },
+        ])('exits with code 2 when given $label', ({ args }) => {
+            const result = runGuard(args);
 
             expect(result.status).toBe(2);
-            expect(result.stderr).toContain('Usage:');
+            expect(result.stderr).toContain('Expected exactly one argument: <plan.json>.');
         });
     });
 });

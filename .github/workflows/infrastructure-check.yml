@@ -25,33 +25,7 @@ jobs:
                   TERRAGRUNT_VERSION: ${{ vars.TERRAGRUNT_VERSION }}
                   TERRAGRUNT_SHA256: ${{ vars.TERRAGRUNT_SHA256 }}
                   TERRAGRUNT_SHA256_AMD64: ${{ vars.TERRAGRUNT_SHA256_AMD64 }}
-              run: |
-                  set -euo pipefail
-                  case "$(uname -m)" in
-                      aarch64|arm64)
-                          TERRAGRUNT_ARCH="arm64"
-                          EXPECTED_SHA256="${TERRAGRUNT_SHA256}"
-                          ;;
-                      x86_64|amd64)
-                          TERRAGRUNT_ARCH="amd64"
-                          EXPECTED_SHA256="${TERRAGRUNT_SHA256_AMD64}"
-                          ;;
-                      *)
-                          echo "Unsupported architecture: $(uname -m)" >&2
-                          exit 1
-                          ;;
-                  esac
-
-                  if [ -z "${EXPECTED_SHA256}" ]; then
-                      echo "Missing SHA256 checksum for Terragrunt ${TERRAGRUNT_ARCH}." >&2
-                      exit 1
-                  fi
-
-                  curl -fsSL -o "${RUNNER_TEMP}/terragrunt" "https://github.com/gruntwork-io/terragrunt/releases/download/v${TERRAGRUNT_VERSION}/terragrunt_linux_${TERRAGRUNT_ARCH}"
-                  echo "${EXPECTED_SHA256}  ${RUNNER_TEMP}/terragrunt" | sha256sum -c -
-                  chmod +x "${RUNNER_TEMP}/terragrunt"
-                  sudo mv "${RUNNER_TEMP}/terragrunt" /usr/local/bin/terragrunt
-                  terragrunt --version
+              run: ./infrastructure/script/terraform/install-terragrunt.sh
 
             - name: Check Terraform formatting
               run: terraform fmt -check -recursive infrastructure
@@ -59,14 +33,5 @@ jobs:
             - name: Check Terragrunt HCL formatting
               run: terragrunt hcl fmt --check --working-dir infrastructure
 
-            - name: Validate Terragrunt layers (offline)
-              run: |
-                  set -euo pipefail
-                  set -a
-                  source infrastructure/environments/production/.env.example
-                  set +a
-                  for layer in bootstrap foundation service; do
-                      echo "Validating production/${layer}..."
-                      terragrunt init -backend=false -input=false --working-dir "infrastructure/environments/production/${layer}"
-                      terragrunt validate --no-auto-init --working-dir "infrastructure/environments/production/${layer}"
-                  done
+            - name: Validate Terragrunt offline
+              run: ./infrastructure/script/terraform/validate-terragrunt-offline.sh

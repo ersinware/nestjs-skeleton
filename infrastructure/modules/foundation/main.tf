@@ -1,7 +1,3 @@
-locals {
-  image_types = merge(var.image_types, { migration = "migration" })
-}
-
 module "network" {
   source = "./network"
 
@@ -21,12 +17,13 @@ module "network" {
   data_subnet_cidrs       = var.data_subnet_cidrs
 
   # Security Groups & Ports
-  alb_security_group_name     = var.alb_security_group_name
-  ecs_api_security_group_name = var.ecs_api_security_group_name
-  valkey_security_group_name  = var.valkey_security_group_name
-  app_port                    = var.app_port
-  postgres_port               = var.postgres_port
-  valkey_port                 = var.valkey_port
+  alb_security_group_name           = var.alb_security_group_name
+  ecs_migration_security_group_name = var.ecs_migration_security_group_name
+  ecs_api_security_group_name       = var.ecs_api_security_group_name
+  valkey_security_group_name        = var.valkey_security_group_name
+  app_port                          = var.app_port
+  postgres_port                     = var.postgres_port
+  valkey_port                       = var.valkey_port
 }
 
 module "secrets_iam" {
@@ -36,9 +33,10 @@ module "secrets_iam" {
   name_prefix = var.name_prefix
 
   # IAM Roles
-  ecs_execution_role_name           = var.ecs_execution_role_name
-  ecs_migration_execution_role_name = var.ecs_migration_execution_role_name
-  cloudshell_operator_role_name     = var.cloudshell_operator_role_name
+  ecs_db_bootstrap_execution_role_name = var.ecs_db_bootstrap_execution_role_name
+  ecs_migration_execution_role_name    = var.ecs_migration_execution_role_name
+  ecs_execution_role_name              = var.ecs_execution_role_name
+  cloudshell_operator_role_name        = var.cloudshell_operator_role_name
 
   # SSM Parameters
   ssm_parameter_arns = var.ssm_parameter_arns
@@ -49,7 +47,7 @@ module "ecr" {
 
   # Repository
   repository_name = var.ecr_repository_name
-  image_types     = local.image_types
+  image_types     = var.image_types
 
   # Lifecycle
   ecr_untagged_retention_days  = var.ecr_untagged_retention_days
@@ -117,24 +115,34 @@ module "ecs" {
   capacity_provider = var.ecs_capacity_provider
 
   # IAM Roles
-  migration_execution_role_name = var.ecs_migration_execution_role_name
-  migration_task_role_name      = var.ecs_migration_role_name
+  db_bootstrap_execution_role_name = var.ecs_db_bootstrap_execution_role_name
+  migration_execution_role_name    = var.ecs_migration_execution_role_name
+  migration_task_role_name         = var.ecs_migration_role_name
+
+  # DB Bootstrap Task
+  db_bootstrap_task_family = var.ecs_db_bootstrap_task_family
+  db_host                  = module.rds.writer_endpoint
+  db_port                  = module.rds.port
+  db_name                  = module.rds.database_name
+  db_master_username       = var.db_master_username
 
   # Migration Task
   migration_task_family = var.ecs_migration_task_family
-  log_group_prefix      = var.ecs_log_group_prefix
-  otel_service_name     = var.otel_service_name
+
+  # Logging
+  log_group_prefix  = var.ecs_log_group_prefix
+  otel_service_name = var.otel_service_name
 
   # Container Images
   ecr_repository_name = module.ecr.repository_name
   ecr_repository_url  = module.ecr.repository_url
   image_types = {
-    migration  = local.image_types.migration
-    fluent_bit = local.image_types.fluent_bit
+    migration  = var.image_types.migration
+    fluent_bit = var.image_types.fluent_bit
   }
   publish_images_script_path = var.publish_images_script_path
   release_sha                = var.release_sha
 
-  # Migration Secrets
+  # Task Secrets
   ssm_parameter_arns = var.ssm_parameter_arns
 }
